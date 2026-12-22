@@ -116,8 +116,14 @@ def main():
             m = T.para_montado(tp, v, s, tr[0] if tr else None)
             pts.append({"video": v, "s": s, **({"trecho": tr[0]} if tr else {}), "montado": m,
                         "final": None if m is None else T.para_final(tp, m)})
+        # final -> origem: o meio de cada passada (o replay é uma delas), de cada quadro parado e o último instante
+        fins = [p["em"] + (f - p["em"]) * 0.37 for p, f in T._passadas_com_fim(tp)]
+        fins += [T.para_final(tp, p["em"] + p["parado"] / 2) for p in tp["montagem"] if p.get("parado")]
+        volta = []
+        for f in sorted({round(f, 6) for f in fins if f is not None} | ({tp["total_final"]} if tp["passadas"] else set())):
+            volta.append({"final": f, **T.para_origem(tp, f)})
         out.append({**{k: x[k] for k in ("nome", "corte", "falas", "infos", "fps")},
-                    "esperado": {k: tp[k] for k in ("montagem", "passadas", "total_montado", "total_final")}, "pontos": pts})
+                    "esperado": {k: tp[k] for k in ("montagem", "passadas", "total_montado", "total_final")}, "pontos": pts, "volta": volta})
     (AQUI / "tempo.json").write_text("[\n" + ",\n".join(json.dumps(o, ensure_ascii=False) for o in out) + "\n]\n", encoding="utf-8")
     print(len(out), "casos")
 

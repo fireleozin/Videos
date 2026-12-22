@@ -21,9 +21,12 @@ def _detectar(img: np.ndarray) -> list:
     com pouca luz); se o modelo não estiver disponível, usa o detector clássico (Haar)."""
     if _YUNET_ARQ.exists() and hasattr(cv2, "FaceDetectorYN"):
         h, w = img.shape[:2]
-        det = _yunet.get((w, h))
+        meus = _yunet.setdefault(threading.get_ident(), {})      # o detector não pode ser usado por duas linhas de uma vez
+        det = meus.get((w, h))
         if det is None:
-            det = _yunet[(w, h)] = cv2.FaceDetectorYN.create(str(_YUNET_ARQ), "", (w, h), 0.6, 0.3, 50)
+            for morta in set(_yunet) - {t.ident for t in threading.enumerate()} - {threading.get_ident()}:
+                _yunet.pop(morta, None)
+            det = meus[(w, h)] = cv2.FaceDetectorYN.create(str(_YUNET_ARQ), "", (w, h), 0.6, 0.3, 50)
         bgr = img if img.ndim == 3 else cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
         _, faces = det.detect(bgr)
         if faces is None:

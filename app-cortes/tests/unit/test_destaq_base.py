@@ -324,3 +324,51 @@ def test_area_na_origem_e_a_volta_da_caixa():
     assert abs(r["x"] - p0[0]) < 1e-4 and abs(r["y"] - p0[1]) < 1e-4 and 0 < r["w"] < 0.5
     for ruim in ({}, {"x": 0.1, "y": 0.1, "w": 0, "h": 1}, {"x": "a", "y": 0, "w": 1, "h": 1}):
         assert B.area_na_origem(cinema, 5, ruim, deitado, "vertical") is None
+
+
+def _base(x=0.4, pl=(), modo="auto", desvio=(), alt=0.85, olho=0.4, corta=None):
+    """Uma base[V] de 60 s com o recorte em x (e x + d nos pedaços de `desvio` = [(de, ate, d)])."""
+    pts = [[k / 5, x + sum(d for a, b, d in desvio if a <= k / 5 < b)] for k in range(301)]
+    ds = [{"de": 0.0, "ate": 60.0, "layout": "rosto", "fixo": False, "alt": alt, "rosto_min": 0.0, "abertos": [], "olhos": {"meio": olho},
+           "centros": {"meio": pts}}]
+    if corta:
+        ds = [dict(ds[0], ate=corta), dict(ds[0], de=corta, layout="cinema")]
+    return {"enquadramento": {"versao": B.VERSAO, "video": "V1", "tam": 500, "dur": 60.0, "w": 1920, "h": 1080, "formato": "vertical",
+                              "modo": modo, "cobre": [[0, 60]], "amostras": [[p[0], [[p[1], olho, 0.1]]] for p in pts], "trocas": [],
+                              "decisoes": ds}, "placas": [marca(0, 60), *pl]}
+
+
+def test_quase_igual():
+    cfg = {"desfocar_placas": True}
+
+    def q(antes, agora, c=cfg, de=0.0, ate=30.0):
+        return B.quase_igual("V1", de, ate, antes, agora, c)
+    assert q(_base(), _base()) and q(_base(), _base(0.408)) and not q(_base(), _base(0.415))
+    assert q(_base(), _base(desvio=[(10, 11, 0.2)])) and not q(_base(), _base(desvio=[(10, 13, 0.2)]))       # 5% de 30 s = 1,5 s
+    assert q(_base(), _base(desvio=[(40, 50, 0.2)])) and not q(_base(), _base(desvio=[(40, 50, 0.2)]), ate=60.0)
+    assert not q(_base(), _base(alt=1.0)) and not q(_base(), _base(corta=20.0)) and not q(_base(), _base(modo="rosto"))
+    assert not q(_base(), _base(pl=[placa(5, 6)])) and q(_base(), _base(pl=[placa(5, 6)]), {"desfocar_placas": False})
+    for ruim in (None, {}, {"enquadramento": None}, {"enquadramento": _base()["enquadramento"]}):
+        assert not q(_base(), ruim) and not q(ruim, _base())
+
+
+def test_pedaco_feito_com_a_base_de_antes(arquivo, monkeypatch):
+    """O arquivo feito na 1ª volta serve enquanto a decisão nova quase não muda a imagem."""
+    cfg = {"desfocar_placas": True}
+    antes, perto, longe = _base(), _base(0.405), _base(0.5)
+    monkeypatch.setattr(B, "_info", lambda c: type("I", (), {"duracao": 60.0}))
+    feito = {}
+    monkeypatch.setattr(B, "_ja_pronto", lambda d, chave: chave == feito["chave"])
+
+    def c(b, **k):
+        return {"formato": "vertical", "base": {"V1": b}, **k}
+    feito["chave"] = B._chave(B._id_arquivo(arquivo), True, 0, 900, B.assinatura("V1", 0, 30, c(antes), cfg))
+
+    def vale(b, com=None, **k):
+        return B.pedaco_valido(arquivo, "V1", 0, 30, c(b, **k), cfg, "x.mp4", com)
+    assert vale(antes) and vale(antes, antes) and not vale(perto) and vale(perto, antes) and not vale(longe, antes)
+    # "não é placa" depois de feito: o borrão mudou, o arquivo não serve
+    ruim = _base(pl=[placa(5, 6)])
+    feito["chave"] = B._chave(B._id_arquivo(arquivo), True, 0, 900, B.assinatura("V1", 0, 30, c(ruim), cfg))
+    solta = [{"video": "V1", "x": 0.4, "y": 0.5, "w": 0.1, "h": 0.05, "inicio": 0, "fim": 9}]
+    assert vale(_base(0.405, pl=[placa(5, 6)]), ruim) and not vale(_base(0.405, pl=[placa(5, 6)]), ruim, placas_ignoradas=solta)

@@ -194,6 +194,7 @@ def preparar(corte: dict, calc: dict, base: dict, falas: dict, infos: dict) -> N
             proj["efeitos"].append({"id": str(e.get("id") or f"e{k + 1}"), "tipo": tipo, "q0": q0, "q1": q1, "fica": fica,
                                     "intensidade": inten, "parou": parou, "som": j == 0 and e.get("mudo") is not True,
                                     "zoom_lento": e.get("zoom_lento") is not False,
+                                    **({"mira": _mira(e)} if tipo == "zoom" and _mira(e) else {}),
                                     **({"texto": _letras(e.get("texto"))} if tipo == "continua" else {})})
     for tipo, ts in cortados.items():
         _avisar(f"{NOMES[tipo]} ({_quando(ts)}): ficou de fora, porque esse pedaço do vídeo foi cortado.")
@@ -216,6 +217,14 @@ def _entre(q0: int, q1: int, fps: int) -> str:
     return f"between(t,{(q0 - 0.5) / fps:.4f},{(q1 - 0.5) / fps:.4f})"
 
 
+def _mira(e: dict) -> tuple | None:
+    """O ponto em volta do qual o zoom cresce, em fração do quadro do projeto. None = o de sempre (meio, 40% da altura)."""
+    x, y = tempo._f(e.get("x_pct")), tempo._f(e.get("y_pct"))
+    if x is None and y is None:
+        return None
+    return tuple(min(max(v, 0.0), 100.0) / 100 for v in (50.0 if x is None else x, 40.0 if y is None else y))
+
+
 def _termo_zoom(x: dict, fps: int, amp: float, sobe: float, desce: float) -> str:
     """Quanto o zoom soma em cada instante: chega rápido e assenta; na saída, volta suave (desce=0: fica até o fim)."""
     t0, t1 = x["q0"] / fps, x["q1"] / fps
@@ -229,7 +238,7 @@ def _termo_zoom(x: dict, fps: int, amp: float, sobe: float, desce: float) -> str
 
 def _aproximar(efs: list, ow: int, oh: int, fps: int) -> str:
     """Zoom, tremor e a aproximação do congelar num scale + crop só. Fora deles o quadro passa inteiro."""
-    lado, zooms, dx, dy, treme = min(ow, oh), [], [], [], []
+    lado, zooms, dx, dy, treme, folgas = min(ow, oh), [], [], [], [], []
     for x in efs:
         d = (x["q1"] - x["q0"]) / fps
         if x["tipo"] == "zoom":
@@ -240,7 +249,8 @@ def _aproximar(efs: list, ow: int, oh: int, fps: int) -> str:
         else:                                          # tremor e raiva
             A = TREMOR["media" if x["tipo"] == "raiva" else x["intensidade"]] * lado / 1080
             on, tau = _entre(x["q0"], x["q1"], fps), f"(t-{x['q0'] / fps:.4f})"
-            zooms.append(f"{2.7 * A / lado:.4f}*{on}")
+            folgas.append(f"{2.7 * A / lado:.4f}*{on}")
+            zooms.append(folgas[-1])
             treme.append(on)
             morre = f"(1-0.6*{tau}/{d:.4f})"
             dx.append(f"{A:.2f}*{on}*sin(2*PI*{tau}*13)*{morre}")
@@ -249,9 +259,21 @@ def _aproximar(efs: list, ow: int, oh: int, fps: int) -> str:
     w, h = f"trunc({ow}*{z}/2)*2", f"trunc({oh}*{z}/2)*2"
     # o zoom cresce em volta dos 40% da altura (os olhos); só enquanto treme, em volta do meio (a folga é igual dos dois lados)
     ancora = f"(0.4+0.1*min(1,{'+'.join(treme)}))" if treme else "0.4"
+    meio = "/2"
+    if any(x.get("mira") for x in efs):
+        # vale a mira do zoom que começou depois; a folga do tremor continua igual dos dois lados
+        meio, ancora = "0.5", "0.4"
+        for x in sorted((x for x in efs if x["tipo"] == "zoom"), key=lambda x: x["q0"]):
+            mx, my = x.get("mira") or (0.5, 0.4)
+            on = _entre(x["q0"], x["q1"], fps)
+            meio, ancora = f"if({on},{mx:.4f},{meio})", f"if({on},{my:.4f},{ancora})"
+        if folgas:
+            f = f"({'+'.join(folgas)})"
+            meio, ancora = (f"(({z}-1-{f})*{v}+{f}*0.5)/max({z}-1,0.000001)" for v in (meio, ancora))
+        meio = "*" + meio
     # a conta do tamanho vai por extenso no crop: o `iw` dele fica no tamanho do primeiro quadro (o zoom ia para o canto)
     return (f"scale=w='{w}':h='{h}':eval=frame:flags=bicubic,crop=w={ow}:h={oh}:"
-            f"x='({w}-{ow})/2{''.join('+' + v for v in dx)}':y='({h}-{oh})*{ancora}{''.join('+' + v for v in dy)}'")
+            f"x='({w}-{ow}){meio}{''.join('+' + v for v in dx)}':y='({h}-{oh})*{ancora}{''.join('+' + v for v in dy)}'")
 
 
 def _lotes(lista: list, n: int = TERMOS) -> list:
@@ -522,7 +544,7 @@ class MisturaProjeto(efeitos.Mistura):
         return args
 
     def filtro(self, base: str, idx0: int, saida: str = "amix") -> str:
-        k, linhas = idx0 + super().entradas().count("-i"), []
+        k, linhas, bipes = idx0 + super().entradas().count("-i"), [], self.bipes
         fmt = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
         if self.env_volumes:
             linhas += [f"{base}{fmt}[pjv]", f"[{k}:a]{fmt},volume=4[pjg]", "[pjv][pjg]amultiply[pjvoz]"]
@@ -541,7 +563,17 @@ class MisturaProjeto(efeitos.Mistura):
                 k += 1
             linhas.append(f"{base}{''.join(rot)}amix=inputs={len(rot) + 1}:normalize=0:duration=first[pjm]")
             base = "[pjm]"
-        return ";".join(linhas + [super().filtro(base, idx0, saida)])
+        if bipes:        # o mesmo bipe do Mistura, com a conta em árvore: 100 palavrões não custam mais do que 1
+            from . import base as destaq_base   # noqa: PLC0415
+            env = destaq_base._rampas(destaq_base._unir_exato(sorted(bipes)))
+            linhas.append(f"aevalsrc=exprs='0.1*sin(2*PI*1000*t)*({env})':s=48000:d={self.total:.3f},"
+                          f"aformat=sample_fmts=fltp:channel_layouts=stereo[pjbip];"
+                          f"{base}[pjbip]amix=inputs=2:normalize=0:duration=first[pjbb]")
+            base, self.bipes = "[pjbb]", []
+        try:
+            return ";".join(linhas + [super().filtro(base, idx0, saida)])
+        finally:
+            self.bipes = bipes
 
 
 def mistura(corte: dict, total: float, pasta: Path) -> efeitos.Mistura:

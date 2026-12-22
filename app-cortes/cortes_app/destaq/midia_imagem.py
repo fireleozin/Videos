@@ -2,14 +2,21 @@
 
 Quem sabe do acervo é o destaq/midia_item.py (arquivo, lugar na tela e momento); aqui é só o desenho no FFmpeg. O som dos
 mesmos itens entra por midia_item.por_som. Item que não dá para usar sai com aviso; o vídeo sai do mesmo jeito.
+
+O que a pessoa trouxe (origem "arquivo") tem a mesma proteção da filmagem: a placa é procurada e borrada numa cópia, e o vídeo
+entra sem som, porque ninguém ouviu a fala dele (palavrão, telefone, endereço). Item com "protegido": true já vem tratado.
 """
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 ENTRADA_S, SAIDA_S = 0.12, 0.15
 BORDA = 6 / 1080                      # da largura do lado menor
 MAX_IMAGENS = 80                      # cada uma é uma entrada do FFmpeg
+FOTO_GRANDE = 2_000_000               # px: acima disso a foto entra reduzida (12 MP custa uns 48 MB cada, lida sem parar)
+FOTO_CLIPE_S = 3.0                    # a foto vira um vídeo curto para passar pelo mesmo detector de placa
+_FOTOS: dict = {}                     # placas já procuradas em cada foto (a prévia pede a mesma várias vezes)
 
 
 def _par(v: float) -> int:
@@ -33,18 +40,134 @@ def _momento(e: dict, info_trechos: list, total: float, fps: int):
     return (t0, t1) if t1 - t0 >= 2 / fps - 1e-6 else None
 
 
+# ------------------------------------------------------------------ proteção do que a pessoa trouxe
+def _da_pessoa(e: dict) -> bool:
+    return e.get("origem") == "arquivo" and e.get("protegido") is not True
+
+
+def som_protegido(corte: dict, cfg: dict, avisos: list) -> dict:
+    """O corte sem o som dos vídeos que a pessoa trouxe e ninguém ouviu. A imagem deles continua."""
+    from . import acervo, midia_item
+    calados = []
+    for e in midia_item._com_som(corte):
+        if e.get("midia") != "video" or not _da_pessoa(e):
+            continue
+        cam = acervo.caminho("arquivo", str(e.get("ref") or ""), cfg.get("_projeto"))
+        if cam is not None and midia_item._tem_audio(cam):
+            avisos.append(f"“{str(e.get('nome') or '').strip() or 'Um vídeo'}” entrou sem som: o app não ouviu a fala dele e "
+                          "poderia deixar passar um palavrão ou um dado pessoal.")
+        calados.append(id(e))
+    return dict(corte, edicoes=[e for e in corte["edicoes"] if id(e) not in calados]) if calados else corte
+
+
+def _placas_em(caminho, corte: dict, cfg: dict | None, de: float, ate: float) -> list:
+    """Áreas de placa de [de, ate] (tempos a partir de `de`), pela mesma procura da filmagem."""
+    from .. import rostos
+    from . import base
+    dona = getattr(rostos._LOCAL, "tarefa", None)
+    achadas = base.achar_placas(caminho, "M", de, ate, dict(cfg or {}, desfocar_placas=True), dona.parou if dona else None)
+    areas = base.areas_gravadas({"base": {"M": {"placas": base.juntar_placas([achadas])}}}, "M", caminho, de, ate)
+    if areas is None:
+        raise RuntimeError("não deu para procurar placa nele")
+    return areas
+
+
+def _video_sem_placa(caminho: str, corte: dict, cfg, de: float, ate: float, destino: Path) -> bool:
+    """Cópia de [de, ate] com as placas borradas. False = não há placa ali (serve o original)."""
+    from .. import editor_render, midia
+    from . import base
+    areas = _placas_em(caminho, corte, cfg, de, ate)
+    if not areas:
+        return False
+    trab = destino.with_suffix(".trab")
+    trab.mkdir(parents=True, exist_ok=True)
+    inf = base._info(caminho)
+    muitas = len(areas) > editor_render.MAX_AREAS_TRECHO
+    borrar = editor_render.filtro_borrar({"borrar": areas, "inf": inf, "pasta_borrar": str(trab) if muitas else None,
+                                          "fps_saida": round(inf.fps) or 30}, "0")
+    (trab / "filtro.txt").write_text(f"[0:v]{midia.filtro_sdr(inf)}setpts=PTS{borrar},scale='min(1920,iw)':-2,format=yuv420p[v]",
+                                     encoding="utf-8")
+    midia.rodar([midia.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{de:.3f}", "-t", f"{ate - de:.3f}", "-i",
+                 str(Path(caminho).resolve()), *midia.args_filtro_arquivo("filtro.txt"), "-map", "[v]", "-an", "-c:v", "libx264",
+                 "-preset", "veryfast", "-crf", "17", *midia.TAGS_BT709, str(destino.resolve())],
+                parado=180.0, timeout=600.0 + 60.0 * (ate - de), duracao=ate - de, cwd=str(trab))
+    return True
+
+
+def _abrir_foto(caminho):
+    """A foto em pé como o celular mostra (a virada fica anotada no arquivo)."""
+    from PIL import Image, ImageOps
+    with Image.open(caminho) as im:
+        return ImageOps.exif_transpose(im).convert("RGBA")
+
+
+def _tamanho_foto(caminho) -> tuple:
+    from PIL import Image
+    with Image.open(caminho) as im:
+        w, h = im.size
+        return (h, w) if im.getexif().get(0x0112) in (5, 6, 7, 8) else (w, h)
+
+
+def _placas_da_foto(im, caminho: str, corte: dict, cfg, pasta: Path, nome: str) -> list:
+    from .. import midia
+    st = os.stat(caminho)
+    chave = (caminho, st.st_size, st.st_mtime_ns)
+    if chave not in _FOTOS:
+        fundo = im.copy()
+        fundo.thumbnail((1920, 1920))
+        fundo = fundo.convert("RGB").crop((0, 0, _par(fundo.width), _par(fundo.height)))
+        png, clipe = pasta / f"{nome}_procura.png", pasta / f"{nome}_procura.mp4"
+        fundo.save(png)
+        midia.rodar([midia.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-loop", "1", "-framerate", "10", "-t",
+                     f"{FOTO_CLIPE_S}", "-i", str(png), "-c:v", "libx264", "-preset", "veryfast", "-crf", "12", "-pix_fmt", "yuv420p",
+                     str(clipe)], timeout=120.0)
+        _FOTOS[chave] = [(a["x"], a["y"], a["w"], a["h"]) for a in _placas_em(str(clipe), corte, cfg, 0.0, FOTO_CLIPE_S)]
+        png.unlink(missing_ok=True)
+        clipe.unlink(missing_ok=True)
+    return _FOTOS[chave]
+
+
+def _foto_pronta(caminho: str, corte: dict, cfg, larg: int, procurar: bool, pasta: Path, nome: str) -> str:
+    """O caminho da foto que vai para o FFmpeg: a própria, ou uma cópia reduzida e com as placas borradas."""
+    from PIL import Image
+    w, h = _tamanho_foto(caminho)
+    if not procurar and w * h <= FOTO_GRANDE:
+        return caminho
+    im = _abrir_foto(caminho)
+    areas = _placas_da_foto(im, caminho, corte, cfg, pasta, nome) if procurar else []
+    if not areas and w * h <= FOTO_GRANDE:
+        return caminho
+    for x, y, lw, lh in areas:
+        cx = (max(int(x * w), 0), max(int(y * h), 0), min(int((x + lw) * w) + 1, w), min(int((y + lh) * h) + 1, h))
+        if cx[2] <= cx[0] or cx[3] <= cx[1]:
+            continue
+        parte = im.crop(cx)
+        tinta = parte.convert("RGB").resize((4, 2), Image.BOX).resize(parte.size, Image.BICUBIC)
+        tinta.putalpha(parte.getchannel("A"))
+        im.paste(tinta, cx)
+    if w > larg:
+        im = im.resize((larg, max(round(h * larg / w), 1)), Image.LANCZOS)
+    destino = pasta / f"{nome}.png"
+    im.save(destino, compress_level=1)
+    return str(destino)
+
+
+# ------------------------------------------------------------------ desenho
 def aplicar(corte: dict, atual: str, entradas: list, filtros: list, n_ent: int, ow: int, oh: int, fps: int, total: float,
             pasta: Path, info_trechos: list, caixas, rostos, avisos: list, projeto=None,
-            recorte: tuple | None = None) -> tuple:
+            recorte: tuple | None = None, cfg: dict | None = None) -> tuple:
     """(rótulo novo, n_ent, o que entrou). caixas(t0, t1) = [(x0, x1, y0, y1)] em px do que o .ass desenha ali;
     rostos(t0, t1) = [(cx, cy, meia_altura)] de 0 a 1. recorte = (ini, fim) do montado: só essa parte do vídeo está sendo
-    montada, começando no zero ("Ver este momento"); o lugar de cada item é o mesmo do vídeo inteiro."""
+    montada, começando no zero ("Ver este momento"); o lugar de cada item é o mesmo do vídeo inteiro.
+    cfg: a do canal (sem ela, procura placa: na dúvida, protege)."""
     itens = [e for e in corte.get("edicoes") or [] if isinstance(e, dict) and e.get("tipo") == "midia"
              and e.get("ligado") is not False and e.get("midia") != "som"]
     if not itens:
         return atual, n_ent, []
     from .. import config, editor_render, memes
-    from . import midia_item
+    from . import base, midia_item
+    placas = base._borra_placas(corte, cfg)
+    pasta = Path(pasta).resolve()
     info_trechos, feitos, postos = midia_item._com_pedaco(info_trechos, corte), [], []
     fora, corte["_midia_arquivos"] = corte.get("_midia_fora") or [], []      # refeito sem a imagem que o FFmpeg recusou
     if len(itens) > MAX_IMAGENS:
@@ -74,6 +197,7 @@ def aplicar(corte: dict, atual: str, entradas: list, filtros: list, n_ent: int, 
                 continue
             corte["_midia_arquivos"].append(info["caminho"])
             ficha = {"id": str(e.get("id") or f"m{k + 1}"), "tipo": "midia", "t": round(t0, 2), "dur": round(d, 2)}
+            emendado = t0 < d0
             pulo = max(d0 - t0, 0.0)                 # o item começou antes do pedaço que está sendo montado
             if midia_item.tela_cheia(e):
                 if recorte and k not in desenhar:
@@ -86,6 +210,9 @@ def aplicar(corte: dict, atual: str, entradas: list, filtros: list, n_ent: int, 
                 continue
             s = memes.sondar(Path(info["caminho"])) if not (e.get("w") and e.get("h")) else {}
             medido = dict(e, w=e.get("w") or s.get("largura") or s.get("w"), h=e.get("h") or s.get("altura") or s.get("h"))
+            foto = info["tipo"] == "imagem" and Path(info["caminho"]).parent != config.EMOJIS_ANIMADOS
+            if foto and e.get("origem") == "arquivo":
+                medido["w"], medido["h"] = _tamanho_foto(info["caminho"])
             ocupado = list(caixas(t0, t1)) + [c for a, b, c in postos if a < t1 and t0 < b]
             pos = midia_item.lugar(medido, ow, oh, rostos(t0, t1), ocupado)
             lw = _par(float(pos["larg_pct"]) / 100 * ow)
@@ -98,19 +225,34 @@ def aplicar(corte: dict, atual: str, entradas: list, filtros: list, n_ent: int, 
             com_borda = info["modo"] != "alfa" and e.get("borda") is not False
             borda = max(_par(BORDA * min(ow, oh)), 2) if com_borda else 0
             comeco = max(midia_item._num(e.get("comeco")), 0.0) if info["tipo"] == "video" else 0.0
-            animado = Path(info["caminho"]).parent == config.EMOJIS_ANIMADOS
-            if info["tipo"] == "imagem" and not animado:
-                entradas += ["-loop", "1", "-framerate", str(fps), "-t", f"{d:.3f}", "-i", info["caminho"]]
+            repete = not comeco
+            if foto:
+                info["caminho"] = _foto_pronta(info["caminho"], corte, cfg, lw, placas and _da_pessoa(e), pasta, f"foto_{k}")
+            elif placas and _da_pessoa(e):
+                dur = float(base._info(info["caminho"]).duracao)
+                de, ate = comeco, min(comeco + pulo + d, dur)
+                if recorte and comeco + pulo < dur:                      # na prévia de um momento, só o que aparece nele
+                    fim = comeco + pulo + min(d, d1 - d0 - t0)
+                    de, ate = (comeco + pulo, fim) if fim <= dur else (de, ate)
+                copia = pasta / f"protegido_{k}.mp4"
+                if ate > de and _video_sem_placa(info["caminho"], corte, cfg, de, ate, copia):
+                    info["caminho"], s = str(copia), {"duracao": ate - de}
+                    pulo, comeco = (0.0 if de > comeco else pulo), 0.0
+            if info["caminho"] in fora:
+                continue
+            corte["_midia_arquivos"].append(info["caminho"])
+            if foto:
+                entradas += ["-threads", "1", "-loop", "1", "-framerate", str(fps), "-t", f"{d:.3f}", "-i", info["caminho"]]
             else:
-                if pulo and not comeco:
+                if pulo and repete:
                     pulo %= max(midia_item._num((s or memes.sondar(Path(info["caminho"]))).get("duracao")), 0.1)
                 comeco += pulo
-                entradas += (["-ss", f"{comeco:.3f}"] if comeco else []) + (["-stream_loop", "-1"] if comeco == pulo else []) + ["-t", f"{d:.3f}", "-i",
-                                                                                                info["caminho"]]
+                entradas += (["-ss", f"{comeco:.3f}"] if comeco else []) + (["-stream_loop", "-1"] if repete else [])
+                entradas += ["-t", f"{d:.3f}", "-i", info["caminho"]]
             moldura = f",pad=iw+{2 * borda}:ih+{2 * borda}:{borda}:{borda}:color=white" if borda else ""
             entra, sai = min(ENTRADA_S, d / 3), min(SAIDA_S, d / 3)
             filtros.append(f"[{n_ent}:v]fps={fps},scale={max(lw - 2 * borda, 2)}:-2:flags=lanczos,setsar=1{moldura},format=rgba,"
-                           + ("" if pulo else f"fade=t=in:st=0:d={entra:.3f}:alpha=1,") + f"fade=t=out:st={max(d - sai, 0):.3f}:d={sai:.3f}:alpha=1,"
+                           + ("" if emendado else f"fade=t=in:st=0:d={entra:.3f}:alpha=1,") + f"fade=t=out:st={max(d - sai, 0):.3f}:d={sai:.3f}:alpha=1,"
                            f"setpts=PTS-STARTPTS+{t0:.4f}/TB[mi{k}]")
             filtros.append(f"{atual}[mi{k}]overlay={cx:.0f}-w/2:{cy:.0f}-h/2:eof_action=pass[mo{k}]")
             atual, n_ent = f"[mo{k}]", n_ent + 1

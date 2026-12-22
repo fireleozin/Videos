@@ -1044,8 +1044,9 @@ def _rostos_finais(info: dict, amostras: list, tr: float, ow: int, oh: int) -> l
     if modo == "rosto" and info.get("amostras"):   # onde o recorte (que segue o rosto) está nesse momento
         try:
             todas = info["amostras"]
-            centros = _trilha(todas, None, bool(info.get("fixo")), cw / inf.largura / 2)
-            c = float(np.interp(tr, [t for t, _ in todas], centros))
+            ts, centros = info.get("_trilha_pronta") or (
+                [t for t, _ in todas], _trilha(todas, None, bool(info.get("fixo")), cw / inf.largura / 2))
+            c = float(np.interp(tr, ts, centros))
             x_crop = min(max(c * inf.largura - cw / 2, 0), inf.largura - cw)
         except Exception:
             pass
@@ -1114,6 +1115,13 @@ def _rostos_no_tempo(info_trechos: list, ow: int, oh: int, passo: float = 0.2) -
         am = info.get("amostras") or []
         if not am or info.get("modo") not in ("rosto", "duplo"):
             continue
+        if info["modo"] == "rosto":       # a trilha é a mesma em todas as amostras: feita uma vez (1 h de câmera fixa)
+            try:
+                meia = _dims("rosto", info["inf"], info.get("alt_rosto"))[0] / info["inf"].largura / 2
+                info = dict(info, _trilha_pronta=(np.array([t for t, _ in am], float),
+                                                  np.array(_trilha(am, None, bool(info.get("fixo")), meia), float)))
+            except Exception:  # noqa: BLE001  (cai na conta de cada amostra, que trata o erro)
+                pass
         ultimo = -1.0
         for t, fs in am:
             if t - ultimo < passo - 1e-6:
@@ -2101,6 +2109,8 @@ def _linha_relatorio(rel: dict) -> str:
     if rel.get("previa"):
         return f"Prévia feita no processador · {dur}"
     if rel.get("seguro"):
+        if rel.get("projeto"):        # Destaq Cut: memes, imagens e textos que a pessoa pôs ficam
+            return f"Feito no modo seguro (só no processador, com tudo o que você colocou) · {dur}"
         return f"Feito no modo seguro (processador, sem memes, emojis e efeitos de imagem) · {dur}"
     if marca and not rel.get("queda"):
         return f"Feito com a placa de vídeo ({marca}) · {dur}"
@@ -3087,7 +3097,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             corte, atual, entradas, filtros, n_ent, ow, oh, fps, total, pasta_trabalho, info_trechos,
             lambda t0, t1: [tuple(v * ow / W for v in c) for c in _caixas_ass(pasta_trabalho / "legendas.ass", t0, t1, W, H)],
             lambda t0, t1: [r for t, rs in rostos_t if t0 - 0.2 <= t <= t1 + 0.2 for r in rs],
-            editor_render._AVISOS, cfg.get("_projeto"))
+            editor_render._AVISOS, cfg.get("_projeto"), cfg=cfg)
         corte.setdefault("_edicoes_aplicadas", []).extend(postas)
     filtros.append(f"{atual}ass=legendas.ass:{f'original_size={W}x{H}:' if manter else ''}fontsdir=fontes{'[vass]' if emojis_leg else '[vleg]'}")
     if emojis_leg:
@@ -3103,7 +3113,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         if cfg.get("limpar_audio", True) else ""
     silencio = ""
     if mudos:   # endereço/nome de passageiro dito pela voz do app: some do áudio (rampa de 10 ms, sem estalo)
-        env = "+".join(f"clip((t-{a:.3f})/0.01,0,1)*clip(({b:.3f}-t)/0.01,0,1)" for a, b in sorted(mudos))
+        env = "+".join(f"clip((t-{a:.3f})/0.01,0,1)*clip(({b:.3f}-t)/0.01,0,1)" for a, b in sorted(mudos)) if not manter \
+            else destaq_base._rampas(destaq_base._unir_exato(sorted(mudos)))       # centenas de bipes sem pesar
         silencio = f"aeval=exprs='val(0)*(1-min(1,{env}))|val(1)*(1-min(1,{env}))':c=same,"
     filtros.append(f"[ca]{silencio}{limpeza}loudnorm=I=-14:TP=-2.0:LRA=11,aresample=48000,afade=t=in:st=0:d=0.03[anorm]")
 
@@ -3172,7 +3183,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             mist.musica = None   # música com problema não impede o vídeo
     if not tempo_editor and midia_item.tem_som(corte):       # Destaq Cut: sons e músicas que a pessoa pôs
         try:
-            midia_item.por_som(mist, corte, info_trechos, [(w[0], w[1]) for w in palavras], cfg, pasta_trabalho,
+            midia_item.por_som(mist, midia_imagem.som_protegido(corte, cfg, editor_render._AVISOS), info_trechos,
+                               [(w[0], w[1]) for w in palavras], cfg, pasta_trabalho,
                                avisos=editor_render._AVISOS, projeto=cfg.get("_projeto"))
         except Exception:  # noqa: BLE001
             editor_render.avisar("Os sons que você colocou não entraram neste vídeo.")
@@ -3237,6 +3249,9 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             if midia.misturar_audio(str(temp_saida), str(limpo), mist, fade_fim=fade_final):
                 temp_saida.unlink(missing_ok=True)
                 limpo.replace(temp_saida)
+            elif manter:
+                editor_render.avisar("Os sons, os volumes e o bipe não entraram neste vídeo (o trecho do bipe ficou mudo). "
+                                     "Gere de novo.")
     # editor 1.6: sons prontos e velocidade/replay (mudam a duração) no vídeo já montado
     novo_total = editor_render.pos_processar(temp_saida, corte, info_trechos, final_total, pasta_trabalho, previa,
                                              enc, fps)
@@ -3248,7 +3263,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         musica_depois = midia_item.som_depois(
             temp_saida, cfg, semente_musica,
             editor_render.mapear_faixas(corte.get("_pecas_tempo"), [(w[0], w[1]) for w in palavras]), final_total,
-            pasta_trabalho, fade_final, corte, info_trechos, com_musica=usar_musica, avisos=editor_render._AVISOS,
+            pasta_trabalho, fade_final, midia_imagem.som_protegido(corte, cfg, editor_render._AVISOS), info_trechos,
+            com_musica=usar_musica, avisos=editor_render._AVISOS,
             projeto=cfg.get("_projeto"))
     elif usar_musica and tempo_editor:     # a música entra agora, no tempo novo (nem lenta nem repetida)
         musica_depois = editor_render.musica_depois(
@@ -3276,7 +3292,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                  and not res_exec.get("queda"),
                  "queda": queda, "sem_loudnorm": bool(res_exec.get("sem_loudnorm")), "previa": previa,
                  "decodificacao": "placa" if midia.HWACCEL and not queda and not seguro else "processador",
-                 "seguro": seguro,
+                 "seguro": seguro, **({"projeto": True} if manter else {}),
                  "segundos": round(time.monotonic() - t_comeco, 1), "etapas": etapas,
                  "lufs": volume.get("lufs"), "pico_dbtp": volume.get("pico"), "volume_corrigido": volume.get("corrigido")}
     relatorio["linha"] = _linha_relatorio(relatorio)

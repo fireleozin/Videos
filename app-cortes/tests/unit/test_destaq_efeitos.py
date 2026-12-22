@@ -135,7 +135,7 @@ def test_volume_so_mexe_na_voz(tmp_path):
     m.bipes = [(3.2, 3.6)]
     f = m.filtro("[voz]", 5, "s")
     assert m.entradas().count("-i") == 2 and "[5:a]" in f and "[6:a]" in f
-    assert f.index("amultiply") < f.index("[bipe]") and f.startswith("[voz]")
+    assert f.index("amultiply") < f.index("[pjbip]") and f.startswith("[voz]")
 
 
 def test_sons_proprios(tmp_path):

@@ -4,7 +4,7 @@ Não é "o mesmo projeto, mais curto": as decisões (tempo, lugar da legenda, ef
 inteiro; só o pedaço é montado. Por isso usa a mesma conta (tempo.py), o mesmo .ass e os mesmos filtros do vídeo final.
 
 A imagem e o som vêm da base leve quando ela está em corte["base"][video], ao lado de "enquadramento" e "placas":
-  "partes": [{"de": s, "ate": s, "arquivo": caminho}]   o que base.fazer_pedaco gravou
+  "partes": [{"de": s, "ate": s, "arquivo": caminho}]   o que base.fazer_pedaco gravou ("antes": a base com que foi feito)
   "som": caminho                                        o que base.fazer_som gravou
 Falta parte (ou há desfoque à mão ali, que não está na base): aquele pedaço é feito na hora, do original, com placa borrada e
 bipe. Diferenças conhecidas para o vídeo final: volume sem a conferência do fim, música de fundo que se repete ("o vídeo
@@ -15,6 +15,7 @@ from __future__ import annotations
 import math
 import shutil
 import tempfile
+import time
 import wave
 from pathlib import Path
 
@@ -101,9 +102,9 @@ class _Fontes:
 
     def _partes(self, video: str) -> list:
         b = (self.corte.get("base") or {}).get(video) or {}
-        out = [(float(p["de"]), float(p["ate"]), str(p["arquivo"])) for p in b.get("partes") or []
+        out = [(float(p["de"]), float(p["ate"]), str(p["arquivo"]), p.get("antes")) for p in b.get("partes") or []
                if isinstance(p, dict) and p.get("arquivo") and Path(str(p["arquivo"])).is_file()]
-        return sorted(out)
+        return sorted(out, key=lambda p: p[:3])
 
     def preparar(self, pedacos: list) -> None:
         """Faz agora o que a base não tem, juntando os pedaços vizinhos numa leitura só."""
@@ -123,16 +124,16 @@ class _Fontes:
                 de, ate = math.floor(a), min(b + 0.5, float(self.infos[v].duracao))
                 arq = self.pasta / f"imagem_{len(self.novas)}_{k}.mp4"
                 r = base.fazer_pedaco(self.videos[v], v, de, ate, self.corte, self.cfg, arq, self.cancelar, janela=True)
-                self.novas.setdefault(v, []).append((float(r["de"]), float(r["ate"]), str(arq)))
+                self.novas.setdefault(v, []).append((float(r["de"]), float(r["ate"]), str(arq), None))
 
     def _da_base(self, video: str, a: float, b: float) -> list | None:
         """[(arquivo, começo no arquivo, s)] que cobrem [a, b], ou None."""
         for partes in ([] if _tem_desfoque(self.corte, video, a, b) else [self._partes(video)]) + [self.novas.get(video) or []]:
             out, t = [], a
             fim = min(b, float(self.infos[video].duracao)) - 1.5 / base.FPS       # o último quadro pode ser repetido
-            for de, ate, arq in partes:
+            for de, ate, arq, antes in partes:
                 if de <= t + 1e-3 and ate > t + 1e-3 and (partes is self.novas.get(video) or self._confere(arq, lambda: (
-                        base.pedaco_valido(self.videos[video], video, de, ate, self.corte, self.cfg, arq)))):
+                        base.pedaco_valido(self.videos[video], video, de, ate, self.corte, self.cfg, arq, antes)))):
                     out.append((arq, de, t, min(ate, b)))
                     t = ate
                     if t >= fim:
@@ -205,7 +206,8 @@ def _sons_do_final(corte, calc, trechos, infos_t, falas, cfg, pasta, f0: float, 
     falado = editor_render.mapear_faixas(pecas, [(w[0], w[1]) for w in ws])
     total = sum(p[3] for p in calc["passadas"]) / calc["fps"]
     tudo, m = efeitos.Mistura(total, pasta), efeitos.Mistura(d, pasta)
-    if not midia_item.por_som(tudo, corte, infos_t, falado, cfg, pasta, pecas, editor_render._AVISOS, projeto=cfg.get("_projeto")):
+    if not midia_item.por_som(tudo, midia_imagem.som_protegido(corte, cfg, editor_render._AVISOS), infos_t, falado,
+                              cfg, pasta, pecas, editor_render._AVISOS, projeto=cfg.get("_projeto")):
         return None
     for arq, t, dur, g, comeco in tudo.itens:
         if t < f0 + d and t + dur > f0:
@@ -228,21 +230,44 @@ def _sons_do_final(corte, calc, trechos, infos_t, falas, cfg, pasta, f0: float, 
     return None if m.vazia() else m
 
 
-def renderizar_janela(corte: dict, videos: dict, falas: dict, cfg: dict, t0: float, t1: float, ass, destino, cancelar=None) -> Path:
+def renderizar_janela(corte: dict, videos: dict, falas: dict, cfg: dict, t0: float, t1: float, ass, destino, cancelar=None,
+                      avisos: list | None = None) -> Path:
     """[t0, t1] do vídeo FINAL (segundos, depois da velocidade) num .mp4 de 540p. `ass` = o de legenda_projeto.ass_do_projeto,
     do projeto inteiro (None = faz aqui). falas = {"V1": [[ini, fim, palavra, prob]]}; vídeo sem a chave = ainda não ouvido.
-    Obedece a `cancelar` (base.Cancelado) e só põe o destino no lugar quando está pronto."""
+    Obedece a `cancelar` (base.Cancelado) e só põe o destino no lugar quando está pronto. avisos: lista que
+    recebe as frases para a pessoa (um meme que ficou de fora)."""
     from .. import config, editor_render, renderizar as R
+    antes = len(editor_render._AVISOS)
+    try:
+        return _renderizar(corte, videos, falas, cfg, t0, t1, ass, destino, cancelar, config, editor_render, R)
+    finally:                              # os avisos são deste pedido, e não do vídeo que o app gerar depois
+        novos = list(dict.fromkeys(editor_render._AVISOS[antes:]))
+        del editor_render._AVISOS[antes:]
+        if avisos is not None:
+            avisos += novos
+
+
+def _varrer_sobras(pasta: Path) -> None:
+    """Pastas de janelas que morreram no meio (o app fechou, faltou luz)."""
+    for velha in pasta.glob(".janela_*"):
+        try:
+            if time.time() - velha.stat().st_mtime > 3600:
+                shutil.rmtree(velha, ignore_errors=True)
+        except OSError:
+            continue
+
+
+def _renderizar(corte, videos, falas, cfg, t0, t1, ass, destino, cancelar, config, editor_render, R) -> Path:
     corte = dict(corte, **R.MANTER_CORTE, manter_tudo=True, _plano_versao=2)
     cfg = dict(cfg, **R.MANTER_CFG)
-    corte["trechos"] = [dict(t, _oi=k, id=t.get("id") or f"t{k + 1}") for k, t in enumerate(corte.get("trechos") or [])
-                        if t.get("video") in videos and float(t["fim"]) > float(t["inicio"])]
+    corte["trechos"] = [dict(t, id=t.get("id") or f"t{t['_oi'] + 1}") for t in legenda_projeto.trechos_validos(corte, videos)]
     trechos = corte["trechos"]
     if not trechos:
         raise RuntimeError("Não há nada na linha do tempo.")
     usados = list(dict.fromkeys(t["video"] for t in trechos))
     destino = Path(destino).resolve()
     destino.parent.mkdir(parents=True, exist_ok=True)
+    _varrer_sobras(destino.parent)
     with base._tarefa(videos[usados[0]], cancelar) as tar, \
             tempfile.TemporaryDirectory(dir=destino.parent, prefix=".janela_", ignore_cleanup_errors=True) as tmp:
         pasta = Path(tmp).resolve()
@@ -309,7 +334,7 @@ def renderizar_janela(corte: dict, videos: dict, falas: dict, cfg: dict, t0: flo
             corte, atual, ent, filtros, n_ent, ow, oh, fps, calc["total"] / fps, pasta, infos_t,
             lambda a, b: [tuple(x * ow / W for x in c) for c in R._caixas_ass(Path(ass), a, b, W, H)],
             lambda a, b: [r for t, rs in rostos if a - 0.2 <= t <= b + 0.2 for r in rs],
-            editor_render._AVISOS, cfg.get("_projeto"), recorte=(m0 / fps, m1 / fps))
+            editor_render._AVISOS, cfg.get("_projeto"), cfg=cfg, recorte=(m0 / fps, m1 / fps))
         shutil.copyfile(ass, pasta / "legendas.ass")
         shutil.copytree(config.FONTES, pasta / "fontes")
         filtros.append(f"{atual}setpts=PTS+{m0}/{fps}/TB,ass=legendas.ass:original_size={W}x{H}:fontsdir=fontes,setpts=PTS-STARTPTS[jl]")

@@ -9,6 +9,8 @@ protegido, sem mais nenhuma conta. O núcleo chama, com a transcrição da grava
 from __future__ import annotations
 
 import os
+import time
+import uuid
 from pathlib import Path
 
 from .. import midia, pausas
@@ -42,10 +44,12 @@ def bipar(origem, onde: list, destino) -> Path:
     if not onde:
         raise ValueError("Nenhuma faixa para bipar.")
     dur = float(midia.info_duracao(str(origem)))
-    env = "+".join(f"clip((t-{a - RAMPA_S:.3f})/{RAMPA_S},0,1)*clip(({b + RAMPA_S:.3f}-t)/{RAMPA_S},0,1)" for a, b in onde)
+    from . import base
+    # em árvore (cada amostra só olha as faixas vizinhas): 10 min com 125 bipes não podem estourar o tempo
+    env = base._rampas(base._unir_exato(sorted((a - RAMPA_S, b + RAMPA_S) for a, b in onde)))
     destino.parent.mkdir(parents=True, exist_ok=True)
-    parcial = destino.with_name(destino.stem + ".parcial" + destino.suffix)
-    filtro = destino.with_name(destino.stem + ".filtro.txt")
+    parcial = destino.with_name(f"{destino.stem}.{uuid.uuid4().hex[:8]}.parcial{destino.suffix}")
+    filtro = destino.with_name(f"{destino.stem}.{uuid.uuid4().hex[:8]}.filtro.txt")
     cod = ["-c:a", "pcm_s16le"] if destino.suffix.lower() == ".wav" else ["-c:a", "aac", "-b:a", "192k"]
     try:
         filtro.write_text(
@@ -55,7 +59,15 @@ def bipar(origem, onde: list, destino) -> Path:
         midia.rodar([midia.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-i", str(origem.resolve())]
                     + midia.args_filtro_arquivo(filtro.name) + ["-map", "[a]", "-ar", "48000"] + cod + [parcial.name],
                     cwd=str(destino.parent.resolve()), timeout=120.0 + 2 * dur)
-        os.replace(parcial, destino)
+        limite = time.monotonic() + 8.0
+        while True:                       # no Windows, arquivo aberto (a prévia tocando, o antivírus) não deixa trocar
+            try:
+                os.replace(parcial, destino)
+                break
+            except PermissionError:
+                if time.monotonic() > limite:
+                    raise
+                time.sleep(0.25)
     finally:
         parcial.unlink(missing_ok=True)
         filtro.unlink(missing_ok=True)

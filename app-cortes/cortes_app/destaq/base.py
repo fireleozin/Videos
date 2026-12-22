@@ -41,6 +41,7 @@ import shutil
 import subprocess
 import threading
 import time
+from bisect import bisect_left
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -58,6 +59,7 @@ SEGUIR_ALEM = 30.0           # s: a placa achada num pedaço é seguida pela apa
 FOLGA_ROSTO = 1.0            # s antes: a troca de câmera bem na divisa é vista
 LARG_TIRA_MAX = 4800         # px: vídeo longo quebra em linhas (imagem muito larga não abre em todo navegador)
 ESPERA_ARQUIVO_S = 8.0       # arquivo aberto por outro programa (Windows)
+_TRAVA, _ATIVAS = threading.Lock(), []
 LUFS = "loudnorm=I=-14:TP=-2.0:LRA=11"
 
 
@@ -276,9 +278,12 @@ def _tarefa(caminho, cancelar=None):
         raise RuntimeError(f"Não achei o vídeo {Path(caminho).name}. Ele mudou de lugar?")
     antes = getattr(rostos._LOCAL, "tarefa", None)
     t = _Tarefa(caminho, cancelar)
-    fios = rostos.cv2.getNumThreads()
     rostos._LOCAL.tarefa = t
-    rostos.cv2.setNumThreads(t.n)
+    with _TRAVA:                      # tarefas ao mesmo tempo: a primeira guarda o valor do OpenCV e a última devolve
+        if not _ATIVAS:
+            _ATIVAS.append(rostos.cv2.getNumThreads())
+        _ATIVAS.append(t)
+        rostos.cv2.setNumThreads(t.n)
     if cancelar is not None:
         threading.Thread(target=t.vigiar, daemon=True).start()
     try:
@@ -291,7 +296,10 @@ def _tarefa(caminho, cancelar=None):
         if antes is not None and antes.caminho == t.caminho:
             antes.lido += t.lido
         rostos._LOCAL.tarefa = antes
-        rostos.cv2.setNumThreads(fios)
+        with _TRAVA:
+            _ATIVAS.remove(t)
+            if len(_ATIVAS) == 1:
+                rostos.cv2.setNumThreads(_ATIVAS.pop())
 
 
 # ------------------------------------------------------------------ arquivos
@@ -519,6 +527,11 @@ def _amostras(lista, a: float = 0.0, rosto_min: float = 0.0):
     return rostos.Amostras((t - a, [tuple(f) for f in fs if f[2] >= rosto_min]) for t, fs in lista)
 
 
+def _fatia(lista: list, a: float, b: float) -> list:
+    """Os itens [t, ...] com a <= t < b de uma lista em ordem de tempo, sem percorrer a lista toda."""
+    return lista[bisect_left(lista, a, key=lambda x: x[0]):bisect_left(lista, b, key=lambda x: x[0])]
+
+
 def _decidir(enq: dict) -> dict:
     """Preenche `decisoes` (e `planos` e `rostos`, da legenda) com as mesmas regras do render (renderizar._planos_do_trecho), sobre tudo o que está coberto."""
     from .. import renderizar as R   # noqa: PLC0415
@@ -526,7 +539,7 @@ def _decidir(enq: dict) -> dict:
     fixo = _sem_rosto(enq["formato"], enq["modo"], enq["w"], enq["h"])
     planos = []
     for c0, c1 in enq["cobre"]:
-        am = _amostras([a for a in enq["amostras"] if c0 - 1e-6 <= a[0] < c1], c0)
+        am = _amostras(_fatia(enq["amostras"], c0 - 1e-6, c1), c0)
         if fixo or not am:
             planos.append(_plano(c0, c1, fixo or "cinema", None, inf))
             continue
@@ -536,7 +549,7 @@ def _decidir(enq: dict) -> dict:
             lista = [(0.0, c1 - c0, *R._modo_do_plano(inf, am, enq["modo"]))]
         for r0, r1, layout, am_p in lista:
             filtrado = layout == "rosto" and sum(len(f) for _, f in am_p) < sum(
-                len(f) for t, f in am if r0 - 1e-6 <= t < r1 - 1e-6)
+                len(f) for _, f in _fatia(am, r0 - 1e-6, r1 - 1e-6))
             planos.append(_plano(c0 + r0, c0 + r1, layout, am_p, inf, R.TAM_ROSTO if filtrado else 0.0))
     enq["decisoes"] = planos
     _para_a_legenda(enq)
@@ -606,7 +619,7 @@ def _conferir_plano(p: dict) -> None:
 def no_trecho(gravado: dict, a: float, b: float):
     """As amostras do pedaço [a, b], no relógio dele, com a decisão da base junto."""
     p = gravado["plano"]
-    am = _amostras([x for x in gravado["amostras"] if a - 1e-6 <= x[0] < b - 1e-6], a, float(p.get("rosto_min") or 0.0))
+    am = _amostras(_fatia(gravado["amostras"], a - 1e-6, b - 1e-6), a, float(p.get("rosto_min") or 0.0))
     am.luma, am.trocas, am.gravado = None, None, {"plano": p, "amostras": gravado["amostras"], "a": a}
     return am
 
@@ -993,15 +1006,77 @@ def assinatura_som(video: str, corte: dict, cfg: dict) -> str:
                   bool(cfg.get("limpar_audio", True)), palavras is None, bool(cfg.get("bipe_palavrao")))
 
 
-def pedaco_valido(caminho, video: str, de: float, ate: float, corte: dict, cfg: dict, arquivo) -> bool:
+def pedaco_valido(caminho, video: str, de: float, ate: float, corte: dict, cfg: dict, arquivo, antes: dict | None = None) -> bool:
     """O arquivo da base ainda é o que fazer_pedaco faria agora? Lê a chave gravada dentro dele: pedaço feito antes de a
-    pessoa ligar o desfoque de placas (ou de outro vídeo, ou de outro enquadramento) não serve."""
+    pessoa ligar o desfoque de placas (ou de outro vídeo, ou de outro enquadramento) não serve.
+    antes: a base[video] com que ele foi feito; serve também se foi feito mesmo com ela e a de agora é quase igual."""
     q0, q1 = quadros_do_pedaco(float(de), float(ate), float(_info(caminho).duracao))
+    if antes and assinatura(video, de, ate, corte, cfg) != assinatura(video, de, ate, _com_base(corte, video, antes), cfg):
+        agora = (corte.get("base") or {}).get(video)
+        if pedaco_valido(caminho, video, de, ate, corte, cfg, arquivo):
+            return True
+        if not quase_igual(video, de, ate, antes, agora, cfg):
+            return False
+        corte = _com_base(corte, video, antes)
     assina = assinatura(video, de, ate, corte, cfg)
     try:
         return any(_ja_pronto(Path(arquivo), _chave(_id_arquivo(caminho), c, q0, q1, assina)) for c in (True, False))
     except (OSError, RuntimeError, ValueError):
         return False
+
+
+def _com_base(corte: dict, video: str, base_do_video) -> dict:
+    return dict(corte, base={**(corte.get("base") or {}), video: base_do_video})
+
+
+CENTRO_FOLGA, CENTRO_PARTE = 0.01, 0.95        # quanto o recorte pode andar sem ninguém notar, e em que parte do pedaço
+
+
+def quase_igual(video: str, de: float, ate: float, antes: dict, agora: dict, cfg: dict) -> bool:
+    """Trocar a base[video] `antes` pela `agora` muda pouco a imagem de [de, ate]? O layout, a altura do recorte, a vista e
+    as placas têm de ser os mesmos; o lugar do recorte pode andar até 1% da filmagem em 95% dos quadros. Na dúvida, False."""
+    q0, q1 = tempo.quadro(float(de), FPS), tempo.quadro(float(ate), FPS)
+    try:
+        lados = []
+        for b in (antes, agora):
+            e = b["enquadramento"]
+            c = {"formato": e["formato"], "base": {video: b}, "_pedaco_base": True}
+            inf = SimpleNamespace(largura=e["w"], altura=e["h"], duracao=max(e["dur"], float(ate)))
+            if _sem_rosto(e["formato"], e["modo"], e["w"], e["h"]) is None and planos_gravados(
+                    c, video, None, float(de), float(ate), e["modo"]) is None:
+                return False
+            pl = None
+            if _borra_placas({}, cfg):
+                ar = areas_gravadas(c, video, None, q0 / FPS, q1 / FPS)
+                if ar is None:
+                    return False
+                pl = sorted([round(a[k], 4) for k in ("t0", "t1", "x", "y", "w", "h")] for a in ar)
+            lados.append(([e[k] for k in ("versao", "tam", "formato", "modo", "w", "h")], pl,
+                          _por_quadro(_segmentos(c, cfg, None, video, inf, q0, q1, e["formato"]))))
+    except (KeyError, TypeError, ValueError, IndexError, AttributeError):
+        return False
+    (ia, pa, (fa, ca)), (ib, pb, (fb, cb)) = lados
+    if ia != ib or pa != pb or fa != fb or len(ca) != len(cb):
+        return False
+    longe = sum(any(abs(x - y) > CENTRO_FOLGA for x, y in zip(a, b)) for a, b in zip(ca, cb))
+    return longe <= (1 - CENTRO_PARTE) * len(ca)
+
+
+def _por_quadro(segs: list) -> tuple:
+    """([o que não pode mudar em cada quadro], [os lugares do recorte em cada quadro: x, e a altura dos olhos])."""
+    fixos, lugares = [], []
+    for s in segs:
+        n, p, lay = s["q1"] - s["q0"], s["plano"], s["layout"]
+        fixos += [[lay, bool(s.get("manual")), s["vista"], p.get("alt") if p else None]] * n
+        if not p:
+            lugares += [()] * n
+            continue
+        g, ts = {"plano": p, "a": s["q0"] / FPS}, [k / FPS for k in range(n)]
+        lados = (None,) if lay == "rosto" else ("esq", "dir")
+        ys = [olhos(g, k) for k in lados] if lay == "rosto" else []       # no duplo cada metade usa a altura toda
+        fixos[-n:] = [f + [[y is None for y in ys]] for f in fixos[-n:]]
+        lugares += list(zip(*[centros(g, k, ts) for k in lados], *[[y or 0.0] * n for y in ys]))
+    return fixos, lugares
 
 
 def _chave_som(caminho, corte: dict, video: str, palavras, cfg: dict, dur: float) -> tuple:
@@ -1047,7 +1122,8 @@ def fazer_pedaco(caminho, video: str, de: float, ate: float, corte: dict, cfg: d
     """Imagem de [de, ate] em 540p, 30 quadros por segundo, sem som e sem legenda, um quadro-chave por segundo.
     {"arquivo", "quadros", "primeiro_quadro", "fps", "w", "h", "de", "ate", "assinatura", "reaproveitado", "original_lido_s",
     "base": a análise feita aqui, ou None}. Chamar de novo com o mesmo pedido e o arquivo no lugar não refaz nada.
-    janela=True (destaq/janela.py): só este pedaço é analisado, e o desfoque à mão entra; o arquivo não serve de base."""
+    janela=True (destaq/janela.py): só este pedaço é analisado, e o desfoque à mão de
+    corte["desfoques"] entra na imagem: esse arquivo não serve de base. Com desfoques=[] serve (é a 1ª volta do preparo)."""
     from .. import editor_render as E, midia   # noqa: PLC0415
     destino = Path(destino).resolve()
     with _tarefa(caminho, cancelar) as tar:

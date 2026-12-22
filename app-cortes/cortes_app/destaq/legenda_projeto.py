@@ -251,7 +251,30 @@ def _gravado(corte: dict, video: str) -> dict:
 
 def vozes_gravadas(corte: dict, video: str) -> list | None:
     v = _da_base(corte, video).get("outras_vozes")
-    return [(float(a), float(b)) for a, b in v] if isinstance(v, list) else None
+    try:
+        return [(float(a), float(b)) for a, b in v] if isinstance(v, list) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _lidos(enq: dict) -> tuple:
+    """(planos, rostos) gravados, ou None se o arquivo estiver estragado (aí vale como não analisado)."""
+    try:
+        return ([(float(s), str(lay)) for s, lay in enq.get("planos") or []],
+                sorted((float(s), [(float(r[0]), float(r[1]), float(r[2])) for r in lst]) for s, lst in enq.get("rostos") or []))
+    except (TypeError, ValueError, IndexError):
+        return None
+
+
+def trechos_validos(corte: dict, videos) -> list:
+    """Os trechos que dão para montar, com o lugar deles no plano ("_oi"). O estragado (sem hora, hora em texto) fica de fora."""
+    out = []
+    for k, t in enumerate(corte.get("trechos") or []):
+        if isinstance(t, dict) and isinstance(t.get("video"), str) and t["video"] in videos:
+            a, b = tempo._f(t.get("inicio")), tempo._f(t.get("fim"))
+            if a is not None and b is not None and b > a:
+                out.append(dict(t, inicio=a, fim=b, _oi=k))
+    return out
 
 
 def planos_e_rostos(corte: dict, pecas: list, em_pe: dict) -> tuple:
@@ -263,13 +286,14 @@ def planos_e_rostos(corte: dict, pecas: list, em_pe: dict) -> tuple:
         v = p["video"]
         if v not in feitos:
             enq = _gravado(corte, v)
-            ps = [(float(s), str(lay)) for s, lay in enq.get("planos") or []] if vertical else []
+            lidos = _lidos(enq)
+            ps, rs = lidos or ([], [])
+            ps = ps if vertical else []
             if not ps:
                 modo = enq.get("modo") or corte.get("modo") or "auto"
                 if vertical and not em_pe.get(v) and modo in ("auto", "rosto", "duplo"):
                     exato = False
                 ps = [(0.0, "vertical" if vertical and em_pe.get(v) else "cinema")]
-            rs = sorted((float(s), [tuple(r) for r in lst]) for s, lst in enq.get("rostos") or [])
             feitos[v] = (sorted(ps, key=lambda x: x[0]), rs, [r[0] for r in rs])
         ps, rs, ts = feitos[v]
         ints, a = p["ints"], p["ints"][0][0]
@@ -308,7 +332,7 @@ def escrever(corte: dict, trechos: list, calc: dict, falas: dict, cfg: dict, ap:
         planos, rostos = analisado()
     esconder = [(x / fps, y / fps) for a, b, e in tempo._ligados(corte.get("legenda_esconder"))
                 for x, y in tempo._faixas_no_montado(calc["linha"], e.get("video"), a, b, fps, e.get("trecho"), todas=True)]
-    ts, avisos = textos_na_tela.preparar(corte, calc)
+    ts, avisos = textos_na_tela.preparar(corte, calc, cfg)
     total = calc["total"] / fps
 
     def gerar(textos):
@@ -363,8 +387,7 @@ def ass_do_projeto(corte: dict, falas: dict, infos: dict, cfg: dict, destino, fp
     cfg = dict(cfg, **R.MANTER_CFG)
     falas = {v: ws or [] for v, ws in (falas or {}).items()}
     editor_render.garantir_palavroes(corte, _so_palavroes(falas, cfg), cfg)
-    trechos = [dict(t, _oi=k) for k, t in enumerate(corte.get("trechos") or [])
-               if t.get("video") in infos and float(t["fim"]) > float(t["inicio"])]
+    trechos = trechos_validos(corte, infos)
     calc = contar(corte, trechos, {v: falas.get(v) or [] for v in infos}, {v: i.get("dur") for v, i in infos.items()}, fps)
     ap = aparencia_final(config.aparencia(cfg), corte)
     vozes, sem_voz = {}, False

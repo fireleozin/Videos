@@ -40,6 +40,17 @@ def test_caso(c):
             assert quase(f, p["final"])
             volta = T.para_origem(t, f)
             assert volta["video"] == p["video"] and volta["s"] == pytest.approx(p["s"], abs=1e-4)
+    for p in c["volta"]:
+        assert quase({"final": p["final"], **T.para_origem(t, p["final"])}, p)
+
+
+def test_volta_passa_pelos_casos_dificeis():
+    por_nome = {c["nome"]: c for c in CASOS}
+    tres = por_nome["replay três vezes"]["volta"]
+    assert sum(9 <= p["s"] <= 11 for p in tres) >= 3                                 # a cena repetida, em cada vez
+    assert any(5 <= p["s"] <= 9.1 for p in por_nome["velocidade 16x não divide certo"]["volta"])
+    assert any(p["s"] == pytest.approx(5.5) for p in por_nome["congelar que acrescenta tempo"]["volta"])
+    assert all(c["volta"][-1]["final"] == pytest.approx(c["esperado"]["total_final"]) for c in CASOS if c["volta"])
 
 
 @pytest.mark.parametrize("c", CASOS, ids=IDS)

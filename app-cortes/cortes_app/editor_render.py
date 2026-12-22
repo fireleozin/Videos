@@ -1522,7 +1522,9 @@ def garantir_palavroes(corte: dict, transcricoes: dict, cfg: dict) -> int:
                 w0, w1 = float(w[0]), float(w[1])
             except (TypeError, ValueError, IndexError):
                 continue
-            if not (a - 0.05 <= w0 < b) or not e_palavrao(str(w[2]), cfg):
+            # destaq: no projeto, também o palavrão que o corte partiu ao meio (o resto dele ainda se ouve)
+            comeca = a - 0.05 <= w0 < b or corte.get("manter_tudo") and w0 < b and min(w1, pausas._fim_real(w)) > a
+            if not comeca or not e_palavrao(str(w[2]), cfg):
                 continue
             ini = round(max(0.0, w0 - 0.04), 2)
             if coberto(vid, ini) or liberado(vid, ini):

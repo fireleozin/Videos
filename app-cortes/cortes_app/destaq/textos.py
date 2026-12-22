@@ -55,10 +55,10 @@ def _curto(t: str) -> str:
     return t if len(t) <= 40 else t[:39].rstrip() + "…"
 
 
-def _texto_limpo(bruto) -> str:
+def _texto_limpo(bruto, cfg=None) -> str:
     """Sem emoji nem código do .ass; a quebra de linha que a pessoa digitou fica; palavrão sai disfarçado."""
     linhas = [L.texto_tela(x) for x in str(bruto or "").replace("\r", "").split("\n")]
-    return "\n".join(" ".join(L.mascarar_palavrao(p) for p in x.split()) for x in linhas if x)
+    return "\n".join(" ".join(L.mascarar_palavrao(p, cfg) for p in x.split()) for x in linhas if x)
 
 
 # ------------------------------------------------------------------ tempo
@@ -79,9 +79,9 @@ def _faixas(calc: dict, item: dict, ini: float, fim: float) -> list:
     return juntas
 
 
-def preparar(corte: dict, calc: dict) -> tuple:
+def preparar(corte: dict, calc: dict, cfg: dict | None = None) -> tuple:
     """(textos, avisos). textos = [{id, t0, t1, texto, estilo, modo, x, y, tamanho, cor, animacao}] no tempo montado.
-    calc = tempo.calcular(...)."""
+    calc = tempo.calcular(...). cfg: a do canal (os palavrões que ela cadastrou também saem disfarçados)."""
     out, avisos, fps = [], [], calc["fps"]
     itens = [e for e in corte.get("edicoes") or [] if isinstance(e, dict) and e.get("tipo") == "texto"
              and e.get("ligado") is not False]
@@ -90,7 +90,7 @@ def preparar(corte: dict, calc: dict) -> tuple:
         itens = sorted(itens, key=lambda e: tempo._f(e.get("inicio"), 0.0))[:MAX_TEXTOS]
     for n, e in enumerate(itens):
         bruto = str(e.get("texto") or "")
-        texto = _texto_limpo(bruto)
+        texto = _texto_limpo(bruto, cfg)
         if not texto:
             avisos.append("Um texto só com emoji não aparece no vídeo: as letras do app não têm esses desenhos." if bruto.strip()
                           else "Há um texto vazio na linha do tempo: ele não aparece no vídeo.")

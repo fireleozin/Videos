@@ -204,3 +204,28 @@ def test_ensaio_em_pe_com_copia_e_velocidade(app_isolado, tmp_path):
     assert res["dur"] == pytest.approx(t["total_final"], abs=0.051)
     tempos = {x["id"]: x["t"] for x in res["efeitos"]["edicoes"] if "id" in x}
     assert tempos["zoom"] == pytest.approx(4.5) and tempos["continua"] == pytest.approx(6.0)     # já no tempo final
+
+
+def pontos(efs, x, y, qs):
+    """Onde está, em cada quadro de qs, um ponto branco que na filmagem fica em (x, y) (fração do quadro)."""
+    W, H = 640, 360
+    c = corrente(efs, W, H)
+    assert c.startswith("[0:v]")
+    c = f"[0:v]drawbox=x={x * W - 4:.0f}:y={y * H - 4:.0f}:w=8:h=8:color=white:t=fill[pt];[pt]" + c[5:]
+    img = filtrar(c, W, H, imagem="color")[1]
+    achados = [np.nonzero(img[q][:H].astype(int) > 150) for q in qs]
+    return [((xs.mean() + 0.5) / W, (ys.mean() + 0.5) / H) for ys, xs in achados]
+
+
+def test_zoom_mirado():
+    """O zoom cresce em volta do ponto pedido; dois juntos: vale o que começou depois; com tremor, a mira é a mesma."""
+    canto = {"tipo": "zoom", "fica": True, "q0": 10, "q1": 110, "mira": (0.8, 0.7)}
+    outro = {"tipo": "zoom", "fica": True, "q0": 50, "q1": 110, "mira": (0.2, 0.3)}
+    assert pontos([outro, canto], 0.8, 0.7, [30])[0] == pytest.approx((0.8, 0.7), abs=0.006)
+    assert pontos([canto, outro], 0.2, 0.3, [90])[0] == pytest.approx((0.2, 0.3), abs=0.006)
+    longe = pontos([canto], 0.5, 0.4, [60])[0]
+    assert longe[0] < 0.47 and longe[1] < 0.37                                    # o resto foge do ponto
+    com = pontos([canto, {"tipo": "tremor", "q0": 50, "q1": 80}], 0.8, 0.7, range(52, 78, 3))
+    assert max(abs(x - 0.8) for x, _ in com) < 0.03 and max(abs(y - 0.7) for _, y in com) < 0.04
+    assert ep._mira({}) is None and ep._mira({"x_pct": 130}) == (1.0, 0.4)
+    assert corrente([dict(canto, mira=None)]) == corrente([{k: v for k, v in canto.items() if k != "mira"}])
