@@ -120,7 +120,12 @@ CASOS = [
     ("aparar a narração", [NARRA], [{"op": "midia.mudar", "id": "i1", "dur": 12.5}, {"op": "midia.mudar", "id": "i1", "linha": 14.4, "comeco": 2, "dur": 10}, {"op": "midia.mudar", "id": "i1", "inicio": 5, "fim": 8}, {"op": "midia.mudar", "id": "i1", "dur": 0.05}]),
     # acrescentados na 1.0
     ("não é dado pessoal", [], [V("dado.ignorar", 12, 14.5), V("dado.ignorar", 0, 60), {"op": "dado.ignorar", "video": "V1", "inicio": 5}]),
-    ("borrão à mão com o quadro da prévia", [], [V("desfoque.inserir", 5, 9, x=0.1, y=0.2, w=0.3, h=0.1, quadro={"x": 0.25, "y": 0.3, "w": 0.5, "h": 0.2}), V("desfoque.inserir", 5, 9, x=0.1, y=0.2, w=0.3, h=0.1, quadro={"x": 2, "y": 0, "w": 1, "h": 1})]),
+    # acrescentados na 1.1
+    ("borrão que segue o alvo", [], [V("desfoque.inserir", None, None, x=0.1, y=0.2, w=0.3, h=0.1, s=40.5, segue=True, motivo="placa"), V("desfoque.inserir", 5, 9, x=0.1, y=0.2, w=0.3, h=0.1, s=6), V("desfoque.inserir", None, None, x=0.1, y=0.2, w=0.3, h=0.1, s=500, segue=True)]),
+    ("zoom mirado", [], [V("efeito.inserir", 5, 7, tipo="zoom", x_pct=80), V("efeito.inserir", 20, 22, tipo="tremor", x_pct=80, y_pct=10), {"op": "efeito.mudar", "id": "i1", "x_pct": 25, "y_pct": 130}]),
+    ("mover a imagem num pedaço", [V("enquadramento.definir", 10, 30, modo="livre", x_pct=30, escala=1.5)], [V("enquadramento.definir", 18, 20, modo="rosto", x_pct=9), V("enquadramento.definir", 5, 5.2, modo="livre"), {"op": "enquadramento.definir", "video": "V2", "modo": "livre", "escala": 9}]),
+    ("enquadramento do vídeo todo apaga os pedaços", [V("enquadramento.definir", 10, 30, modo="livre", x_pct=30)], [{"op": "enquadramento.definir", "video": "V1", "modo": "cinema"}]),
+    ("pausa mínima", [], [{"op": "pausas.definir", "jeito": "cortar", "minimo_s": 0.1}]),
 ]
 
 
