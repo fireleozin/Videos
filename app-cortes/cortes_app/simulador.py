@@ -52,7 +52,7 @@ def responder(schema_req: list, pedido) -> dict:
         return {"avaliacoes": [{"id": i, "veredito": "aprovar", "nota": 78, "problemas": ["(simulação)"],
                                 "trechos_corrigidos": []} for i in ids]}
     if "guia" in req:
-        return {"guia": "## Gancho\n(simulação)\n## O que copiar no canal do Danilo\n- (simulação)",
+        return {"guia": "## Gancho\n(simulação)\n## O que copiar no seu canal\n- (simulação)",
                 "resumo": "Guia simulado."}
     if "aprovado" in req:
         return {"nota": 80, "aprovado": True, "problemas": []}

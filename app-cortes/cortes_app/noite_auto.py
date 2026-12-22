@@ -63,7 +63,7 @@ def precisa_conferir(c: dict, dados: dict, presenca: dict | None = None) -> str 
     if _TRANSMISSAO.search(_texto(c)):
         return "pode ter transmissão com direitos (jogo, rádio ou TV)"
     if _passageiro(c, dados, presenca):
-        return "aparece passageiro sem autorização confirmada"
+        return "mostra outra pessoa sem autorização confirmada"
     return None
 
 

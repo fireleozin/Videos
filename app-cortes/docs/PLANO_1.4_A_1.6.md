@@ -260,10 +260,12 @@ exceção da Regra 0 para o atalho "abrir com o Windows" APROVADA em 17/12 (regi
 
 ## 1.8.0 — Postar automático (aprovado em 15/12)
 - A1 YouTube/Shorts primeiro: entrar com a conta Google (OAuth) uma vez; o app envia e agenda nos horários do lote
-  (09/12/15/18/21h), com título, descrição, hashtags; respeita a cota diária da API.
-- A2 Instagram e Facebook (Reels): conta comercial/de criador ligada a uma página; API oficial da Meta (pode exigir
-  aprovação do app).
-- A3 TikTok: API oficial de postagem; só depois da auditoria do TikTok (até lá, sai como privado) — avisar na tela.
+  (09/12/15/18/21h), com título, descrição, hashtags. Conferido em 21/12: o YouTube publica sozinho na hora marcada, com o PC
+  desligado, e projeto pequeno sem análise já não tem o vídeo travado em privado.
+- A2 Facebook (Reels) também publica sozinho na hora marcada; Instagram precisa do PC ligado na hora do post. Conta
+  profissional ligada a uma página; API oficial da Meta.
+- A3 TikTok: publicar pela API exige auditoria; até lá, o app prepara o vídeo e o texto e a pessoa agenda no TikTok Studio.
+  O app só lê os números (views) da conta.
 - A4 Tutorial passo a passo dentro do app (com imagens) explicando como ligar cada rede, o que o app pode/não pode
   fazer, e como desligar; nunca guardar senha, só o acesso autorizado (revogável).
 

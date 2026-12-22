@@ -7,8 +7,9 @@ import { useToast } from './Toast'
 import { mmss } from '../lib/formato'
 
 /** Configurações: "Detector de placas melhor (opcional)". Modelo AGPL-3.0, baixado só depois do aviso, na pasta do
- *  app (D:). Sem ele, o app usa o detector simples (OpenCV). */
-export function DetectorPlacas() {
+ *  app (D:). Sem ele, o app usa o detector simples (OpenCV). `soSeInstalado`: canal que não é de motorista (1.7.4) não
+ *  oferece o download; o quadro só aparece se o modelo já está neste PC. */
+export function DetectorPlacas({ soSeInstalado = false }: { soSeInstalado?: boolean }) {
   const toast = useToast()
   const confirmar = useConfirmar()
   const [e, setE] = useState<EstadoPlacasIA | null>(null)
@@ -30,7 +31,7 @@ export function DetectorPlacas() {
     return () => clearInterval(t)
   }, [e?.baixando, toast])
 
-  if (!e) return null
+  if (!e || (soSeInstalado && !e.instalado && !e.baixando)) return null
   async function baixar() {
     if (!e) return
     if (!(await confirmar({ titulo: 'Baixar o detector de placas melhor?', texto: e.aviso, confirmar: 'Baixar mesmo assim', focoCancelar: true }))) return

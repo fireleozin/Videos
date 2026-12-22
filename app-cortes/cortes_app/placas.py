@@ -753,7 +753,8 @@ def detector_em_uso() -> str:
 # 1.7.4: versão do cache de placas (CACHE/placas/<chave>.v<N>.json). Subir quando a busca muda (o cache antigo vira
 # sobra e é apagado por limpar_caches_antigos).
 VERSAO_CACHE = 9
-SOBRA_DIAS = 7.0              # cache SEM versão no nome (1.7.3 e antes): apagado se ninguém usou há 7 dias
+SOBRA_DIAS = 30.0             # cache SEM versão no nome (1.7.3 e antes): apagado se ninguém usou há 30 dias (no
+                              # Windows a data do último acesso costuma não ser atualizada: 7 dias era pouco)
 _NOME_CACHE = None
 
 

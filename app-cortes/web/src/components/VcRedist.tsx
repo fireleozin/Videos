@@ -19,7 +19,7 @@ export async function garantirVcRedist(confirmar: ReturnType<typeof useConfirmar
     confirmar: `Instalar o componente (~${e.tamanho_mb} MB)`,
     texto: (
       <div className="space-y-2">
-        <p>{para === 'voz' ? 'Os modelos de voz no PC precisam' : 'A transcrição (ouvir os vídeos), o detector de placas e os modelos de voz precisam'} do <b className="text-texto">Visual C++ Redistributable</b>, um componente pequeno e oficial da Microsoft (~{e.tamanho_mb} MB) que este PC ainda não tem.</p>
+        <p>{para === 'voz' ? 'Os modelos de voz no PC precisam' : 'A transcrição (ouvir os vídeos) e os modelos de voz precisam'} do <b className="text-texto">Visual C++ Redistributable</b>, um componente pequeno e oficial da Microsoft (~{e.tamanho_mb} MB) que este PC ainda não tem.</p>
         <p>Ele fica no <b className="text-texto">disco C:</b> do Windows, porque o Windows só instala esse componente lá. É o único item fora da pasta do app.</p>
         <p>O app baixa direto da Microsoft, confere a assinatura digital e instala. Se aparecer uma janela do Windows pedindo permissão, é só aceitar.</p>
       </div>
@@ -28,7 +28,7 @@ export async function garantirVcRedist(confirmar: ReturnType<typeof useConfirmar
   if (!ok) {
     toast.info(para === 'voz'
       ? (e.sem_ele || 'O modelo de voz não foi instalado: sem o componente da Microsoft ele não funciona neste PC.')
-      : 'Sem o componente da Microsoft, a transcrição e o detector de placas podem não funcionar neste PC. Dá para instalar depois pela tela Hoje.')
+      : 'Sem o componente da Microsoft, a transcrição pode não funcionar neste PC. Dá para instalar depois pela tela Hoje.')
     return false
   }
   e = await apiVoz.instalarVcRedist()
@@ -66,7 +66,7 @@ export function CartaoVcRedist() {
   return (
     <Aviso tipo="alerta" icone={AlertTriangle} titulo="Falta um componente do Windows"
       acao={<Botao tam="sm" variante="primario" icone={Download} carregando={instalando || dados.rodando} onClick={instalar}>Instalar</Botao>}>
-      A transcrição (ouvir os vídeos), o detector de placas e os modelos de voz precisam do “Visual C++” da Microsoft
+      A transcrição (ouvir os vídeos) e os modelos de voz precisam do “Visual C++” da Microsoft
       (~{dados.tamanho_mb} MB, oficial e grátis). Este PC ainda não tem. Clique em Instalar: o app explica antes de baixar.
     </Aviso>
   )

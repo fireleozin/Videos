@@ -61,7 +61,7 @@ def fraqueza(texto: str, vistos: set, depois_do_resultado: bool, imagem_ruim: fl
     if not pal:
         return 6.0 + 2 * imagem_ruim, "cena sem fala", False
     if _VALOR.search(n):
-        return 0.0, "tem valor (R$, km, horas, meta)", True
+        return 0.0, "tem valor ou número", True
     if _PONTE.search(n) or _DESPEDIDA.search(n):
         return 0.0, "ponte/despedida", True
     enche = sum(1 for w in pal if _ENCHIMENTO.fullmatch(w)) / len(pal)

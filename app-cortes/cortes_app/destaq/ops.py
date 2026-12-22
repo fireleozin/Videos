@@ -1688,8 +1688,15 @@ def _cob_valendo(n: dict, num, ligar: bool) -> list | None:
     """[(pedido, linhas de `cob`)] do que vale, com o pedido `num` ligado ou desligado. None = projeto sem essa conta."""
     if not isinstance(n.get("base"), list):
         return None
-    linhas = [(k, c) for k, c in n.get("cob_velha") or []]
-    linhas += [(_vez(p), p["cob"]) for p in n["pedidos"] if p.get("cob") and (ligar if p["n"] == num else p.get("ligado"))]
+    velhas = [(k, c) for k, c in n.get("cob_velha") or []]
+    com = sorted((p for p in n["pedidos"] if p.get("cob")), key=_vez)
+    vale = {p["n"]: ligar if p["n"] == num else bool(p.get("ligado")) for p in com}
+    # sem o pedido que fez a cópia, o que os outros mexeram nela não conta: desfazer "Repetiu" leva a cópia inteira
+    copias = {k: True for k in [_copia(t) for t in n["base"]] + [c[1] for _, cob in velhas for c in cob]}
+    for p in com:
+        for c in p["cob"]:
+            copias.setdefault(c[1], vale[p["n"]] or not c[1])
+    linhas = velhas + [(_vez(p), [c for c in p["cob"] if copias[c[1]]]) for p in com if vale[p["n"]]]
     return sorted(linhas, key=lambda x: x[0])
 
 
@@ -2186,7 +2193,7 @@ def atender(proj: dict, pid: str, ops: list, resumo: str = "", quando: str = "",
            "com": _valendo(base, n)}
     if r["cob"]:
         ped["cob"] = r["cob"]
-    if any(p["n"] > n for p in novo["pedidos"]):         # entrou depois dos que vieram na frente
+    if any(_vez(p) > n for p in novo["pedidos"] if p["n"] != n):     # entrou depois dos que vieram na frente
         ped["vez"] = int(novo["prox"]["n"])
         novo["prox"]["n"] = ped["vez"] + 1
     if k is None:

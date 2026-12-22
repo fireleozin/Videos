@@ -46,7 +46,7 @@ export function SeloValores({ loteId, c, mudar }: { loteId: string; c: Corte; mu
   return (
     <>
       <button type="button" onClick={(e) => { e.stopPropagation(); setAberto(true) }}
-        title={`Valores em R$ que aparecem num pop-up na hora em que ele fala. Clique para ${conferido ? 'ver, corrigir ou tirar' : 'conferir, corrigir ou tirar'}.`}
+        title={`Valores em R$ que aparecem num pop-up na hora da fala. Clique para ${conferido ? 'ver, corrigir ou tirar' : 'conferir, corrigir ou tirar'}.`}
         className={cx('inline-flex h-[22px] max-w-[240px] items-center gap-1 truncate rounded-md border px-1.5 text-[12px] font-medium transition-colors',
           conferido ? 'border-sucesso/25 bg-sucesso/10 text-sucesso hover:bg-sucesso/15' : 'border-linha2 bg-painel3 text-texto2 hover:border-texto3 hover:text-texto')}>
         <CircleDollarSign className="h-3 w-3 shrink-0" strokeWidth={2.4} />
@@ -70,7 +70,7 @@ function ModalValores({ aberto, fechar, lista, mudar }:
   const valido = (t: string) => paraReais(t) != null
   return (
     <Modal aberto={aberto} fechar={fechar} titulo="Conferir os valores" largura="max-w-lg">
-      <p className="-mt-1 text-[13px] leading-5 text-texto2">O app ouviu estes valores e vai mostrar cada um num pop-up na hora em que ele fala. Corrija se ouviu errado, ou tire o que não deve aparecer.</p>
+      <p className="-mt-1 text-[13px] leading-5 text-texto2">O app ouviu estes valores e vai mostrar cada um num pop-up na hora da fala. Corrija se ouviu errado, ou tire o que não deve aparecer.</p>
       <ul className="mt-3 divide-y divide-linha rounded-xl border border-linha" onClick={(e) => e.stopPropagation()}>
         {lista.map((v) => {
           const k = chaveAj(v)
@@ -232,8 +232,9 @@ export function VideosPorCamera({ videos, atual, escolher }: { videos: VideoLote
 }
 
 // ------------------------------------------------------------------ pedido para este vídeo
-export function PedidoDoLote({ loteId, pedido, aviso, comIA, aoRefazer, modo = 'cortes' }:
-  { loteId: string; pedido?: string; aviso?: string | null; comIA: boolean; aoRefazer: () => void; modo?: 'cortes' | 'edicao' }) {
+/** `regraLote`: a regra do lote do canal ("5 cortes com 2 longos"); cada canal tem a sua (1.7.4). */
+export function PedidoDoLote({ loteId, pedido, aviso, comIA, aoRefazer, modo = 'cortes', regraLote = '' }:
+  { loteId: string; pedido?: string; aviso?: string | null; comIA: boolean; aoRefazer: () => void; modo?: 'cortes' | 'edicao'; regraLote?: string }) {
   const edicao = modo === 'edicao'
   const toast = useToast()
   const [aberto, setAberto] = useState(false)
@@ -266,7 +267,7 @@ export function PedidoDoLote({ loteId, pedido, aviso, comIA, aoRefazer, modo = '
         <CampoPedido id="pedido-novo" valor={texto} mudar={setTexto} exemplo={edicao ? EXEMPLOS_PEDIDO_EDICAO : undefined} />
         <p className="mt-2 text-[12px] leading-4 text-texto3">{edicao
           ? 'O app refaz só a montagem do vídeo (a transcrição é aproveitada, uns minutos). As cenas que você mexeu nesta revisão são trocadas pelas novas. As regras fixas continuam: privacidade e nada de encher linguiça.'
-          : 'O app refaz só a escolha dos momentos (a transcrição é aproveitada, uns minutos). As suas edições nesta revisão são trocadas pelas sugestões novas. As regras fixas continuam: privacidade, 5 cortes com 2 longos e nada de encher linguiça.'}</p>
+          : 'O app refaz só a escolha dos momentos (a transcrição é aproveitada, uns minutos). As suas edições nesta revisão são trocadas pelas sugestões novas. As regras fixas continuam: privacidade' + (regraLote ? `, ${regraLote}` : '') + ' e nada de encher linguiça.'}</p>
         <div className="mt-5 flex justify-end gap-2">
           <Botao variante="fantasma" onClick={() => setAberto(false)}>Cancelar</Botao>
           <Botao variante="primario" icone={RotateCcw} carregando={indo} onClick={refazer}>{edicao ? 'Refazer a montagem' : 'Refazer a escolha'}</Botao>
