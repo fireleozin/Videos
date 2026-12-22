@@ -92,7 +92,8 @@ export function coresDaConfig(tema: unknown, fundo: unknown) {
 
 /** As cores de agora, para quem precisa saber (a escolha em Configurações). O resto usa só as classes. */
 export function useCores(): Cores {
-  return useSyncExternalStore((f) => { ouvintes.add(f); return () => { ouvintes.delete(f) } }, () => atual)
+  const agora = () => atual       // duas vezes: na janela e na tela montada fora do navegador (tests/unit/test_174_telas.py)
+  return useSyncExternalStore((f) => { ouvintes.add(f); return () => { ouvintes.delete(f) } }, agora, agora)
 }
 
 /** Pedaço que fica sempre com as cores do fundo escuro: moldura de vídeo e o que se desenha em cima dela.
