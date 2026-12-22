@@ -439,6 +439,8 @@ def _grafo(trechos: list, ow: int, oh: int, fps: int, zoom: bool, n_pedaco: int,
                            + (f",asplit={n_sp}" if n_sp > 1 else "") + "".join(f"[la{i}_{j}]" for j in range(k))
                            + (f"[la{i}_rt]" if tom else ""))
         frases = t.get("frases")
+        # 1.7.4: o som de cada pedaço dura exatamente os quadros dele. Em milésimos sobrava até 0,5 ms por emenda, o concat somava, e
+        # depois de centenas de cortes a voz vinha atrasada e o fim do palavrão escapava do bipe
         for j, (x, y, aberto, seca, papel, parado) in enumerate(pedacos):
             dur = y - x
             # o zoom do corte seco só muda no começo de uma frase (no meio dela, o enquadramento continua)
@@ -488,33 +490,33 @@ def _grafo(trechos: list, ow: int, oh: int, fps: int, zoom: bool, n_pedaco: int,
             if inf.tem_audio:
                 fade_in = f",afade=t=in:st=0:d={FADE_PEDACO}" if seca and papel != "cabeca" else ""
                 fim_seco = (j + 1 >= k or pedacos[j + 1][3]) and papel != "cauda"
-                fade_out = f",afade=t=out:st={max(dur - FADE_PEDACO, 0):.3f}:d={FADE_PEDACO}" if fim_seco else ""
+                fade_out = f",afade=t=out:st={max(dur - FADE_PEDACO, 0):.6f}:d={FADE_PEDACO}" if fim_seco else ""
                 if congela:
                     # som ambiente do próprio trecho (uma pausa sem fala que o corte de pausas tirou) em laço por
                     # baixo da imagem parada, sumindo em 0,2 s: sem "silêncio digital" seco. Nunca a fala seguinte.
                     tom = t.get("tom_ambiente")
-                    filtros.append(f"[la{i}_{j}]atrim=start={x:.3f}:end={y:.3f},asetpts=PTS-STARTPTS"
+                    filtros.append(f"[la{i}_{j}]atrim=start={x:.6f}:end={y:.6f},asetpts=PTS-STARTPTS"
                                    f"{fade_in}[pa{i}_{j}x]")
                     fd = min(0.2, congela / 2)
                     if tom:
                         n_am = max(int((tom[1] - tom[0]) * 48000), 480)
                         ganho = f"volume={tom[2]:.1f}dB," if len(tom) > 2 and abs(tom[2]) >= 0.5 else ""
                         filtros.append(f"[la{i}_rt]atrim=start={tom[0]:.3f}:end={tom[1]:.3f},asetpts=PTS-STARTPTS,"
-                                       f"{ganho}aloop=loop=-1:size={n_am},atrim=duration={congela:.3f},asetpts=N/SR/TB,"
+                                       f"{ganho}aloop=loop=-1:size={n_am},atrim=duration={congela:.6f},asetpts=N/SR/TB,"
                                        f"afade=t=in:st=0:d=0.02,afade=t=out:st={max(congela - fd, 0):.3f}:d={fd:.3f}"
                                        f"[rt{i}_{j}]")
                     else:              # sem pausa no trecho para copiar: um ruído marrom bem baixo
-                        filtros.append(f"anoisesrc=color=brown:amplitude=0.006:r=48000:d={congela:.3f},"
+                        filtros.append(f"anoisesrc=color=brown:amplitude=0.006:r=48000:d={congela:.6f},"
                                        f"aformat=channel_layouts=stereo,afade=t=out:st={max(congela - fd, 0):.3f}:"
                                        f"d={fd:.3f}[rt{i}_{j}]")
                     filtros.append(f"[pa{i}_{j}x][rt{i}_{j}]concat=n=2:v=0:a=1[pa{i}_{j}]")
                     if tom:
                         tom_usado = True
                 else:
-                    filtros.append(f"[la{i}_{j}]atrim=start={x:.3f}:end={y:.3f},asetpts=PTS-STARTPTS"
+                    filtros.append(f"[la{i}_{j}]atrim=start={x:.6f}:end={y:.6f},asetpts=PTS-STARTPTS"
                                    f"{fade_in}{fade_out}[pa{i}_{j}]")
             else:
-                filtros.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={dur + (congela or 0):.3f}[pa{i}_{j}]")
+                filtros.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={dur + (congela or 0):.6f}[pa{i}_{j}]")
             if papel == "cauda":
                 pendente = (f"[pv{i}_{j}]", f"[pa{i}_{j}]")
             elif papel == "cabeca" and pendente:
