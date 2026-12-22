@@ -762,7 +762,7 @@ CODIGO_TELA = re.compile(
 
 # telas de demonstração (?mock=1, só no desenvolvimento): dados de exemplo do canal do Danilo e dos outros. No app
 # instalado as mesmas funções falam com o motor e nada disto aparece.
-DEMONSTRACAO = {"api/mock.ts", "api/mockDiaADia.ts", "api/mockEditor.ts", "api/musicaMock.ts", "api/vozMock.ts"}
+DEMONSTRACAO = {"api/destaqMock.ts", "api/destaqMockAss.ts", "api/mock.ts", "api/mockDiaADia.ts", "api/mockEditor.ts", "api/musicaMock.ts", "api/vozMock.ts"}
 
 # só no canal de motorista: o trecho tem de estar logo depois de um `motorista ?` / `motorista &&`
 # (test_o_que_e_so_do_motorista_esta_mesmo_atras_da_condicao)

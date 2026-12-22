@@ -1,4 +1,5 @@
 // Destaq Cut: a lista de projetos e a tela de projeto novo (?novo=1). O editor é pages/destaq/Projeto.tsx.
+import { porcento } from '../lib/destaq/porcento'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, Clock, Eye, Loader2, Plus, Search, Send, Trash2, X } from 'lucide-react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
@@ -94,7 +95,7 @@ function Projeto({ p, apagar }: { p: ResumoProjeto; apagar: () => void }) {
   const nav = useNavigate()
   const url = `/destaq-cut/${encodeURIComponent(p.id)}`
   const t = Date.parse(p.quando) / 1000
-  const pct = Math.min(99, Math.floor((p.progresso ?? 0) * 100))
+  const pct = porcento(p.progresso)
   const selo = p.estado === 'gerando' ? <Selo cor="violeta" icone={Loader2} className="[&>svg]:animate-spin">Gerando{p.progresso != null && <span className="num">{pct}%</span>}</Selo>
     : p.estado === 'preparando' ? <Selo icone={Loader2} className="[&>svg]:animate-spin">Preparando</Selo>
     : p.estado === 'fila' ? <Selo icone={Clock}>Na fila</Selo>

@@ -1,5 +1,6 @@
 // Os avisos do editor: uma faixa fina acima da prévia (sempre uma só, a mais importante), o selo das proteções e a tela de
 // projeto que não existe mais.
+import { porcento } from '../../lib/destaq/porcento'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { AlertTriangle, CheckCircle2, CloudOff, EyeOff, FileSearch, FolderSearch, Loader2, RotateCcw, Settings, ShieldCheck, VolumeX, X } from 'lucide-react'
@@ -125,7 +126,7 @@ export function FaixaEstado() {
       acao: <TentarPrevia videos={comErro.map((v) => v.id)} />, sai: true }
   } else if (trabalhando && !fechados.includes('preparando')) {
     const de = (k: number) => (r.n > 1 ? `o vídeo ${k + 1} de ${r.n}` : 'o vídeo')
-    const pct = (f: number) => Math.min(99, Math.floor(f * 100))
+    const pct = porcento
     const ouvindo = r.fala < 1 ? `Ouvindo ${de(r.ouvindo)}` : ''
     const [frase, barra] = r.trazendo >= 0 ? [`Buscando ${de(r.trazendo)}.`, undefined]
       : r.base < 1 ? [`Preparando a prévia: ${pct(r.base)}%.`, r.base] : [`${ouvindo}: ${pct(r.fala)}%.`, r.fala]

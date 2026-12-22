@@ -23,7 +23,7 @@ export function PedidoIA({ frase, agulha, selecionado, fechar, acabou }: { frase
   const [fase, setFase] = useState<Fase>({ f: 'vendo' })
   const [aberto, setAberto] = useState(false)
   const vivo = useRef(true)
-  const corrida = useRef(0)
+  const vez = useRef(0)
   const espera = useRef<ReturnType<typeof setTimeout>>()
   useEffect(() => { vivo.current = true; void estimar(); return () => { vivo.current = false; clearTimeout(espera.current) } }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -32,17 +32,17 @@ export function PedidoIA({ frase, agulha, selecionado, fechar, acabou }: { frase
     try { const e = await apiDestaq.iaEstimar(id, { frase, agulha, selecionado }); if (vivo.current) setFase({ f: 'preco', e }) } catch (e) { if (vivo.current) setFase({ f: 'erro', texto: msg(e) }) }
   }
   async function pedir() {
-    const eu = ++corrida.current
+    const eu = ++vez.current
     setFase({ f: 'lendo', pedido: null })
     try {
       const { pedido } = await apiDestaq.iaPedir(id, { uid: novoUid(), frase, agulha, selecionado })
       // cancelou antes de o app responder
-      if (eu !== corrida.current) { void apiDestaq.iaCancelar(pedido).catch(() => {}); return }
+      if (eu !== vez.current) { void apiDestaq.iaCancelar(pedido).catch(() => {}); return }
       if (!vivo.current) return
       setFase({ f: 'lendo', pedido })
       olhar(pedido, eu)
     } catch (e) {
-      if (!vivo.current || eu !== corrida.current) return
+      if (!vivo.current || eu !== vez.current) return
       // o custo que a pessoa viu já não vale (passou muito tempo, a frase mudou): mostra o de agora e espera outro clique
       if (e instanceof FaltaVerCusto) setFase({ f: 'preco', e: e.estimativa, deNovo: true })
       else if (e instanceof ErroApi && e.status === 428) void estimar()
@@ -53,7 +53,7 @@ export function PedidoIA({ frase, agulha, selecionado, fechar, acabou }: { frase
     espera.current = setTimeout(async () => {
       try {
         const r = await apiDestaq.iaVer(pedido)
-        if (!vivo.current || eu !== corrida.current) return
+        if (!vivo.current || eu !== vez.current) return
         if (r.estado === 'fazendo') { olhar(pedido, eu); return }
         if (r.estado === 'pronto' && r.resposta) {
           setFase({ f: 'fim', texto: 'A IA leu. A resposta está logo abaixo.' })
@@ -62,14 +62,14 @@ export function PedidoIA({ frase, agulha, selecionado, fechar, acabou }: { frase
           acabou()
         } else setFase(r.estado === 'cancelado' ? { f: 'fim', texto: 'Cancelado. Nada mudou no vídeo.' } : { f: 'erro', texto: r.mensagem || 'A IA não conseguiu responder.' })
       } catch (e) {
-        if (!vivo.current || eu !== corrida.current) return
+        if (!vivo.current || eu !== vez.current) return
         if (e instanceof ErroApi && e.status === 0) olhar(pedido, eu)      // app fechado: continua olhando
         else setFase({ f: 'erro', texto: msg(e) })
       }
     }, 1000)
   }
   function cancelar() {
-    corrida.current++
+    vez.current++
     clearTimeout(espera.current)
     if (fase.f === 'lendo' && fase.pedido) void apiDestaq.iaCancelar(fase.pedido).catch(() => {})
     setFase({ f: 'fim', texto: 'Cancelado. Nada mudou no vídeo.' })

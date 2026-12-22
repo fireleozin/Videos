@@ -56,7 +56,7 @@ async () => {
 },
 async () => {        // a fala chega: mesmo cartão, mesmo número
   const p = await pagina('cenario=destaq-preparando')
-  const a = await p.evaluate(async () => { const x = await chat('quando eu falar trezentos dá um zoom'); return { t: x.resposta.tipo, pend: x.pendencia, ped: x.projeto.pedidos.at(-1) } })
+  const a = await p.evaluate(async () => { const x = await chat('quando eu falar duzentos dá um zoom'); return { t: x.resposta.tipo, pend: x.pendencia, ped: x.projeto.pedidos.at(-1) } })
   t.conferir('sem a fala: espera', a.t === 'esperando' && a.ped.estado === 'esperando' && a.ped.ligado === false, J(a))
   await p.evaluate(async () => { for (let k = 0; k < 60; k++) { if ((await A.estado('exemplo', 0)).projeto.pendencias[0]?.resposta.tipo !== 'esperando') return; await new Promise((ok) => setTimeout(ok, 1000)) } })
   const b = await p.evaluate(async () => { const x = (await A.estado('exemplo', 0)).projeto; return { pend: x.pendencias.map((y) => [y.id, y.n, y.resposta.tipo]), ped: x.pedidos.map((y) => [y.n, y.estado]) } })

@@ -11,7 +11,7 @@ import { duracao } from './nomes'
 
 const DE_QUANTO_EM_QUANTO = 2000
 const faltaChegar = (a: ArquivoCelular) => !a.caminho && !a.erro
-const fracao = (a: ArquivoCelular) => (a.caminho ? 1 : a.tamanho > 0 ? Math.min(0.99, a.recebido / a.tamanho) : 0)
+const fracao = (a: ArquivoCelular) => (a.caminho ? 1 : a.tamanho > 0 ? Math.min(1 - 0.01, a.recebido / a.tamanho) : 0)
 
 export type Celular = ReturnType<typeof useCelular>
 /** `ativo`: a parte do celular está aberta. Fica em quem guarda a lista, para não cair quando o primeiro vídeo entra nela. */

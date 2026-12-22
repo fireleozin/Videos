@@ -1,5 +1,6 @@
 // "Gerar vídeo": o botão da barra e o painel curto que ele abre. Enquanto gera, o botão mostra o andamento e dá para
 // continuar mexendo; pronto, leva a Prontos e a Publicar.
+import { porcento } from '../../lib/destaq/porcento'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { AlertTriangle, CheckCircle2, Clock, Eye, Moon, Play, RotateCcw, Send, Smartphone, Square, Tv, Wand2 } from 'lucide-react'
@@ -50,7 +51,7 @@ export function BotaoGerar() {
   const [assistindo, setAssistindo] = useState(false)
   const celular = largura === 'celular'
   const s = situacao(render, projeto.rev, projeto.rev_gerada)
-  const pct = Math.min(99, Math.floor((render?.progresso ?? 0) * 100))
+  const pct = porcento(render?.progresso)
 
   // ao abrir o projeto, a tela ainda não sabe se há um vídeo sendo gerado
   useEffect(() => { void controle.consultar() }, [controle])

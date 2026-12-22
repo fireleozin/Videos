@@ -49,8 +49,8 @@ if (typeof window !== 'undefined') (window as unknown as { __destaq: typeof test
 
 // ------------------------------------------------------------------ dados inventados
 const FRASES = [
-  'bora começar mais um dia', 'hoje a meta é bater trezentos conto', 'peguei a primeira corrida agora cedo', 'o cara do posto não tinha troco',
-  'mano olha esse trânsito', 'deu mais de duzentos reais já', 'caraca quase que ele bate', 'vou parar pra tomar um café', 'a moça esqueceu o celular no banco',
+  'bora começar mais um dia', 'hoje a meta é bater trezentos conto', 'peguei a primeira entrega agora cedo', 'o cara do posto não tinha troco',
+  'mano olha esse movimento', 'deu mais de duzentos reais já', 'caraca quase que ele bate', 'vou parar pra tomar um café', 'a moça esqueceu o celular no banco',
   'aí eu voltei lá e devolvi', 'cento e cinquenta só nessa manhã', 'bora que o dia tá rendendo', 'tá chovendo demais aqui', 'agora é voltar pra casa',
   'fechei com trezentos no bolso', 'amanhã tem mais',
 ]
@@ -97,7 +97,7 @@ function criarExemplo(): Guardado {
     video('V2', '20261220_1012.mp4', 64, w, a, '2026-12-20T10:12:40', CENARIO === 'sumiu'),
     video('V3', '20261220_1830.mp4', 38, w, a, '2026-12-20T18:30:02'),
   ]
-  const g = registro(novoProjeto('exemplo', 'Corre de sexta', videos, h ? 'horizontal' : 'vertical'), falaPronta(videos, ['V3']))
+  const g = registro(novoProjeto('exemplo', 'Vídeo de sexta', videos, h ? 'horizontal' : 'vertical'), falaPronta(videos, ['V3']))
   if (CENARIO === 'limpo' || CENARIO === 'preparando') return g
   const achar = (v: string, w2: string, n = 1) => ocorrencias(g, w2).filter((o) => o.video === v)[n - 1]
   const t = achar('V1', 'trezentos conto')
@@ -111,7 +111,7 @@ function criarExemplo(): Guardado {
 }
 function criarLongo(): Guardado {
   const videos = Array.from({ length: 6 }, (_, k) => video(`V${k + 1}`, `GH01058${k}.MP4`, 300, 3840, 2160, `2026-12-20T0${k + 8}:00:00`))
-  const g = registro(novoProjeto('exemplo', 'Dia inteiro na rua', videos), falaPronta(videos, [], 0.4))
+  const g = registro(novoProjeto('exemplo', 'Dia inteiro de gravação', videos), falaPronta(videos, [], 0.4))
   const r = rng(11), ops: Op[] = []
   for (let k = 0; k < 200; k++) {
     const v = `V${(k % 6) + 1}`, ini = 2 + (Math.floor(k / 6) * 294) / 34 + r() * 3

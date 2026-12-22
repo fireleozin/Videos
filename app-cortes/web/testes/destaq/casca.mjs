@@ -29,7 +29,7 @@ await emParalelo([
 async () => { const p = await t.editor({ largura: 1366, altura: 688, rota: '/destaq-cut/exemplo?cenario=destaq-horizontal' })
   const q = await p.evaluate(() => { const r = document.querySelector('.dc-quadro').getBoundingClientRect(); return r.width / r.height })
   t.conferir('prévia 16:9', Math.abs(q - 1.7778) < 0.01, q); await p.context().close() },
-async () => { const p = await t.pagina({ largura: 390, altura: 844, rota: '/destaq-cut', dedo: true }); await p.getByText('Corre de sexta').first().waitFor(); await p.waitForTimeout(500); await fecharJanelas(p)
+async () => { const p = await t.pagina({ largura: 390, altura: 844, rota: '/destaq-cut', dedo: true }); await p.getByText('Vídeo de sexta').first().waitFor(); await p.waitForTimeout(500); await fecharJanelas(p)
   t.conferir('lista em 390 px: nada vaza', !(await vazando(p)).length, (await vazando(p)).slice(0, 3).join(' · '))
   await p.getByRole('button', { name: 'Abrir o menu' }).click()
   t.conferir('gaveta do menu abre', await p.getByRole('dialog', { name: 'Menu' }).isVisible())
@@ -55,7 +55,7 @@ async () => { // desfazer, refazer, atalhos e app fechado
   await t.foto(p, `conversa-${nome}`)
   const baixos = () => p.evaluate(() => [...document.querySelectorAll('.dc-topo button, .dc-video button')].filter((b) => { const r = b.getBoundingClientRect(); return r.height && r.height < 43.5 }).map((b) => `${b.getAttribute('aria-label') || b.textContent} ${Math.round(b.getBoundingClientRect().height)}`))
   t.conferir(`${nome}: topo e barra do vídeo com 44 px`, !(await baixos()).length, (await baixos()).join(' · '))
-  t.conferir(`${nome}: nome do projeto e salvo no topo`, await p.locator('.dc-topo').getByText('Corre de sexta').isVisible() && await p.locator('.dc-topo').getByText('Salvo').count() === 1)
+  t.conferir(`${nome}: nome do projeto e salvo no topo`, await p.locator('.dc-topo').getByText('Vídeo de sexta').isVisible() && await p.locator('.dc-topo').getByText('Salvo').count() === 1)
   await p.getByRole('button', { name: 'Abrir a linha do tempo' }).click(); await p.waitForTimeout(300)
   const l = await p.evaluate(() => ({ alt: Math.round(document.querySelector('.dc-linha').getBoundingClientRect().height), abas: document.querySelectorAll('.dc-abas [aria-selected="true"]').length, mini: !!document.querySelector('.dc-video [role=slider][aria-label="Ponto do vídeo"]') }))
   t.conferir(`${nome}: linha do tempo aberta com lugar, sem a tira e sem aba acesa`, l.alt >= 270 && !l.abas && !l.mini, JSON.stringify(l))
@@ -159,8 +159,8 @@ async () => {        // tecla de mover depois de uma resposta perdida
   t.conferir('resposta perdida: a tecla seguinte não se perde', Math.abs(await ini() - a - 1.1) < 0.011, `${a} -> ${await ini()}`); await p.context().close()
 },
 async () => {        // a fala que não abre, o projeto incompleto e a tela que quebra
-  const p = await t.pagina({ rota: '/destaq-cut' }); await p.getByText('Corre de sexta').first().waitFor(); await p.waitForTimeout(500); await fecharJanelas(p)
-  const abrir = async (f) => { await p.evaluate(f); await p.getByText('Corre de sexta').first().click(); await p.waitForTimeout(1000) }
+  const p = await t.pagina({ rota: '/destaq-cut' }); await p.getByText('Vídeo de sexta').first().waitFor(); await p.waitForTimeout(500); await fecharJanelas(p)
+  const abrir = async (f) => { await p.evaluate(f); await p.getByText('Vídeo de sexta').first().click(); await p.waitForTimeout(1000) }
   await abrir(async () => { const { apiDestaq } = await import('/src/api/destaq.ts'); window.__fala = apiDestaq.fala; apiDestaq.fala = async () => { throw new Error('500') } })
   await p.locator('#dc-aba-fala').click(); await p.waitForTimeout(200); t.conferir('fala que falhou: diz e oferece tentar', await p.getByText(/Não consegui abrir a fala/).isVisible()); await t.foto(p, 'fala-erro')
   await p.evaluate(async () => { (await import('/src/api/destaq.ts')).apiDestaq.fala = window.__fala }); await p.waitForTimeout(6500)
@@ -172,7 +172,7 @@ async () => {        // a fala que não abre, o projeto incompleto e a tela que 
   const n = t.erros.length
   await abrir(async () => { const { apiDestaq } = await import('/src/api/destaq.ts'), certo = apiDestaq.abrir; apiDestaq.abrir = async (id) => { const r = await certo(id); r.projeto.trechos = [null]; return r } })
   t.conferir('tela que quebra: aviso em português, com saída', await p.getByText('Esta tela teve um problema').isVisible() && await p.getByRole('button', { name: 'Voltar aos projetos' }).isVisible()); await t.foto(p, 'quebrou')
-  await p.getByRole('button', { name: 'Voltar aos projetos' }).click(); await p.waitForTimeout(400); t.conferir('a saída funciona', await p.getByText('Corre de sexta').first().isVisible())
+  await p.getByRole('button', { name: 'Voltar aos projetos' }).click(); await p.waitForTimeout(400); t.conferir('a saída funciona', await p.getByText('Vídeo de sexta').first().isVisible())
   t.erros.splice(n)      // o erro foi de propósito
   await p.context().close()
 },

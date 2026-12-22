@@ -46,9 +46,9 @@ export function blocos(ps: PedacoFinal[]): Bloco[] {
   return out
 }
 /** Sequência em que o vídeo de origem anda para a frente sem pulo grande: onde cabe um item inteiro. */
-export interface Corrida { a: number; b: number; video: string }
-export function corridas(ps: PedacoFinal[]): Corrida[] {
-  const out: Corrida[] = []
+export interface Seguido { a: number; b: number; video: string }
+export function seguidos(ps: PedacoFinal[]): Seguido[] {
+  const out: Seguido[] = []
   let fim = 0
   for (const p of ps) {
     const u = out[out.length - 1]
@@ -58,7 +58,7 @@ export function corridas(ps: PedacoFinal[]): Corrida[] {
   }
   return out
 }
-const naCorrida = (cs: Corrida[], t: number) => { let k = 0; while (k + 1 < cs.length && cs[k + 1].a <= t + 1e-4) k++; return k }
+const noSeguido = (cs: Seguido[], t: number) => { let k = 0; while (k + 1 < cs.length && cs[k + 1].a <= t + 1e-4) k++; return k }
 
 // ------------------------------------------------------------------ fala
 export interface PalavrasNaLinha { ini: Float64Array; fim: Float64Array; txt: string[]; some: boolean[] }
@@ -170,7 +170,7 @@ export function empilhar(lista: { chave: string; a: number; b: number }[]): { it
 // ------------------------------------------------------------------ arrastar: do final para a origem
 export interface Alvo { a: number; b: number; video: string; inicio: number; fim: number; trecho?: string; /** só na música: ela passa de um vídeo para o outro */ video_fim?: string }
 export interface BaseArrasto {
-  edl: Edl; corridas: Corrida[]; a: number; b: number
+  edl: Edl; seguidos: Seguido[]; a: number; b: number
   /** quanto o tempo desta base anda para cada segundo mostrado (câmera lenta: o próprio item estica a linha) */
   k: number
   durOrigem: number
@@ -184,7 +184,7 @@ export function musicaDe(edl: Edl, a: number, b: number): { video: string; inici
   return o && f && { video: o.video, inicio: r3(o.s), video_fim: f.video, fim: r3(f.s + 5e-4) }
 }
 export const baseMusica = (edl: Edl, a: number, b: number): BaseArrasto =>
-  ({ edl, corridas: [{ a: 0, b: edl.total_final, video: '' }], a, b, k: 1, durOrigem: b - a, parado: false, musica: true })
+  ({ edl, seguidos: [{ a: 0, b: edl.total_final, video: '' }], a, b, k: 1, durOrigem: b - a, parado: false, musica: true })
 export function baseArrasto(p: Projeto, fala: Fala | null, edl: Edl, ps: PedacoFinal[], x: Pick<Item, 'id' | 'video' | 'inicio' | 'fim'> & { tipo?: string; acrescenta?: boolean; trecho?: string | null }, a: number, b: number): BaseArrasto {
   const parado = x.tipo === 'congelar' && !!x.acrescenta
   const durOrigem = x.fim - x.inicio
@@ -193,9 +193,9 @@ export function baseArrasto(p: Projeto, fala: Fala | null, edl: Edl, ps: PedacoF
     const sem = montarEdl({ ...p, itens: p.itens.filter((i) => i.id !== x.id) }, { fala })
     const j = parado ? null : janelaFinal(sem, x)
     const a0 = j?.[0] ?? paraFinal(sem, x.video, x.inicio, x.trecho) ?? a, b0 = j?.[1] ?? a0 + (b - a)
-    return { edl: sem, corridas: corridas(pedacosFinais(sem)), a: a0, b: b0, k: (b0 - a0) / Math.max(b - a, 0.01), durOrigem, parado }
+    return { edl: sem, seguidos: seguidos(pedacosFinais(sem)), a: a0, b: b0, k: (b0 - a0) / Math.max(b - a, 0.01), durOrigem, parado }
   }
-  return { edl, corridas: corridas(ps), a, b, k: 1, durOrigem, parado }
+  return { edl, seguidos: seguidos(ps), a, b, k: 1, durOrigem, parado }
 }
 function naOrigem(z: BaseArrasto, a: number, b: number, cabe: boolean): Alvo | null {
   if (z.musica) { const m = musicaDe(z.edl, a, b); return m && { a, b, ...m } }
@@ -211,10 +211,10 @@ function naOrigem(z: BaseArrasto, a: number, b: number, cabe: boolean): Alvo | n
 }
 /** O item inteiro vai para `x`. Perto do fim de um vídeo ele encosta em vez de encolher, e pula para o próximo ao passar da metade. */
 export function moverPara(z: BaseArrasto, x: number): Alvo | null {
-  const D = z.b - z.a, cs = z.corridas
+  const D = z.b - z.a, cs = z.seguidos
   if (!cs.length) return null
   x = prender(x, 0, z.edl.total_final - 0.05)
-  let k = naCorrida(cs, x)
+  let k = noSeguido(cs, x)
   let cabe = true
   if (!z.parado && x + D > cs[k].b + 0.002) {
     if (x + D / 2 > cs[k].b && k + 1 < cs.length) x = cs[++k].a
@@ -224,7 +224,7 @@ export function moverPara(z: BaseArrasto, x: number): Alvo | null {
   return naOrigem(z, x, x + D, cabe)
 }
 export function limitesAparar(z: BaseArrasto): [number, number] {
-  const c = z.corridas[naCorrida(z.corridas, z.a)]
+  const c = z.seguidos[noSeguido(z.seguidos, z.a)]
   return c ? [Math.min(c.a, z.a), z.parado ? Infinity : Math.max(c.b, z.b)] : [z.a, z.b]
 }
 export const apararPara = (z: BaseArrasto, a: number, b: number) => naOrigem(z, a, b, true)
