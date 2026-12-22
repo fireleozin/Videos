@@ -1577,7 +1577,7 @@ def _exato(T: list, x: dict) -> list | None:
     fora, soltos = {o["id"] for o in x["tira"]}, _seguidos(T) + x["soltos"]
     T = [t for t in T if t["id"] not in fora]
     ids = [t["id"] for t in T] + [None]
-    for e, d in x["vaos"]:                  # quem volta cabe exatamente onde estava
+    for e, d in [] if x.get("ordem") else x["vaos"]:       # quem volta cabe exatamente onde estava (com a ordem toda igual, cabe)
         if e not in ids or d not in ids or ids.index(d) != (ids.index(e) + 1 if e else 0):
             return None
     for m in x["muda"]:

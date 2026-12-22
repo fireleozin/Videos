@@ -512,6 +512,18 @@ def test_sugestao_guarda_o_motivo_e_o_grupo():
     assert not {"motivo", "grupo"} & set(copia)
 
 
+def test_refazer_corte_e_mudanca_de_ordem_no_mesmo_pedido():
+    """Achado no sorteio (semente 1375): o pedaço cortado voltava num lugar que só existe depois de mudar a ordem."""
+    p = faz(proj(), {"op": "trecho.mover", "trecho": "t3", "antes_de": "t1"}, {"op": "trecho.mover", "trecho": "t2", "antes_de": "t1"},
+            {"op": "trecho.aparar", "trecho": "t2", "inicio": 0, "fim": 40})
+    assert [t["id"] for t in p["trechos"]] == ["t3", "t2", "t1"]
+    d = ops.registrar(p, [cortar("V3", 10, 11), {"op": "trecho.aparar", "trecho": "t2", "inicio": 50, "fim": 55},
+                          {"op": "trecho.mover", "trecho": "t2", "antes_de": None}])["projeto"]
+    volta = ops.desfazer(d)["projeto"]
+    assert volta["trechos"] == p["trechos"]
+    assert ops.refazer(volta)["projeto"]["trechos"] == d["trechos"]
+
+
 # ------------------------------------------------------------------------------------------------ pedidos que esperam
 PERGUNTA = {"tipo": "escolher", "pergunta": "\"Grana\" aparece 2 vezes. Em qual?", "opcoes": [{"id": "a", "rotulo": "0:12"}]}
 ESPERA = {"tipo": "esperando", "resumo": "Faço assim que ouvir o vídeo 2.", "guardado": {"frase": "quando eu falar grana põe um pop"}}
