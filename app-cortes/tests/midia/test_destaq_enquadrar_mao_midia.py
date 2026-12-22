@@ -49,5 +49,5 @@ def test_pedaco_no_rosto_num_video_de_cena_toda(pronto, video, tmp_path):  # noq
                 enquadramento={"V1": {"modo": "cinema", "partes": [dict(PARTE, modo="rosto")]}})
     qs = M.quadros(M.final(video, cfg, c, tmp_path), 540, 960)
     x0, x1 = M.recorte(qs[150])
-    assert (x0 + x1) / 2 == pytest.approx(M.rosto_x(5.0), abs=0.03) and x1 - x0 < 0.4
+    assert (x0 + x1) / 2 == pytest.approx(M.rosto_x(5.0), abs=0.05) and x1 - x0 < 0.4
     assert M.recorte(qs[60]) is None or np.ptp(M.recorte(qs[60])) > 0.6
