@@ -32,6 +32,7 @@ MENOR_NARRACAO = 0.2        # s: aparar a narração para aqui
 CORTE_GRANDE = 20.0       # s: tirar mais que isso de uma vez pergunta antes
 APAGAR_MUITOS = 3         # apagar mais itens que isso de uma vez pergunta antes
 MAX_ITENS = 400           # textos, efeitos, memes e sons de um projeto (passou, avisa; nunca corta calado)
+MIN_ENQUADRE = 0.5        # s: pedaço com enquadramento próprio
 MAX_DADO = 15.0           # s: soltar um dado pessoal que não era vale para uma fala curta
 MAX_LISTA = 400           # riscos, volumes, trocas...
 MAX_PEDIDOS = 500         # pedidos guardados para desfazer (os mais velhos feitos à mão saem primeiro)
@@ -42,7 +43,7 @@ TRANSICOES = ["flash", "preto", "zoom", "desfoque", "glitch"]
 ESTILOS_LEGENDA = ["padrao", "caixa", "karaoke", "pulo", "enfase", "explosao", "uma_palavra", "minimalista", "revelar",
                    "marca_texto", "empilhado", "neon", "editorial", "conversa", "branca"]     # os de config.py (há teste)
 EFEITOS = {               # duração em segundos: padrão, mínima e máxima
-    "zoom": {"nome": "Zoom", "dur": 1.7, "min": 0.3, "max": 4.0, "campos": ("intensidade", "fica")},
+    "zoom": {"nome": "Zoom", "dur": 1.7, "min": 0.3, "max": 4.0, "campos": ("intensidade", "fica", "x_pct", "y_pct")},
     "tremor": {"nome": "Tremor", "dur": 0.6, "min": 0.2, "max": 3.0, "campos": ("intensidade",)},
     "congelar": {"nome": "Imagem parada", "dur": 1.0, "min": 0.3, "max": 5.0, "campos": ("zoom_lento", "acrescenta")},
     "velocidade": {"nome": "Velocidade", "dur": 3.0, "min": 0.4, "max": 7200.0, "campos": ("velocidade", "rampa")},
@@ -74,7 +75,8 @@ _TEXTO = {"texto": _c("texto", max=160, linhas=4), "estilo": _c("opcao", valores
 _EFEITO = {"intensidade": _c("opcao", valores=["suave", "leve", "media", "forte"]), "fica": _c("bool"),
            "zoom_lento": _c("bool"), "acrescenta": _c("bool"), "velocidade": _c("num", min=0.25, max=16.0),
            "rampa": _c("bool"), "estilo": _c("opcao", valores=TRANSICOES), "texto": _c("texto", max=40, linhas=2),
-           "vezes": _c("int", min=1, max=4)}        # replay: quantas vezes repete
+           "vezes": _c("int", min=1, max=4),        # replay: quantas vezes repete
+           "x_pct": _c("num", min=0, max=100), "y_pct": _c("num", min=0, max=100)}      # zoom mirado: % do quadro do projeto
 _MIDIA = {"origem": _c("opcao", valores=["meme", "som", "pronto", "animacao", "emoji", "arquivo"]), "ref": _c("ref"),
           "midia": _c("opcao", valores=["video", "imagem", "som"]), "nome": _c("texto", max=80, linhas=1),
           "pos": _c("pos"), "volume_db": _c("num", min=-60, max=12), "mudo": _c("bool"), "comeco": _c("seg"),
@@ -129,7 +131,7 @@ OPS = {
     "fala.riscar": _op("riscar a fala", {**_TEMPO, "texto": _c("texto", max=600, linhas=1)}, ("video", "inicio", "fim"), True),
     "fala.devolver": _op("devolver a fala", {"id": _c("id", lista="riscos"), **_TEMPO}),
     "pausas.definir": _op("mudar as pausas", {"jeito": _c("opcao", valores=["manter", "acelerar", "cortar"]),
-                                              "velocidade": _c("num", min=1.5, max=8), "minimo_s": _c("num", min=0.3, max=10)},
+                                              "velocidade": _c("num", min=1.5, max=8), "minimo_s": _c("num", min=0.4, max=10)},
                           ("jeito",), True),
     "pausa.mudar": _op("mudar esta pausa", {**_TEMPO, "jeito": _c("opcao", valores=["manter", "acelerar", "cortar"])},
                        ("video", "inicio", "fim", "jeito")),
@@ -144,16 +146,17 @@ OPS = {
                                              "frase": _c("texto", max=200, linhas=1), "nos_cortes": _c("bool")},
                          ("chave", "valor"), True),
     "regra.apagar": _op("apagar a regra", {"chave": _c("regra")}, ("chave",)),
-    # quadro: a mesma área em fração do quadro do projeto, para a tela desenhar por cima da prévia
-    "desfoque.inserir": _op("borrar uma parte", {**_TEMPO, **_AREA, "tmp": _c("tmp"), "quadro": _c("params"),
+    # segue: a área anda com o alvo marcado no instante `s` (quem acha o caminho é o preparo, que grava `trilha` e `estado`)
+    "desfoque.inserir": _op("borrar uma parte", {**_TEMPO, **_AREA, "tmp": _c("tmp"), "s": _c("seg"), "segue": _c("bool"),
                                                  "motivo": _c("opcao", valores=["rosto", "placa", "tela", "documento", "outro"])},
                             ("video", "x", "y", "w", "h")),
     "desfoque.apagar": _op("tirar o borrão que você pôs", {"id": _c("id", lista="desfoques")}, ("id",)),
     "placa.ignorar": _op("avisar que não é placa", {**_TEMPO, **_AREA}, ("video", "inicio", "fim", "x", "y", "w", "h")),
     "dado.ignorar": _op("avisar que não é dado pessoal", {**_TEMPO}, ("video", "inicio", "fim")),
-    "enquadramento.definir": _op("mudar o enquadramento", {"video": _c("video"),
-                                                           "modo": _c("opcao", valores=["auto", "rosto", "duplo", "cinema"])},
-                                 ("video", "modo")),
+    # livre: a pessoa moveu e aumentou a imagem; x_pct e y_pct = centro do recorte, em % da filmagem
+    "enquadramento.definir": _op("mudar o enquadramento", {**_TEMPO, "modo": _c("opcao", valores=["auto", "rosto", "duplo", "cinema", "livre"]),
+                                                           "x_pct": _c("num", min=0, max=100), "y_pct": _c("num", min=0, max=100),
+                                                           "escala": _c("num", min=1, max=4)}, ("video", "modo")),
     "formato.definir": _op("mudar o formato", {"formato": _c("opcao", valores=["vertical", "horizontal"])}, ("formato",)),
     "projeto.renomear": _op("mudar o nome", {"nome": _c("texto", max=80, linhas=1)}, ("nome",)),
 }
@@ -444,10 +447,19 @@ def _onde(proj: dict, id: str, listas: str) -> dict | None:
 
 
 def _lista(proj: dict, nome: str) -> list:
-    pai, _, filho = nome.partition(".")
-    if filho:
-        return (proj.setdefault(pai, {})).setdefault(filho, [])
-    return proj.setdefault(pai, [])
+    *pais, ultimo = nome.split(".")
+    for p in pais:
+        proj = proj.setdefault(p, {})
+    return proj.setdefault(ultimo, [])
+
+
+def _listas(*projs) -> list:
+    """Nomes de todas as listas com id, com os pedaços de enquadramento de cada vídeo ("enquadramento.V1.partes")."""
+    return [*LISTAS, *(f"enquadramento.{v}.partes" for v in dict.fromkeys(v for p in projs for v in p["enquadramento"]))]
+
+
+def _letra(nome: str) -> str:
+    return LISTAS.get(nome, "q")
 
 
 def _id(proj: dict, letra: str) -> str:
@@ -691,6 +703,9 @@ def _conf_efeito_inserir(x, proj):
         elif proj["trechos"][0]["id"] == x["trecho"]:
             raise Recusa("A transição fica entre dois pedaços, e esse é o primeiro.")
         return
+    if "x_pct" in x or "y_pct" in x:        # sem mira, o motor cresce em volta de 50, 40
+        x.setdefault("x_pct", 50.0)
+        x.setdefault("y_pct", 40.0)
     if tipo in ("velocidade", "replay"):
         x.setdefault("velocidade", 0.5 if tipo == "velocidade" else 0.7)
         if tipo == "replay":
@@ -1026,6 +1041,8 @@ def _conf_area(x, proj):
     x["w"], x["h"] = round(min(x["w"], 1 - x["x"]), 4), round(min(x["h"], 1 - x["y"]), 4)
     if x["w"] <= 0.004 or x["h"] <= 0.004:
         raise Recusa("A área ficou pequena demais.")
+    if x["op"] == "desfoque.inserir":
+        _conf_segue(x, proj)
     if x.get("inicio") is None and x.get("fim") is None:
         x["inicio"], x["fim"] = 0.0, round(_dur(proj, x["video"]), 3)
     elif x.get("inicio") is None:
@@ -1035,9 +1052,22 @@ def _conf_area(x, proj):
     _conf_faixa(x, proj)
     if x["op"] == "desfoque.inserir":
         x.setdefault("motivo", "outro")
-        q = x.pop("quadro", None)
-        if q and all(isinstance(q.get(k), float) and 0 <= q[k] <= 1 for k in ("x", "y", "w", "h")):
-            x["quadro"] = {k: q[k] for k in ("x", "y", "w", "h")}
+
+
+def _conf_segue(x, proj):
+    """Borrão que anda com o alvo: começa parado em volta do instante marcado, e o preparo estica para os dois lados."""
+    if not x.get("segue"):
+        x.pop("segue", None)
+        x.pop("s", None)
+        return
+    d = _dur(proj, x["video"])
+    if x.get("s") is None:
+        x["s"] = x.get("inicio") or 0.0
+    if d and x["s"] >= d:
+        raise Recusa(f"Esse vídeo só vai até {relogio(d)}.")
+    x.setdefault("inicio", x["s"])
+    if x.get("fim") is None:
+        x["fim"] = round(min(x["s"] + 3.0, d or x["s"] + 3.0), 3)
 
 
 def _conf_dado(x, proj):
@@ -1045,6 +1075,24 @@ def _conf_dado(x, proj):
     _conf_faixa(x, proj)
     if x["fim"] - x["inicio"] > MAX_DADO:       # um engano de cada vez: isto não pode virar um jeito de desligar a proteção
         raise Recusa("Escolha só o pedaço da fala que não é dado pessoal.")
+
+
+def _conf_enquadrar(x, proj):
+    if x["modo"] != "livre":
+        for k in ("x_pct", "y_pct", "escala"):
+            x.pop(k, None)
+    else:
+        for k, v in (("x_pct", 50.0), ("y_pct", 50.0), ("escala", 1.0)):
+            x.setdefault(k, v)
+    if x["modo"] == "livre" or x.get("inicio") is not None or x.get("fim") is not None:
+        x["inicio"] = x.get("inicio") or 0.0
+        if x.get("fim") is None:
+            x["fim"] = round(_dur(proj, x["video"]), 3)
+        _conf_faixa(x, proj)
+        if x["fim"] - x["inicio"] < MIN_ENQUADRE - _PERTO:
+            raise Recusa("Escolha um pedaço de pelo menos meio segundo.")
+        if len((proj["enquadramento"].get(x["video"]) or {}).get("partes") or ()) >= MAX_LISTA:
+            raise Recusa("Este projeto já tem mudanças demais desse tipo. Desfaça alguma antes.")
 
 
 def _conf_formato(x, proj):
@@ -1062,6 +1110,7 @@ _CONFERIR = {
     "musica.inserir": _conf_musica, "musica.mudar": _conf_musica, "legenda.trocar": _conf_trocar,
     "legenda.esconder": _conf_esconder, "regra.definir": _conf_regra, "regra.apagar": _conf_regra_apagar,
     "desfoque.inserir": _conf_area, "placa.ignorar": _conf_area, "dado.ignorar": _conf_dado, "formato.definir": _conf_formato,
+    "enquadramento.definir": _conf_enquadrar,
 }
 
 
@@ -1287,7 +1336,7 @@ def _abrir(n: dict, nome: str, vid: str, a: float, b: float, filtro=None, menor:
             continue
         esq, dir_ = a - o["inicio"] >= menor, o["fim"] - b >= menor
         if esq and dir_:
-            novo = {**copy.deepcopy(o), "id": _id(n, LISTAS[nome]), "inicio": round(b, 3), "parte_de": o["id"]}
+            novo = {**copy.deepcopy(o), "id": _id(n, _letra(nome)), "inicio": round(b, 3), "parte_de": o["id"]}
             if o.get("parte_de"):           # neto: se o avô for desfeito, ele sai junto mesmo que o pai já tenha saído
                 novo["avos"] = [*(o.get("avos") or []), o["parte_de"]]
             lista.insert(lista.index(o) + 1, novo)
@@ -1516,7 +1565,9 @@ def _ap_regra_apagar(n, x, c):
 
 
 def _ap_desfoque(n, x, c):
-    d = {"id": _id(n, "d"), **{k: x[k] for k in ("video", "inicio", "fim", "x", "y", "w", "h", "motivo", "quadro") if k in x}}
+    d = {"id": _id(n, "d"), **{k: x[k] for k in ("video", "inicio", "fim", "x", "y", "w", "h", "motivo", "s", "segue") if k in x}}
+    if d.get("segue"):
+        d["estado"] = "seguindo"
     n["desfoques"].append(d)
     _tmp(n, x, d["id"])
 
@@ -1534,7 +1585,12 @@ def _ap_dado(n, x, c):
 
 
 def _ap_enquadrar(n, x, c):
-    n["enquadramento"][x["video"]] = {**(n["enquadramento"].get(x["video"]) or {}), "modo": x["modo"]}
+    if "inicio" not in x:                   # o vídeo todo: os pedaços de antes saem
+        n["enquadramento"][x["video"]] = {"modo": x["modo"]}
+        return
+    nome = f"enquadramento.{x['video']}.partes"
+    _abrir(n, nome, x["video"], x["inicio"], x["fim"], menor=MIN_ENQUADRE)
+    _lista(n, nome).append({"id": _id(n, "q"), **{k: x[k] for k in ("video", "inicio", "fim", "modo", "x_pct", "y_pct", "escala") if k in x}})
 
 
 def _ap_formato(n, x, c):
@@ -1563,7 +1619,24 @@ def _in_por(n, x, c):
 
 
 def _raiz(n: dict, nome: str) -> dict:
-    return {"@raiz": n, "@pausas": n["pausas"], "@enquadramento": n["enquadramento"]}[nome]
+    return {"@raiz": n, "@pausas": n["pausas"]}[nome]
+
+
+def _in_enquadrar(n, x, c):
+    """O modo do vídeo todo (os pedaços têm inversa própria)."""
+    e = n["enquadramento"].setdefault(x["video"], {})
+    if e.get("modo") == x["de"]:
+        e.pop("modo", None)
+        if x["para"]:
+            e["modo"] = x["para"]
+
+
+def _enxugar(n: dict) -> None:
+    for v, e in list(n["enquadramento"].items()):
+        if not e.get("partes"):
+            e.pop("partes", None)
+        if not e:
+            n["enquadramento"].pop(v)
 
 
 _LUGAR = ("video", "copia", "inicio", "fim", "video_fim")      # onde uma coisa está: volta tudo junto ou não volta
@@ -1851,7 +1924,8 @@ _APLICAR = {
     "formato.definir": _ap_formato, "projeto.renomear": _ap_nome,
 }
 _INTERNAS = {
-    "_tirar": _in_tirar, "_por": _in_por, "_campos": _in_campos, "_trecho.tirar_faixa": _in_tirar_faixa,
+    "_tirar": _in_tirar, "_por": _in_por, "_campos": _in_campos, "_enquadrar": _in_enquadrar,
+    "_trecho.tirar_faixa": _in_tirar_faixa,
     "_trecho.por_faixa": _in_por_faixa, "_trecho.mover": _in_mover,
     "_trecho.tirar_copia": _in_tirar_copia, "_trecho.por": _in_por_trecho, "_trecho.juntar": _in_juntar,
     "_trecho.dividir": _in_dividir, "_trecho.exato": _in_exato,
@@ -1876,7 +1950,7 @@ def _campos_diferentes(antes: dict, depois: dict, fora=()) -> list:
 def _diferencas(antes: dict, depois: dict) -> list:
     """Operações internas que levam `depois` de volta a `antes` (tudo, menos os pedaços: esses têm inversa própria)."""
     out = []
-    for nome in LISTAS:
+    for nome in _listas(antes, depois):
         a = {o["id"]: (k, o) for k, o in enumerate(_lista(antes, nome))}
         d = {o["id"]: o for o in _lista(depois, nome)}
         for i in d:
@@ -1890,10 +1964,16 @@ def _diferencas(antes: dict, depois: dict) -> list:
             if campos:
                 out.append({"op": "_campos", "lista": nome, "id": i, "campos": campos})
     for nome, a, d in (("@raiz", {k: antes.get(k) for k in ("nome", "formato")}, {k: depois.get(k) for k in ("nome", "formato")}),
-                       ("@pausas", antes["pausas"], depois["pausas"]), ("@enquadramento", antes["enquadramento"], depois["enquadramento"])):
+                       ("@pausas", antes["pausas"], depois["pausas"])):
         campos = _campos_diferentes(a, d, fora=("excecoes",))
         if campos:
             out.append({"op": "_campos", "lista": nome, "campos": campos})
+    for v in dict.fromkeys([*antes["enquadramento"], *depois["enquadramento"]]):
+        a, d = ((p["enquadramento"].get(v) or {}).get("modo") for p in (antes, depois))
+        if a != d:
+            out.append({"op": "_enquadrar", "video": v, "de": d, "para": a})
+    _enxugar(antes)
+    _enxugar(depois)
     return out
 
 
@@ -1932,7 +2012,7 @@ def executar(proj: dict, ops: list, por: str = "mao", pedido: int | None = None,
     _apontar(n)
     dif = _diferencas(antes, n)
     inversas = dif + _dif_trechos(antes["trechos"], n["trechos"], [x for inv in reversed(pilha) for x in reversed(inv)])
-    alvos = [x.get("id") or x["obj"]["id"] for x in dif if not x["lista"].startswith("@")]
+    alvos = [x.get("id") or x["obj"]["id"] for x in dif if not x.get("lista", "@").startswith("@")]
     velhos = {t["id"]: t for t in antes["trechos"]}
     alvos += [t["id"] for t in n["trechos"] if velhos.get(t["id"]) != t]
     return {"projeto": n, "inversas": inversas, "recusadas": recusadas, "avisos": avisos, "feitas": feitas,
@@ -2085,7 +2165,7 @@ def frase(op: dict, proj: dict, quando=None) -> str:
     return {"regra.apagar": "Apagou uma regra da legenda", "desfoque.inserir": "Borrou uma parte da imagem",
             "desfoque.apagar": "Tirou um borrão posto à mão", "placa.ignorar": "Marcou que não é placa",
             "dado.ignorar": "Marcou que não é dado pessoal",
-            "enquadramento.definir": "Mudou o enquadramento", "projeto.renomear": f"Nome do projeto: {_curto(op.get('nome'))}",
+            "enquadramento.definir": "Moveu a imagem" + em() if op.get("modo") == "livre" else "Mudou o enquadramento" + (em() if "inicio" in op else ""), "projeto.renomear": f"Nome do projeto: {_curto(op.get('nome'))}",
             "formato.definir": "Vídeo em pé" if op.get("formato") == "vertical" else "Vídeo deitado"}[nome]
 
 

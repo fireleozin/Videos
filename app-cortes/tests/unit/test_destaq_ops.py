@@ -236,10 +236,42 @@ def test_nao_e_dado_pessoal_solta_uma_fala_so():
     assert ops.desfazer(p)["projeto"]["dados_ignorados"] == []
 
 
-def test_borrao_a_mao_guarda_o_quadro_para_a_tela():
+def test_borrao_que_segue_comeca_em_volta_do_instante_marcado():
     area = {"op": "desfoque.inserir", "video": "V1", "x": .1, "y": .2, "w": .3, "h": .1}
-    p = faz(proj(), {**area, "quadro": {"x": .25, "y": .3, "w": .5, "h": .2, "z": 1}}, {**area, "quadro": {"x": 2, "y": 0, "w": 1, "h": 1}})
-    assert p["desfoques"][0]["quadro"] == {"x": .25, "y": .3, "w": .5, "h": .2} and "quadro" not in p["desfoques"][1]
+    p = faz(proj(), {**area, "s": 40.5, "segue": True, "motivo": "placa"}, {**area, "s": 9}, {**area, "inicio": 118.5, "segue": True})
+    a, b, c = p["desfoques"]
+    assert (a["s"], a["inicio"], a["fim"], a["segue"], a["estado"]) == (40.5, 40.5, 43.5, True, "seguindo")
+    assert (b["inicio"], b["fim"]) == (0.0, 120.0) and not {"s", "segue", "estado"} & set(b)       # parado: o vídeo todo, como antes
+    assert (c["s"], c["inicio"], c["fim"]) == (118.5, 118.5, 120.0)
+    assert "só vai até" in recusa(p, {**area, "s": 300, "segue": True})
+
+
+def test_zoom_mirado_num_ponto():
+    z = {"op": "efeito.inserir", "tipo": "zoom", "video": "V1", "inicio": 5}
+    p = faz(proj(), {**z, "x_pct": 80}, {**z, "inicio": 20}, {**z, "tipo": "tremor", "inicio": 30, "x_pct": 10, "y_pct": 10})
+    assert [(i.get("x_pct"), i.get("y_pct")) for i in p["itens"]] == [(80.0, 40.0), (None, None), (None, None)]
+    p = faz(p, {"op": "efeito.mudar", "id": "i2", "x_pct": 25, "y_pct": 130})
+    assert (p["itens"][1]["x_pct"], p["itens"][1]["y_pct"]) == (25.0, 100.0)
+
+
+def test_mover_a_imagem_num_pedaco_e_no_video_todo():
+    livre = {"op": "enquadramento.definir", "video": "V1", "modo": "livre", "x_pct": 30, "escala": 1.5}
+    r1 = ops.registrar(proj(), [{**livre, "inicio": 10, "fim": 30}])
+    p = r1["projeto"]
+    assert r1["pedido"]["resumo"].startswith("Moveu a imagem")
+    assert p["enquadramento"] == {"V1": {"partes": [{"id": "q1", "video": "V1", "inicio": 10.0, "fim": 30.0, "modo": "livre", "x_pct": 30.0,
+                                                    "y_pct": 50.0, "escala": 1.5}]}}
+    p = ops.registrar(p, [{"op": "enquadramento.definir", "video": "V1", "modo": "rosto", "inicio": 18, "fim": 20}])["projeto"]      # por cima
+    assert [(x["inicio"], x["fim"], x["modo"]) for x in p["enquadramento"]["V1"]["partes"]] == [(10, 18, "livre"), (20, 30, "livre"), (18, 20, "rosto")]
+    p = ops.registrar(p, [{**livre, "video": "V2"}])["projeto"]                                 # o vídeo todo, à mão
+    assert [(x["inicio"], x["fim"]) for x in p["enquadramento"]["V2"]["partes"]] == [(0.0, 60.5)]
+    tudo = ops.registrar(p, [{"op": "enquadramento.definir", "video": "V1", "modo": "cinema"}])["projeto"]
+    assert tudo["enquadramento"]["V1"] == {"modo": "cinema"} and limpo(ops.desfazer(tudo)["projeto"]) == limpo(p)
+    q = ops.desfazer(p, 1)["projeto"]                               # tira o 1º sem levar o 2º nem o do outro vídeo
+    assert [(x["inicio"], x["fim"], x["modo"]) for x in q["enquadramento"]["V1"]["partes"]] == [(18, 20, "rosto")] and "V2" in q["enquadramento"]
+    q = ops.desfazer(ops.desfazer(q, 2)["projeto"], 3)["projeto"]
+    assert q["enquadramento"] == {}
+    assert "meio segundo" in recusa(p, {**livre, "inicio": 5, "fim": 5.2})
 
 
 def test_primeiro_pedido_do_projeto_e_trazer_um_video():
@@ -806,7 +838,7 @@ def _sorteia(rng, p):
         {"op": "pausas.definir", "jeito": rng.choice(["manter", "acelerar", "cortar"])}, {"op": "legenda.esconder", **tempo, "ligado": rng.random() < .6},
         {"op": "legenda.trocar", **tempo, "de": "a", "para": "b"}, {"op": "musica.inserir", "faixa": "f", **tempo}, {"op": "musica.apagar", "id": m},
         {"op": "musica.mudar", "id": m, "volume": "alto", **tempo}, {"op": "regra.definir", "chave": "legenda.tamanho", "valor": rng.randint(1, 300)},
-        {"op": "regra.apagar", "chave": "legenda.tamanho"}, {"op": "desfoque.inserir", **tempo, **cx}, {"op": "enquadramento.definir", "video": v["id"], "modo": "rosto"},
+        {"op": "regra.apagar", "chave": "legenda.tamanho"}, {"op": "desfoque.inserir", **tempo, **cx}, {"op": "enquadramento.definir", "video": v["id"], "modo": "livre", "x_pct": 20, **tempo}, {"op": "enquadramento.definir", "video": v["id"], "modo": "rosto"},
         {"op": "formato.definir", "formato": rng.choice(["vertical", "horizontal"])}, {"op": "projeto.renomear", "nome": str(a)},
         {"op": "lixo"}, None, {"op": "trecho.cortar", "video": 3, "inicio": "x", "fim": None},
     ])
@@ -814,6 +846,7 @@ def _sorteia(rng, p):
 
 def _confere(p):
     json.dumps(p, allow_nan=False)
+    p = ops.copiar(p)                       # olhar uma lista vazia cria a lista: não mexer no projeto de verdade
     ids = [t["id"] for t in p["trechos"]]
     assert ids and len(ids) == len(set(ids))
     for t in p["trechos"]:
@@ -822,7 +855,7 @@ def _confere(p):
     for vid, cop in {(t["video"], ops._copia(t)) for t in p["trechos"]}:       # a mesma cena só toca duas vezes se for cópia
         fam = sorted((t["inicio"], t["fim"]) for t in ops.familia(p, vid, cop))
         assert all(x[1] <= y[0] + ops._PERTO for x, y in zip(fam, fam[1:])), (vid, cop, fam)
-    for nome in ops.LISTAS:
+    for nome in ops._listas(p):
         ids = [o["id"] for o in ops._lista(p, nome)]
         assert len(ids) == len(set(ids)), nome
         for o in ops._lista(p, nome):
