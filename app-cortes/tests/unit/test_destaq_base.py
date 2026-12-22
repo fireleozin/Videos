@@ -260,3 +260,33 @@ def test_placa_no_ponto_em_cada_modo(modo, arquivo):
 def test_placa_no_ponto_sem_enquadramento_gravado():
     assert B.placa_no_ponto(com_placas(), "V1", 12.0, 0.5, 0.5, DEITADO, "vertical") is None
     assert B.placa_no_ponto({}, "V1", 12.0, 0.44, 0.525, DEITADO, "horizontal") is None
+
+
+def test_assinaturas_so_mudam_quando_precisa_refazer():
+    e = enq([[0, 180]], am(0, 100, 0.3) + am(100, 180, 0.7), [100.0], dur=180)
+    pl = [marca(0, 180), placa(10, 20, trilha=1), placa(55, 70, x=70, trilha=2), placa(150, 160, x=20, trilha=3)]
+    c = {"formato": "vertical", "manter_tudo": True, "trechos": [{"id": "t1", "video": "V1", "inicio": 0, "fim": 180}],
+         "falas": {"V1": [[1.0, 1.4, "caralho", 1], [90.0, 90.4, "mano", 1]]}, "base": {"V1": {"enquadramento": e, "placas": pl}}}
+    cfg = {"bipe_palavrao": True}
+
+    def todas(c, cfg=cfg):
+        return [B.assinatura("V1", a, b, c, cfg) for a, b in B.dividir(180)] + [B.assinatura_som("V1", c, cfg)]
+
+    def mudou(**k):
+        return [i for i, (x, y) in enumerate(zip(todas(c), todas(dict(c, **k)))) if x != y]
+    assert len(set(todas(c))) == 4 and mudou() == []
+    assert mudou(trechos=[{"id": "t1", "video": "V1", "inicio": 5, "fim": 50}], riscos=[{"video": "V1", "inicio": 1, "fim": 1.4}],
+                 edicoes=[{"tipo": "texto", "texto": "x", "video": "V1", "inicio": 1, "fim": 2}, {"tipo": "zoom", "video": "V1", "inicio": 1, "fim": 2}],
+                 legenda_trocas=[{"video": "V1", "inicio": 1, "fim": 2, "de": "a", "para": "b"}], aparencia={"legenda": {"cor": "#FF0000"}},
+                 desfoques=[{"video": "V1", "inicio": 1, "fim": 2, "x": 0, "y": 0, "w": 0.1, "h": 0.1}], volumes=[{"x": 1}], legendas=False) == []
+
+    def nao_e(t, s):
+        return {"placas_ignoradas": [B.placa_no_ponto(dict(c["base"]["V1"], enquadramento=dict(e, formato="horizontal")), "V1", s,
+                                                      t, 0.525, dict(DEITADO, dur=180), "horizontal")]}
+    assert mudou(**nao_e(0.45, 15)) == [0] and mudou(**nao_e(0.75, 60)) == [0, 1] and mudou(**nao_e(0.25, 155)) == [2]
+    outra = enq([[0, 180]], am(0, 100, 0.3) + am(100, 180, 0.6), [100.0], dur=180)          # só o plano do fim mudou
+    assert mudou(base={"V1": {"enquadramento": outra, "placas": pl}}) == [1, 2]
+    assert mudou(formato="horizontal") == [0, 1, 2] == mudou(modo="cinema")
+    assert mudou(falas={"V1": [[1.0, 1.4, "caramba", 1]]}) == [3] == mudou(ocultar_liberado=[{"video": "V1", "inicio": 0.96}])
+    assert todas(c, dict(cfg, limpar_audio=False))[3] != todas(c)[3]
+    assert len(set(todas({}))) == 4                                                       # sem base ainda: não falha

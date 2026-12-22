@@ -26,7 +26,8 @@ placas (posições em %, 0 a 100): lista de
   {video, inicio, fim, x, y, w, h, nota, n, t, trilha}: a caixa da placa; `trilha` = a mesma placa.
 
 O vídeo final (renderizar.py, editor_render.py) usa a base só se ela for deste arquivo (tamanho), desta versão e cobrir o
-pedaço inteiro. Na dúvida, analisa. `desfoques` e `placas_ignoradas` do corte valem por cima.
+pedaço inteiro. Na dúvida, analisa. `desfoques` e `placas_ignoradas` do corte valem por cima (na base, o desfoque à mão não
+entra: a tela desenha). assinatura() e assinatura_som() dizem quando refazer um pedaço ou o som.
 O pedido de layout de um vídeo é corte["enquadramento"][video]["modo"], ou corte["modo"], ou o que a base gravou.
 """
 from __future__ import annotations
@@ -47,6 +48,7 @@ from . import tempo
 
 VERSAO = 1                   # do enquadramento gravado
 VERSAO_IMAGEM = 1            # da imagem da base: subir refaz os pedaços
+VERSAO_SOM = 1
 FPS = 30
 TAMANHO = {"vertical": (540, 960), "horizontal": (960, 540)}
 PEDACO_S = 60.0
@@ -54,7 +56,6 @@ RESTO_MIN = 10.0             # s: o último pedaço engole um resto menor que is
 FOLGA_PLACA = 3.5            # s: cada pedaço procura placa um pouco além das duas pontas (= copia_leve.MARGEM)
 SEGUIR_ALEM = 30.0           # s: a placa achada num pedaço é seguida pela aparência até isso dentro dos vizinhos
 FOLGA_ROSTO = 1.0            # s antes: a troca de câmera bem na divisa é vista
-EPS_PTS = 0.0015             # s: vídeo de 60 fps cai no meio exato do quadro de 30; sem isso a cópia arredonda diferente
 LARG_TIRA_MAX = 4800         # px: vídeo longo quebra em linhas (imagem muito larga não abre em todo navegador)
 ESPERA_ARQUIVO_S = 8.0       # arquivo aberto por outro programa (Windows)
 LUFS = "loudnorm=I=-14:TP=-2.0:LRA=11"
@@ -787,8 +788,8 @@ def areas_gravadas(corte: dict, video: str, src, a: float, b: float) -> list | N
     lista = b_.get("placas") if isinstance(b_, dict) else None
     if not isinstance(lista, list):
         return None
-    tam = _tam(src)
-    marcas = [(p["inicio"], p["fim"]) for p in lista if p.get("tipo") == "cobertura" and p.get("tam") == tam
+    tam = _tam(src) if src is not None else None
+    marcas = [(p["inicio"], p["fim"]) for p in lista if p.get("tipo") == "cobertura" and tam in (None, p.get("tam"))
               and p.get("busca") == placas.VERSAO_CACHE and p.get("video") == video and p.get("unidade") == "%"]
     if not _cobre(marcas, a, b):
         return None
@@ -919,12 +920,51 @@ def _troca_de_plano(base: dict, a: float) -> bool:
 
 
 # ------------------------------------------------------------------ o vídeo inteiro
+def assinatura(video: str, de: float, ate: float, corte: dict, cfg: dict) -> str:
+    """Muda só quando a imagem do pedaço [de, ate] precisa ser refeita: formato, enquadramento e placas DESTA janela (já sem
+    as ignoradas) e a versão do gerador. Texto, legenda, corte, efeito e desfoque à mão não contam. Não abre o vídeo."""
+    formato, modo, enq, partes, pl = corte.get("formato", "vertical"), modo_do_video(corte, video), {}, None, None
+    q0, q1 = tempo.quadro(float(de), FPS), tempo.quadro(float(ate), FPS)
+    try:
+        enq = corte["base"][video]["enquadramento"]
+        inf = SimpleNamespace(largura=enq["w"], altura=enq["h"], duracao=max(enq["dur"], float(ate)))
+        serve = _sem_rosto(formato, modo, enq["w"], enq["h"]) or planos_gravados(corte, video, None, float(de), float(ate), modo)
+        partes = [_seg_resumido(x) for x in _segmentos(corte, cfg, None, video, inf, q0, q1, formato)] if serve else None
+    except (KeyError, TypeError, ValueError, IndexError, AttributeError):
+        partes = None
+    try:
+        ar = areas_gravadas(dict(corte, _pedaco_base=True), video, None, q0 / FPS, q1 / FPS)
+        pl = None if ar is None else [[round(a[k], 4) for k in ("t0", "t1", "x", "y", "w", "h")] for a in ar]
+    except (KeyError, TypeError, ValueError, AttributeError):
+        pl = None
+    return _chave(VERSAO_IMAGEM, q0, q1, formato, modo, partes, pl, cfg.get("vistas_gopro") or None,
+                  enq.get("tam") if isinstance(enq, dict) else None)
+
+
+def _seg_resumido(s: dict) -> list:
+    """O segmento sem o que é de fora dele (a trilha do recorte só no tempo do pedaço)."""
+    p, out = s["plano"], [s["q0"], s["q1"], s["layout"], bool(s.get("manual"))]
+    if p:
+        g = {"plano": p, "amostras": [], "a": s["q0"] / FPS}
+        lados = (None,) if s["layout"] == "rosto" else ("esq", "dir")
+        out += [p.get("alt"), [[olhos(g, k), comandos_crop(g, k, "x", 10000, 0, (s["q1"] - s["q0"]) / FPS)] for k in lados]]
+    return out
+
+
+def assinatura_som(video: str, corte: dict, cfg: dict) -> str:
+    """Muda só quando o som do vídeo precisa ser refeito: faixas de bipe, limpeza da voz e versão do gerador. A fala vem de
+    corte["falas"][video] (a mesma que fazer_som usa); sem ela, contam só os bipes já marcados em corte["ocultar"]."""
+    palavras = _palavras(corte, video, None)
+    faixas = _unir_exato(faixas_do_som(corte, video, palavras or [], cfg, 1e9))
+    return _chave("som", VERSAO_SOM, faixas, str(cfg.get("ocultar_som", "bipe")).lower() != "silencio",
+                  bool(cfg.get("limpar_audio", True)), palavras is None and bool(cfg.get("bipe_palavrao")))
+
+
 def base_completa(corte: dict, caminho, video: str, cfg: dict, dur: float) -> bool:
     """corte["base"] já tem tudo o que a imagem deste vídeo precisa?"""
-    from .. import editor_render as E   # noqa: PLC0415
     inf, formato, modo = _info(caminho), corte.get("formato", "vertical"), modo_do_video(corte, video)
     try:
-        tem_placas = not E.placas_ligadas(corte, cfg) or areas_gravadas(corte, video, caminho, 0.0, dur) is not None
+        tem_placas = areas_gravadas(corte, video, caminho, 0.0, dur) is not None
     except (KeyError, TypeError, ValueError, AttributeError):
         tem_placas = False
     return tem_placas and (_sem_rosto(formato, modo, inf.largura, inf.altura) is not None
@@ -933,13 +973,11 @@ def base_completa(corte: dict, caminho, video: str, cfg: dict, dur: float) -> bo
 
 def analisar_video(caminho, video: str, corte: dict, cfg: dict, cancelar=None, progresso=None) -> dict:
     """{"enquadramento", "placas"} do vídeo inteiro, pedaço a pedaço (o que já foi analisado sai do cache)."""
-    from .. import editor_render as E   # noqa: PLC0415
     dur, formato, modo = float(_info(caminho).duracao), corte.get("formato", "vertical"), modo_do_video(corte, video)
     pcs, enq, pl = dividir(dur), [], []
     for k, (de, ate) in enumerate(pcs):
         enq.append(enquadrar(caminho, video, de, ate, formato, modo, cfg, cancelar))
-        if E.placas_ligadas(corte, cfg):
-            pl.append(achar_placas(caminho, video, de, ate, cfg, cancelar))
+        pl.append(achar_placas(caminho, video, de, ate, cfg, cancelar))
         if progresso:
             progresso((k + 1) / len(pcs))
     return {"enquadramento": juntar_enquadramento(enq), "placas": juntar_placas(pl)}
@@ -948,7 +986,7 @@ def analisar_video(caminho, video: str, corte: dict, cfg: dict, cancelar=None, p
 # ------------------------------------------------------------------ imagem
 def fazer_pedaco(caminho, video: str, de: float, ate: float, corte: dict, cfg: dict, destino, cancelar=None) -> dict:
     """Imagem de [de, ate] em 540p, 30 quadros por segundo, sem som e sem legenda, um quadro-chave por segundo.
-    {"arquivo", "quadros", "primeiro_quadro", "fps", "w", "h", "de", "ate", "chave", "reaproveitado", "original_lido_s",
+    {"arquivo", "quadros", "primeiro_quadro", "fps", "w", "h", "de", "ate", "assinatura", "reaproveitado", "original_lido_s",
     "base": a análise feita aqui, ou None}. Chamar de novo com o mesmo pedido e o arquivo no lugar não refaz nada."""
     from .. import editor_render as E, midia   # noqa: PLC0415
     destino = Path(destino).resolve()
@@ -966,12 +1004,14 @@ def fazer_pedaco(caminho, video: str, de: float, ate: float, corte: dict, cfg: d
         a, b = q0 / FPS, min(q1 / FPS, dur)
         copia = tar.copia(max(0.0, a - 0.2), b) if min(inf.largura, inf.altura) > 1088 or inf.hdr else None
         fonte = _info(copia[0]) if copia else inf
-        areas = E.extras_trecho(dict(corte, _pedaco_base=True), cfg, video, str(caminho), inf, a, b, "auto", formato, False,
+        # placa entra sempre; o desfoque à mão fica de fora: a tela desenha por cima, sem refazer a base
+        areas = E.extras_trecho(dict(corte, _pedaco_base=True, placas_auto=True, desfoques=[]), cfg, video, str(caminho), inf, a, b, "auto", formato, False,
                                 pasta=destino.parent)
         segs = _segmentos(corte, cfg, caminho, video, inf, q0, q1, formato)
-        chave = _chave(VERSAO_IMAGEM, _id_arquivo(caminho), q0, q1, ow, oh, bool(copia), segs, areas.get("borrar"))
+        assina = assinatura(video, de, ate, corte, cfg)
+        chave = _chave(_id_arquivo(caminho), bool(copia), q0, q1, assina)
         out = {"arquivo": str(destino), "quadros": q1 - q0, "primeiro_quadro": q0, "fps": FPS, "w": ow, "h": oh,
-               "de": round(q0 / FPS, 6), "ate": round(q1 / FPS, 6), "chave": chave, "reaproveitado": True, "base": nova}
+               "de": round(q0 / FPS, 6), "ate": round(q1 / FPS, 6), "chave": chave, "assinatura": assina, "reaproveitado": True, "base": nova}
         if not _ja_pronto(destino, chave):
             out["reaproveitado"] = False
             with _gravando(destino, tar) as parcial:
@@ -1013,12 +1053,14 @@ def _montar_pedaco(tar, midia, caminho, copia, fonte, areas, segs, q0, q1, ow, o
     from .. import editor_render as E, renderizar as R   # noqa: PLC0415
     n = q1 - q0
     arq, a0 = (str(copia[0]), copia[1]) if copia else (str(caminho), 0.0)
-    ss = round(max(0.0, q0 / FPS - 1.0 - a0), 3)
+    # começa a ler num segundo cheio: em vídeo de 60 fps metade dos quadros cai no meio exato do quadro de 30, e qualquer
+    # arredondamento do instante trocaria a imagem por outra 1/60 s depois
+    ss = float(max(math.floor(q0 / FPS - 1.0 - a0), 0))
     # o quadro 0 do vídeo montado é a primeira imagem do arquivo, mesmo que ela comece um pouco depois do som
     k0 = tempo.quadro(_tempos_da_imagem(caminho)[0], FPS)
     borrar = E.filtro_borrar(dict(areas, inf=fonte, pasta_borrar=str(trab) if areas.get("pasta_borrar") else None,
                                   fps_saida=FPS), "0")
-    filtros = [f"[0:v]{'' if copia else midia.filtro_sdr(fonte)}setpts=PTS+{a0 + ss + EPS_PTS:.4f}/TB,"
+    filtros = [f"[0:v]{'' if copia else midia.filtro_sdr(fonte)}setpts=PTS+{a0 + ss:.3f}/TB,"
                f"fps={FPS}:start_time={(q0 + k0) / FPS:.6f},tpad=stop=-1:stop_mode=clone,trim=end_frame={n},"
                f"setpts=N/({FPS}*TB){borrar}[limpo]",
                "[limpo]" + (f"split={len(segs)}" if len(segs) > 1 else "null") + "".join(f"[e{j}]" for j in range(len(segs)))]
@@ -1102,7 +1144,7 @@ def fazer_som(caminho, video: str, corte: dict, cfg: dict, destino, cancelar=Non
         faixas = _unir_exato(faixas_do_som(corte, video, palavras or [], cfg, dur))
         bipe = str(cfg.get("ocultar_som", "bipe")).lower() != "silencio"
         limpar = bool(cfg.get("limpar_audio", True))
-        chave = _chave("som", 1, _id_arquivo(caminho), faixas, bipe, limpar)
+        chave = _chave("som", VERSAO_SOM, _id_arquivo(caminho), faixas, bipe, limpar)
         out = {"arquivo": str(destino), "segundos": round(dur, 3), "faixas": [[round(x, 3), round(y, 3)] for x, y in faixas],
                "bipe": bipe, "tem_som": bool(inf.tem_audio), "chave": chave, "reaproveitado": True,
                "falta_fala": palavras is None and bool(inf.tem_audio) and bool(cfg.get("bipe_palavrao"))}

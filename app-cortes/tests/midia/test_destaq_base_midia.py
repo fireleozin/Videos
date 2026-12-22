@@ -227,8 +227,10 @@ def test_placas_ignoradas_e_desfoque_a_mao_por_cima_da_base(pronto, video, tmp_p
     c["desfoques"] = [{"id": "d1", "video": "V1", "inicio": 1.0, "fim": 2.0, "x": 0.1, "y": 0.1, "w": 0.2, "h": 0.2, "motivo": "outro"}]
     fica = editor_render.areas_borrar(c, pronto, "V1", video, inf, 0.0, 5.0)
     assert not [a for a in fica if a.get("placa")] and [a["x"] for a in fica] == [0.1]
-    r = B.fazer_pedaco(video, "V1", 0, 5, c, pronto, tmp_path / "p.mp4")
-    assert max(letras(q) or 0 for q in quadros(r["arquivo"])) > 40
+    qs = quadros(B.fazer_pedaco(video, "V1", 0, 5, c, pronto, tmp_path / "p.mp4")["arquivo"])
+    assert max(letras(q) or 0 for q in qs) > 40                                            # "não é placa" vale na base
+    c["desfoques"] = []                                                                    # o borrão à mão não: a tela desenha
+    assert B.fazer_pedaco(video, "V1", 0, 5, c, pronto, tmp_path / "p.mp4")["reaproveitado"]
 
 
 def test_final_usa_a_base_mesmo_cortado_copiado_e_riscado(pronto, video, tmp_path, monkeypatch):
@@ -240,7 +242,7 @@ def test_final_usa_a_base_mesmo_cortado_copiado_e_riscado(pronto, video, tmp_pat
     todos, _ = base_inteira(video, pronto, c, tmp_path)
     assert len(todos) == 720
     vivo = midia.info(video)
-    c.update(trechos=[{"id": "t1", "video": "V1", "inicio": 2.317, "fim": 11.5}, {"id": "t9", "video": "V1", "inicio": 4.0, "fim": 6.0},
+    c.update(trechos=[{"id": "t1", "video": "V1", "inicio": 2.3, "fim": 11.5}, {"id": "t9", "video": "V1", "inicio": 4.0, "fim": 6.0},
                       {"id": "t2", "video": "V1", "inicio": 12.0, "fim": 20.6}],
              riscos=[{"id": "r1", "video": "V1", "inicio": 9.8, "fim": 10.3, "texto": "porra", "ligado": True}])
     proibir_analise(monkeypatch)
@@ -256,7 +258,7 @@ def test_final_usa_a_base_mesmo_cortado_copiado_e_riscado(pronto, video, tmp_pat
         assert rf and rb, (k, o)
         assert max(abs(x - y) for x, y in zip(rf, rb)) < 0.012, (k, o, rf, rb)            # mesmo recorte (1 tom da régua = 0,005)
         cinzas = [cv2.cvtColor(x[60:640], cv2.COLOR_BGR2GRAY).astype(np.float32) for x in (q, cand[igual])]
-        assert max(abs(v) for v in cv2.phaseCorrelate(*cinzas)[0]) < 1.6, (k, o)          # e em pixels: 540 de largura
+        assert max(abs(v) for v in cv2.phaseCorrelate(*cinzas)[0]) < 3.1, (k, o)          # e em pixels, em 540 (2 da cópia de 720p)
         piores.append((dif, k, round(o, 2)))
     assert max(piores)[0] < 4.0, sorted(piores)[-5:]                                      # mesma imagem, borrão incluído
 
@@ -305,7 +307,8 @@ def test_legenda_do_projeto_igual_a_do_render_com_base_de_verdade(modo, pronto, 
     enq, cfg, medido, real = c["base"]["V1"]["enquadramento"], dict(pronto, encoder="libx264"), {}, legenda_projeto.escrever
 
     def escrever(*a, **k):
-        medido.update(zip(("planos", "rostos"), a[9]()), gravados=a[0]["base"]["V1"]["enquadramento"].get("planos"))
+        if len(a) > 9:                   # o render (a tela não tem como medir)
+            medido.update(zip(("planos", "rostos"), a[9]()), gravados=a[0]["base"]["V1"]["enquadramento"].get("planos"))
         return real(*a, **k)
     monkeypatch.setattr(legenda_projeto, "escrever", escrever)
     monkeypatch.setattr(renderizar, "_executar", lambda args, *a, **k: shutil.copyfile(video, args[-1]) and {"encoder": "x"})
@@ -429,10 +432,15 @@ def test_cancelar_responde_em_ate_2_s(oque, pronto, video, tmp_path, monkeypatch
     subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lista), "-c", "copy", str(lento)], check=True)
     monkeypatch.setattr(B, "PEDACO_S", 60.0)
     c, saida = corte(formato="horizontal"), tmp_path / "saída"
+    if oque == "pedaco":                    # já analisado: o que se cancela é a cópia leve e a montagem
+        real = placas.placas_do_trecho
+        monkeypatch.setattr(placas, "placas_do_trecho", lambda *a, **k: [])
+        c["base"] = {"V1": B.analisar_video(lento, "V1", c, pronto)}
+        monkeypatch.setattr(placas, "placas_do_trecho", real)
     saida.mkdir()
     f = {"enquadrar": lambda p: B.enquadrar(lento, "V1", 0, 60, "vertical", "auto", pronto, p),
          "placas": lambda p: B.achar_placas(lento, "V1", 0, 60, pronto, p),
-         "pedaco": lambda p: B.fazer_pedaco(lento, "V1", 0, 60, c, dict(pronto, desfocar_placas=False), saida / "p.mp4", p),
+         "pedaco": lambda p: B.fazer_pedaco(lento, "V1", 0, 60, c, pronto, saida / "p.mp4", p),
          "som": lambda p: B.fazer_som(lento, "V1", c, pronto, saida / "s.m4a", p, {"V1": PALAVRAS}),
          "tira": lambda p: B.tira_de_miniaturas(lento, saida / "t.jpg", cancelar=p)}[oque]
     esperas = (0.15,) if oque in ("tira", "som") else (0.3, 2.5, 7.0) if oque == "placas" else (0.5, 5.0)

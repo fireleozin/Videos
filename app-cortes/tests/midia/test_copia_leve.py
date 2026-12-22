@@ -64,7 +64,7 @@ def test_deitado_mesmas_fracoes_e_tempo(leve_isolado, tmp_path, monkeypatch):
     orig = _ler(v, inf, 3.0, 9.0, 480, 270, False, monkeypatch)
     copia = _ler(v, inf, 3.0, 9.0, 480, 270, True, monkeypatch)
     feitas = list(copia_leve.pasta().glob("*.mp4"))
-    assert len(feitas) == 1 and "_1000_14000_1280x720" in feitas[0].name     # [3-2, 12+2] em ms, 1280x720
+    assert len(feitas) == 1 and "_0_14000_1280x720" in feitas[0].name     # [3-3,5, 12+3,5] em ms, dentro do vídeo; 1280x720
     ci = midia.info(str(feitas[0]))
     assert (ci.largura, ci.altura) == (1280, 720) and not ci.tem_audio
     _compara(orig, copia)
@@ -75,7 +75,7 @@ def test_deitado_mesmas_fracoes_e_tempo(leve_isolado, tmp_path, monkeypatch):
     sub = _ler(v, inf, 5.0, 2.0, 480, 270, True, monkeypatch)
     assert len(list(copia_leve.pasta().glob("*.mp4"))) == 1
     _compara(_ler(v, inf, 5.0, 2.0, 480, 270, False, monkeypatch), sub) if len(sub) >= 10 else None
-    assert copia_leve.para_ler(str(v), 5.0, 2.0, 480, 270)[1] == pytest.approx(4.0)   # 5 s do original = 4 s da cópia
+    assert copia_leve.para_ler(str(v), 5.0, 2.0, 480, 270)[1] == pytest.approx(5.0)   # a cópia começa no 0
 
 
 def test_em_pe_girado(leve_isolado, tmp_path, monkeypatch):
