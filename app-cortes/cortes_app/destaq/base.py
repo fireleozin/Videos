@@ -962,15 +962,19 @@ def seguir_area(caminho, video: str, s: float, area: dict, de: float, ate: float
     with _tarefa(caminho, cancelar) as tar:
         inf = tar.abrir()
         dur = float(inf.duracao or ate)
+        imagem = _tempos_da_imagem(caminho)[1]
+        dur = min(dur, imagem) if imagem > 0 else dur           # o som pode passar do fim da imagem
         s = min(max(float(s), 0.0), dur)
         a, b = max(0.0, min(float(de), s), s - SEGUIR_ALEM), min(dur, max(float(ate), s), s + SEGUIR_ALEM)
         x, y = (min(max(float(area[k]), 0.0), 1.0) for k in "xy")
         w, h = min(float(area["w"]), 1.0 - x), min(float(area["h"]), 1.0 - y)
         parada = {"trilha": [], "inicio": round(s, 3), "fim": round(min(max(s + 0.1, min(s + 3.0, b)), max(dur, s + 0.1)), 3),
                   "perdeu": True, "perdeu_em": [round(s, 3)]}
+        if w <= 0 or h <= 0:
+            return parada
         ler = _LeituraDoAlvo(tar, caminho, inf, w, h)
         quadros, _ = ler(max(s - 1.0 / ler.fps, 0.0), min(s + 1.5, max(b, s + 2.0 / ler.fps)))
-        if not quadros or w <= 0 or h <= 0:
+        if not quadros:
             return parada
         t0, img = min(quadros, key=lambda q: abs(q[0] - s))
         caixa = (x * ler.w, y * ler.h, w * ler.w, h * ler.h)
@@ -1093,17 +1097,20 @@ def _seguir_lado(tar, ler, alvo, t0: float, limite: float, lado: int) -> tuple:
     if espera and fim in ("limite", "troca"):
         fim = "saiu" if na_borda else "perdeu"
     if fim == "saiu":                                 # termina de sair, no passo em que ia
-        A, v = guarda[0], guarda[1]
+        (A, v, _), junto = guarda, []
         q = pontos[-1][0] if pontos else t0
-        while abs(q - t0) < abs(limite - t0) and max(abs(v)) > 0.3 and len(junto) < ler.fps / 2:
+        while alvo._visivel(A) >= 0.03 and len(junto) < ler.fps / 2 and abs(q - t0) < abs(limite - t0):
             A[:, 2] += v
             q += lado * um
-            if alvo._visivel(A) < 0.03:
-                break
             junto.append((q, *_com_folga(alvo._caixa_de(A), ler.w, ler.h)))
-        pontos += junto
+        if alvo._visivel(A) < 0.3:
+            pontos += [p for p in junto if p[3] > p[1] and p[4] > p[2]]
+        else:                                         # estava na beirada, mas não ia sair: pode estar lá ainda
+            fim = "perdeu"
     if fim in ("saiu", "perdeu"):
-        t = pontos[-1][0] if pontos else t0
+        t = (pontos[-1][0] if pontos else t0) + lado * 0.5 * um
+    elif fim == "limite":
+        t = limite                                    # o vídeo pode ter mais quadros por segundo do que os que foram lidos
     return min(max(t, min(t0, limite)), max(t0, limite)), pontos, fim == "perdeu"
 
 
@@ -1241,17 +1248,25 @@ def _maior_janela(janelas: list, ts, cx: float, cy: float, cw: float, ch: float)
 
 
 def _enxugar_quadros(pts: list, erro: float = 0.004) -> list:
-    """Tira os pontos que a linha reta entre os vizinhos já dá (até `erro`); aparecer e sumir ficam."""
+    """Tira os pontos que a linha reta entre os vizinhos já dá (até `erro`); aparecer e sumir ficam. Uma passada: guarda, para
+    cada medida, as inclinações que ainda servem a todos os pontos pulados."""
     out, i = pts[:1], 0
     while i < len(pts) - 1:
-        j = i + 1
-        for k in range(i + 2, len(pts)):
-            p, q = pts[i], pts[k]
-            if k - i > 60 or (p[3] > 0) != (q[3] > 0) or any(
-                    (m[3] > 0) != (p[3] > 0) or any(abs(p[c] + (q[c] - p[c]) * (m[0] - p[0]) / (q[0] - p[0]) - m[c]) > erro for c in range(1, 5))
-                    for m in pts[i + 1:k]):
+        p, j = pts[i], i + 1
+        baixo, cima = [-math.inf] * 4, [math.inf] * 4
+        for k in range(i + 1, len(pts)):
+            q = pts[k]
+            if (q[3] > 0) != (p[3] > 0):
                 break
-            j = k
+            d = max(q[0] - p[0], 1e-9)
+            inc = [(q[c] - p[c]) / d for c in (1, 2, 3, 4)]
+            if all(lo <= v <= hi for lo, v, hi in zip(baixo, inc, cima)):
+                j = k
+            folga = erro / d
+            baixo = [max(lo, v - folga) for lo, v in zip(baixo, inc)]
+            cima = [min(hi, v + folga) for hi, v in zip(cima, inc)]
+            if any(lo > hi for lo, hi in zip(baixo, cima)):
+                break
         out.append(pts[j])
         i = j
     return out

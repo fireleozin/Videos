@@ -173,7 +173,7 @@ def test_caixa_parada_de_uma_hora_e_barata():
     import time
     t = time.perf_counter()
     qs = B.quadros_do_desfoque(e, desfoque(inicio=0, fim=3600), dict(DEITADO, dur=3600.0), "vertical")
-    assert time.perf_counter() - t < 6.0 and 2 < len(qs) < 40000
+    assert time.perf_counter() - t < 4.0 and 2 < len(qs) < 40000
 
 
 # ---------------------------------------------------------------- a trilha

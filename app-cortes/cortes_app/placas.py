@@ -528,7 +528,7 @@ ALVO_CELULAS = 0.60           # parte do alvo que tem de bater: menos que isso, 
 ALVO_QUEDA = 0.10             # queda de um quadro para o outro que já é suspeita (outra coisa entrou no lugar)
 ALVO_VOLTA = (0.85, 0.06)     # depois de tapado: nota mínima, e quanto pode ficar abaixo do que era (outra placa: até 0,82)
 ALVO_VOLTA_ROSTO = (0.90, 0.02)     # rosto parecido chega a 0,96 do que era: só volta se for quase igual
-ALVO_COR = 5.0                # diferença de cor (a e b do Lab) aceita na volta
+ALVO_COR = (5.0, 2.5)         # diferença de cor (a e b do Lab) aceita na volta; a segunda, de rosto (pele de outro tom)
 ALVO_CONFIRMA = 4             # quadros seguidos para acreditar que voltou
 
 
@@ -549,7 +549,7 @@ class Alvo:
         self.ant = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         self.retratos = [self._retrato(self.ant, self.A)[0]]
         self.cor = self._cor(img, self.A)
-        self.liso = float(self.retratos[0].std()) < 8.0        # sem desenho nenhum: casaria com qualquer coisa
+        self.liso = float(self.retratos[0].std()) < 3.0        # sem desenho nenhum: casaria com qualquer coisa
         self.vel, self.nivel, self.usado, self.novos = np.zeros(2), None, 0, 0
         self.nota = self.celulas = self.fluxo = 0.0
         self.visivel = self._visivel(self.A)
@@ -800,7 +800,7 @@ class Alvo:
             return False
         r = self._avaliar(cinza, self._compor(P, melhor[1]))
         if r is None or not self._mesmo(r[0], r[1]) or self._visivel(r[2]) < 0.9 or \
-                float(np.abs(self._cor(img, r[2]) - self.cor).mean()) > ALVO_COR:
+                float(np.abs(self._cor(img, r[2]) - self.cor).mean()) > ALVO_COR[self.det is not None]:
             return False
         self.nota, self.celulas, self.A, self.usado = r[:4]
         self.ant, self.extra = cinza, None
