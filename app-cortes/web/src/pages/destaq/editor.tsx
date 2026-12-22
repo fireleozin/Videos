@@ -15,7 +15,7 @@ import type { Relogio } from '../../lib/destaq/relogio.ts'
 export type AbaEditor = 'chat' | 'pedidos' | 'fala' | 'ajustar'
 /** pausa e cortado não têm id no projeto: vão com o vídeo e os tempos */
 export type Selecao =
-  | { tipo: 'item' | 'trecho' | 'musica' | 'risco'; id: string }
+  | { tipo: 'item' | 'trecho' | 'musica' | 'risco' | 'desfoque'; id: string }
   | { tipo: 'pausa' | 'cortado'; id: string; video: string; inicio: number; fim: number }
 export type Largura = 'pc' | 'medio' | 'celular'
 
@@ -29,6 +29,8 @@ export interface Editor extends Retrato {
   mandar: ControleProjeto['mandar']
   selecao: Selecao | null
   escolher: (s: Selecao | null) => void
+  /** `de` vai sair do projeto e `para` entra no lugar dele: se era o escolhido, a escolha passa para o novo */
+  seguirId: (de: string, para: string) => void
   itemEscolhido: Item | null
   trechoEscolhido: Trecho | null
   musicaEscolhida: MusicaProj | null
@@ -51,6 +53,21 @@ export interface Editor extends Retrato {
   momento: boolean
   verMomento: () => void
   fecharMomento: () => void
+}
+/** iguais até o décimo de milésimo (o servidor arredonda em outra casa) */
+function mesmaConta(a: Edl, b: Edl): boolean {
+  if (a === b) return true
+  const igual = (x: unknown, y: unknown): boolean => {
+    if (typeof x === 'number' && typeof y === 'number') return Math.abs(x - y) < 1e-4
+    if (typeof x !== 'object' || typeof y !== 'object' || !x || !y) return x === y || (x ?? null) === (y ?? null)
+    const o = x as Record<string, unknown>, q = y as Record<string, unknown>
+    return [...new Set([...Object.keys(o), ...Object.keys(q)])].every((k) => igual(o[k], q[k]))
+  }
+  return igual(a, b)
+}
+/** onde mora o que está escolhido (pausa e cortado não têm lista) */
+function listaDe(s: Selecao, p: Projeto): { id: string }[] | null {
+  return s.tipo === 'item' ? p.itens : s.tipo === 'trecho' ? p.trechos : s.tipo === 'musica' ? p.musicas : s.tipo === 'desfoque' ? p.desfoques : s.tipo === 'risco' ? p.riscos : null
 }
 const Ctx = createContext<Editor | null>(null)
 export function useEditor(): Editor {
@@ -78,12 +95,17 @@ export function useControle(id: string): [ControleProjeto, Retrato] {
 
 export function ProvedorEditor({ controle, retrato, children }: { controle: ControleProjeto; retrato: Retrato & { projeto: Projeto }; children: ReactNode }) {
   const toast = useToast()
-  const { projeto, fala } = retrato
+  const { projeto, fala, tempo } = retrato
   const largura = useLargura()
   const [selecaoCrua, setSelecao] = useState<Selecao | null>(null)
   // o item que nasceu na tela troca de id quando o app responde: a escolha acompanha no mesmo desenho
   const trocados = useRef<Record<string, string>>({})
-  const selecao = useMemo(() => (selecaoCrua && trocados.current[selecaoCrua.id] ? { ...selecaoCrua, id: trocados.current[selecaoCrua.id] } : selecaoCrua), [selecaoCrua, projeto]) // eslint-disable-line react-hooks/exhaustive-deps
+  const selecao = useMemo(() => {
+    let id = selecaoCrua?.id ?? ''
+    const lista = selecaoCrua && listaDe(selecaoCrua, projeto)
+    for (let k = 0; lista && k < 500 && trocados.current[id] && !lista.some((x) => x.id === id); k++) id = trocados.current[id]
+    return selecaoCrua && id !== selecaoCrua.id ? { ...selecaoCrua, id } : selecaoCrua
+  }, [selecaoCrua, projeto]) // eslint-disable-line react-hooks/exhaustive-deps
   const [aba, setAbaCrua] = useState<AbaEditor>(largura === 'pc' ? 'pedidos' : 'chat')
   const abaAntes = useRef<AbaEditor>(aba)
   const [foco, setFoco] = useState(false)
@@ -95,10 +117,17 @@ export function ProvedorEditor({ controle, retrato, children }: { controle: Cont
 
   // só o que muda o tempo refaz as contas (mudar a cor de um texto não)
   const { trechos, itens, riscos, pausas, videos } = projeto
-  const deTempo = useMemo(() => itens.filter((i) => i.tipo === 'velocidade' || i.tipo === 'replay' || (i.tipo === 'congelar' && i.acrescenta)), [itens])
-  const chaveTempo = JSON.stringify([trechos, deTempo, riscos, pausas, videos.length])
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const edl = useMemo(() => montarEdl(projeto, { fala }), [chaveTempo, fala])
+  const deTempo = useMemo(() => itens.filter((i) => i.tipo === 'velocidade' || i.tipo === 'replay' || (i.tipo === 'congelar' && i.acrescenta) || i.tipo === 'continua'), [itens])
+  const chaveTempo = JSON.stringify([trechos, deTempo, riscos, pausas, videos.length, projeto.fps])
+  // com tudo guardado no app, vale a conta dele; enquanto uma mudança está a caminho, a daqui
+  const edlDita = useRef<Edl | null>(null)
+  const edl = useMemo(() => {
+    const novo = montarEdl(projeto, { fala, fps: projeto.fps, tempo }), antes = edlDita.current
+    // a mesma conta feita pelos dois: continua a de antes, e o vídeo que toca nem percebe a troca
+    if (antes && mesmaConta(antes, novo)) return antes
+    edlDita.current = novo
+    return novo
+  }, [chaveTempo, fala, tempo]) // eslint-disable-line react-hooks/exhaustive-deps
   // cortou antes da agulha: ela continua na mesma imagem
   const edlAntes = useRef(edl)
   useEffect(() => {
@@ -109,7 +138,10 @@ export function ProvedorEditor({ controle, retrato, children }: { controle: Cont
   }, [edl, relogio])
   useEffect(() => () => relogio.pausar(), [relogio])
 
-  useEffect(() => controle.aoTrocarIds((m) => { Object.assign(trocados.current, m) }), [controle])
+  useEffect(() => controle.aoTrocarIds((m) => {
+    // se o provisório já tinha dado lugar a outro (duas mudanças seguidas), o de verdade aponta para esse outro
+    for (const [tmp, id] of Object.entries(m)) { if (trocados.current[tmp]) trocados.current[id] = trocados.current[tmp]; else trocados.current[tmp] = id }
+  }), [controle])
   useEffect(() => controle.aoAvisar((t, tipo) => (tipo === 'erro' ? toast.erro(t) : toast.info(t))), [controle, toast])
 
   const setAba = useCallback((a: AbaEditor) => { if (a !== 'ajustar') abaAntes.current = a; setAbaCrua(a) }, [])
@@ -121,8 +153,7 @@ export function ProvedorEditor({ controle, retrato, children }: { controle: Cont
   // o que estava escolhido saiu do projeto (apagou, desfez)
   useEffect(() => {
     if (!selecao || selecao.tipo === 'pausa' || selecao.tipo === 'cortado') return
-    const lista = selecao.tipo === 'item' ? projeto.itens : selecao.tipo === 'trecho' ? projeto.trechos : selecao.tipo === 'musica' ? projeto.musicas : projeto.riscos
-    if (!(lista as { id: string }[]).some((x) => x.id === selecao.id)) escolher(null)
+    if (!listaDe(selecao, projeto)?.some((x) => x.id === selecao.id)) escolher(null)
   }, [projeto, selecao, escolher])
   // estreitou ou alargou a janela: a aba Chat só existe quando os painéis dividem a mesma coluna
   useEffect(() => { if (largura === 'pc' && aba === 'chat') setAba('pedidos') }, [largura, aba, setAba])
@@ -149,10 +180,11 @@ export function ProvedorEditor({ controle, retrato, children }: { controle: Cont
     setMomento(false)
     if (controle.ler().janela?.estado === 'fazendo') void apiDestaq.cancelarJanela(agora.current.id).catch(() => {}).then(() => controle.consultar())
   }, [controle])
+  const seguirId = useCallback((de: string, para: string) => { trocados.current[de] = para }, [])
   const mandar = useCallback<ControleProjeto['mandar']>((ops, o) => controle.mandar(ops, o), [controle])
 
   const valor: Editor = {
-    ...retrato, id: projeto.id, controle, projeto, edl, relogio, mandar, selecao, escolher,
+    ...retrato, id: projeto.id, controle, projeto, edl, relogio, mandar, selecao, escolher, seguirId,
     itemEscolhido: selecao?.tipo === 'item' ? projeto.itens.find((i) => i.id === selecao.id) ?? null : null,
     trechoEscolhido: selecao?.tipo === 'trecho' ? projeto.trechos.find((i) => i.id === selecao.id) ?? null : null,
     musicaEscolhida: selecao?.tipo === 'musica' ? projeto.musicas.find((i) => i.id === selecao.id) ?? null : null,
@@ -167,6 +199,7 @@ export function opsDeApagar(s: Selecao | null, p: Projeto): Op[] {
   if (s.tipo === 'item') return [{ op: 'item.apagar', id: s.id }]
   if (s.tipo === 'musica') return [{ op: 'musica.apagar', id: s.id }]
   if (s.tipo === 'risco') return [{ op: 'fala.devolver', id: s.id }]
+  if (s.tipo === 'desfoque') return [{ op: 'desfoque.apagar', id: s.id }]
   if (s.tipo === 'cortado') return [{ op: 'trecho.devolver', video: s.video, inicio: s.inicio, fim: s.fim }]
   const t = s.tipo === 'trecho' ? p.trechos.find((x) => x.id === s.id) : null
   return t ? [{ op: 'trecho.cortar', video: t.video, inicio: t.inicio, fim: t.fim }] : []

@@ -2,16 +2,18 @@
 // origem. Só o que está perto da janela existe na página; agulha e arrasto mexem direto no estilo, sem redesenhar.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Captions, Laugh, Mic, Music, Plus, Sparkles, Type, Undo2, Video } from 'lucide-react'
+import { Captions, CloudOff, Laugh, Mic, Music, Plus, Sparkles, Type, Undo2, Video } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import type { Item, MusicaProj, Op } from '../../api/tiposDestaq'
+import type { Desfoque, Item, MusicaProj, Op } from '../../api/tiposDestaq'
 import { Botao, BotaoIcone } from '../../components/ui'
 import { finalParaMontado, pedacosFinais, temLugar } from '../../lib/destaq/edl.ts'
 import { cx } from '../../lib/formato'
 import { pedirMaisVideos } from './AcrescentarVideos'
 import { useEditor } from './editor'
 import type { Selecao } from './editor'
-import { NOME_TIPO, duracao, ehNarracao, mmssd, nomeItem, plural } from './nomes'
+import { NOME_TIPO, duracao, ehNarracao, fraseNaoBaixou, mmssd, nomeDesfoque, nomeItem, plural } from './nomes'
+import { mudarDesfoque } from './paineis/AjusteDesfoque'
+import { BotoesNaoBaixou } from './paineis/NaoBaixou'
 import { arrastar, cancelarArrasto } from './linha/arrasto'
 import { BarraLinha } from './linha/BarraLinha'
 import { desenharFala, desenharRegua, desenharTira, pincel, useCores, useTiras } from './linha/desenho'
@@ -40,6 +42,11 @@ export function LinhaFaixas() {
   const ed = useEditor()
   const { projeto, edl, relogio, fala, preparo, selecao, escolher, setAba, mandar, largura } = ed
   const dedo = largura === 'celular'
+  // com Ajustar fora da tela (celular, modo foco), quem conta que não baixou é a própria linha
+  const naoVeio = (dedo || ed.foco) && ed.itemEscolhido?.estado === 'erro' ? ed.itemEscolhido : null
+  // o aviso abre embaixo do dedo que escolheu a peça: esse mesmo toque não pode apertar o botão dele
+  const avisoEm = useRef(0)
+  useLayoutEffect(() => { avisoEm.current = performance.now() }, [naoVeio?.id])
   const cor = useCores()
   const tiras = useTiras(preparo)
 
@@ -53,12 +60,14 @@ export function LinhaFaixas() {
   const pausas = useMemo(() => pausasNaLinha(edl, pedacos), [edl, pedacos])
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const emendas = useMemo(() => emendasDe(projeto, edl), [edl])
-  const porId = useMemo(() => new Map<string, Item | MusicaProj>([...projeto.itens.map((i) => [`item:${i.id}`, i] as const), ...projeto.musicas.map((m) => [`musica:${m.id}`, m] as const)]), [projeto.itens, projeto.musicas])
+  const porId = useMemo(() => new Map<string, Item | MusicaProj | Desfoque>([...projeto.itens.map((i) => [`item:${i.id}`, i] as const), ...projeto.musicas.map((m) => [`musica:${m.id}`, m] as const), ...projeto.desfoques.map((d) => [`desfoque:${d.id}`, d] as const)]), [projeto.itens, projeto.musicas, projeto.desfoques])
   const faixas = useMemo(() => FAIXAS.flatMap((f) => {
-    const lista = f.id === 'musica' ? projeto.musicas.map((m) => ({ chave: `musica:${m.id}`, i: m })) : projeto.itens.filter((i) => (ehNarracao(i) ? 'narracao' : i.faixa) === f.id).map((i) => ({ chave: `item:${i.id}`, i }))
+    const lista: { chave: string; i: Item | MusicaProj | Desfoque }[] = f.id === 'musica' ? projeto.musicas.map((m) => ({ chave: `musica:${m.id}`, i: m })) : projeto.itens.filter((i) => (ehNarracao(i) ? 'narracao' : i.faixa) === f.id).map((i) => ({ chave: `item:${i.id}`, i }))
+    // o borrão posto à mão mora com os efeitos
+    if (f.id === 'efeito') for (const d of projeto.desfoques) lista.push({ chave: `desfoque:${d.id}`, i: d })
     const pos = lista.flatMap(({ chave, i }) => { const j = janela(edl, pedacos, i); return j ? [{ chave, a: j[0], b: j[1] }] : [] })
     return pos.length ? [{ ...f, ...empilhar(pos) }] : []
-  }), [projeto.itens, projeto.musicas, edl, pedacos])
+  }), [projeto.itens, projeto.musicas, projeto.desfoques, edl, pedacos])
   const onde = useMemo(() => {
     const m = new Map<string, { a: number; b: number }>()
     for (const f of faixas) for (const i of f.itens) m.set(i.chave, i)
@@ -240,7 +249,7 @@ export function LinhaFaixas() {
     else if (!/^(trecho|cortado)/.test(chaveSel!) && r.top < a.top + H_REGUA + H_VIDEO + 6) area.scrollTop -= a.top + H_REGUA + H_VIDEO + 10 - r.top
     if (!chaveSel!.startsWith('trecho:') && (r.right < a.left + ROT || r.left > a.left + area.clientWidth)) rolarPara(pos.current.x + r.left - a.left - ROT - larg * 0.4)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chaveSel])
+  }, [chaveSel, naoVeio?.id])
   const [aoVivo, setAoVivo] = useState('')
   // mexeu no escolhido (arrastando, pelas teclas ou no painel): diz onde ele parou
   const antesSel = useRef<{ chave: string; a: number; b: number } | null>(null)
@@ -258,7 +267,7 @@ export function LinhaFaixas() {
 
   const selecaoDe = (chave: string): Selecao | null => {
     const k = chave.indexOf(':'), tipo = chave.slice(0, k), id = chave.slice(k + 1)
-    if (tipo !== 'cortado') return { tipo: tipo as 'item' | 'trecho' | 'musica', id }
+    if (tipo !== 'cortado') return { tipo: tipo as 'item' | 'trecho' | 'musica' | 'desfoque', id }
     const m = agora.current.cortes.find((c) => c.chave === chave)
     if (!m) return null
     // várias no mesmo ponto: cada clique passa para a próxima
@@ -322,8 +331,9 @@ export function LinhaFaixas() {
   const acabouArrasto = (comecou: boolean) => { if (comecou) pos.current.rolando--; mostrarGuia(null, ''); mostrarVeu(0, 0, '') }
 
   const mandarAlvo = (chave: string, z: Alvo, comecoMais = 0) => {
-    const i = agora.current.porId.get(chave)
+    const i = agora.current.porId.get(chave) as Item | MusicaProj | undefined
     if (!i) return
+    if (chave.startsWith('desfoque:')) { mudarDesfoque(ed, i as unknown as Desfoque, z); return }
     const tempos = { video: z.video, inicio: z.inicio, fim: z.fim, ...(z.video_fim ? { video_fim: z.video_fim } : {}) }
     const som = chave.startsWith('musica:') || ('midia' in i && !!i.midia && i.midia !== 'imagem')
     // aparou o começo de um som ou clipe: o resto continua no mesmo lugar
@@ -336,7 +346,7 @@ export function LinhaFaixas() {
   const opDaNarracao = (id: string, t: number): Op => ({ op: 'item.mover', id, linha: Math.round(finalParaMontado(agora.current.edl, t) * 1000) / 1000 })
   const arrastarItem = (e: PointerEvent, el: HTMLElement, chave: string, alca: string | undefined) => {
     const { projeto: p, fala: f, edl: ed0, pedacos: ps, pxs: z, onde: o } = agora.current
-    const i = agora.current.porId.get(chave), j = o.get(chave)
+    const i = agora.current.porId.get(chave) as Item | MusicaProj | undefined, j = o.get(chave)
     if (!i || !j) return
     // vale o vídeo todo: não há para onde arrastar. A narração anda no tempo, sem se prender a uma cena, como a música
     const musica = chave.startsWith('musica:'), narra = !musica && ehNarracao(i as Item), solta = musica || narra
@@ -600,13 +610,14 @@ export function LinhaFaixas() {
     }
     const perto = (f: { chave: string; a: number; b: number }[] | undefined) => f && [...f].sort((p, q) => Math.abs(p.a - ls[l][n].a) - Math.abs(q.a - ls[l][n].a))[0]
     const empurrar = (d: number) => {
-      const i = ids.get(chave), j = o.get(chave)
+      const i = ids.get(chave) as Item | MusicaProj | undefined, j = o.get(chave)
       const musica = chave.startsWith('musica:')
       const narra = !!i && !musica && ehNarracao(i as Item)
       if (!i || !j || (!musica && !narra && !temLugar(i as Item))) return
       e.preventDefault()
       const z = musica || narra ? baseMusica(agora.current.edl, j.a, j.b) : baseArrasto(agora.current.projeto, agora.current.fala, agora.current.edl, agora.current.pedacos, i as Item, j.a, j.b), alvo = moverPara(z, z.a + d)
       if (!alvo) return
+      if (chave.startsWith('desfoque:')) { mudarDesfoque(ed, i as unknown as Desfoque, alvo, `setas-${i.id}`); return }
       mandar([narra ? opDaNarracao(i.id, alvo.a) : musica ? { op: 'musica.mudar', id: i.id, video: alvo.video, inicio: alvo.inicio, video_fim: alvo.video_fim, fim: alvo.fim } : { op: 'item.mover', id: i.id, video: alvo.video, inicio: alvo.inicio, fim: alvo.fim, ...(alvo.trecho ? { trecho: alvo.trecho } : {}) }], { grupo: `setas-${i.id}` })
       if (chaveDe(agora.current.selecao) !== chave) setAoVivo(`Movido para ${mmssd(alvo.a)}`)
     }
@@ -628,6 +639,7 @@ export function LinhaFaixas() {
         const id = chave.slice(chave.indexOf(':') + 1), viz = ls[l][n + 1] ?? ls[l][n - 1]
         if (chave.startsWith('item:')) mandar([{ op: 'item.apagar', id }])
         else if (chave.startsWith('musica:')) mandar([{ op: 'musica.apagar', id }])
+        else if (chave.startsWith('desfoque:')) mandar([{ op: 'desfoque.apagar', id }])
         else return escolherPeca(chave)
         setAoVivo('Apagado'); if (viz) { focar.current = viz.chave; setEntrada(viz.chave) }
       }
@@ -655,6 +667,13 @@ export function LinhaFaixas() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <BarraLinha janelaDe={janelaDe} zoom={(f) => zoomPara(pxs * f)} verTudo={verTudo} pertoDoFim={{ menos: pxs <= pxsDeTudo(larg, total) + 1e-6, mais: pxs >= PXS_MAX - 0.01 }} />
+      {naoVeio && (
+        <div role="alert" data-nao-baixou onClickCapture={(e) => { if (performance.now() - avisoEm.current < 400) { e.stopPropagation(); e.preventDefault() } }} className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-erro/30 bg-erro/[0.08] px-3 py-1.5">
+          <CloudOff className="h-4 w-4 shrink-0 text-erro" aria-hidden />
+          <p className="min-w-[180px] flex-1 text-[13px] leading-[18px] text-texto [overflow-wrap:anywhere]">{fraseNaoBaixou(nomeItem(naoVeio))}</p>
+          <span className="flex gap-1.5"><BotoesNaoBaixou item={naoVeio} /></span>
+        </div>
+      )}
       <div className="relative flex min-h-0 flex-1 flex-col">
       <div ref={rol} data-rolagem data-linha onScroll={aoRolar} onPointerDown={apertou} onKeyDown={tecla}
         onMouseDown={(e) => { if (!(e.target as HTMLElement).closest('button')) e.preventDefault() }}
@@ -715,15 +734,15 @@ export function LinhaFaixas() {
               <div className="relative" style={{ width: largTotal }}>
                 {f.itens.map((i) => {
                   if (!aVista(i) || (i.fila < 0 && i.chave !== chaveSel && i.chave !== tab)) return null
-                  const d = porId.get(i.chave)!, mus = f.id === 'musica', it = d as Item, picos = f.id === 'narracao' ? ondaDe(it.id)?.picos : null
-                  const nome = mus ? (d as MusicaProj).nome : nomeItem(it), esp = !mus && it.estado === 'esperando', falhou = !mus && it.estado === 'erro'
+                  const d = porId.get(i.chave) as Item | MusicaProj, mus = f.id === 'musica', it = d as Item, borrao = i.chave.startsWith('desfoque:'), picos = f.id === 'narracao' ? ondaDe(it.id)?.picos : null
+                  const nome = mus ? (d as MusicaProj).nome : borrao ? nomeDesfoque(d as unknown as Desfoque) : nomeItem(it), esp = !mus && it.estado === 'esperando', falhou = !mus && it.estado === 'erro'
                   // de longe a peça é fina: o nome vai ao lado, se houver lugar
                   const lado = (i.prox - i.b) * pxs
-                  const tipo = mus ? 'Música' : ehNarracao(it) ? 'Narração' : it.tipo === 'midia' ? (it.midia === 'som' ? 'Som' : 'Meme') : NOME_TIPO[it.tipo]
-                  return <Peca key={i.chave} chave={i.chave} faixa={f.id} icone={mus ? 'musica' : iconeDe(it)} nome={nome} x={i.a * pxs} w={Math.max((i.b - i.a) * pxs, dedo ? 14 : 8)} y={VAO + (i.fila < 0 ? MAX_FILAS - 1 : i.fila) * (H_ITEM + VAO)} h={H_ITEM}
+                  const tipo = mus ? 'Música' : borrao ? 'Borrão' : ehNarracao(it) ? 'Narração' : it.tipo === 'midia' ? (it.midia === 'som' ? 'Som' : 'Meme') : NOME_TIPO[it.tipo]
+                  return <Peca key={i.chave} chave={i.chave} faixa={f.id} icone={mus ? 'musica' : borrao ? 'desfoque' : iconeDe(it)} nome={nome} x={i.a * pxs} w={Math.max((i.b - i.a) * pxs, dedo ? 14 : 8)} y={VAO + (i.fila < 0 ? MAX_FILAS - 1 : i.fila) * (H_ITEM + VAO)} h={H_ITEM}
                     lado={Math.round(prender(lado, 0, 160) / 10) * 10}
-                    aria={`${nome.startsWith(tipo) ? nome : `${tipo} ${nome}`}, de ${mmssd(i.a)} a ${mmssd(i.b)}${d.ligado ? '' : ', desligado'}${esp ? ', esperando o arquivo' : falhou ? ', não baixou' : ''}`}
-                    escolhido={i.chave === chaveSel} tab={i.chave === tab} desligado={!d.ligado} esperando={esp} falhou={falhou} dedo={dedo} rot={ROT}
+                    aria={`${nome.startsWith(tipo) ? nome : `${tipo} ${nome}`}, de ${mmssd(i.a)} a ${mmssd(i.b)}${borrao || d.ligado ? '' : ', desligado'}${esp ? ', esperando o arquivo' : falhou ? ', não baixou' : ''}`}
+                    escolhido={i.chave === chaveSel} tab={i.chave === tab} desligado={!borrao && !d.ligado} esperando={esp} falhou={falhou} dedo={dedo} rot={ROT}
                     onda={picos ? { picos, comeco: it.comeco ?? 0, de: x0, ate: x0 + largCanvas, pxs, cor } : undefined} />
                 })}
               </div>

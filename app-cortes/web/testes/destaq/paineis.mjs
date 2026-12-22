@@ -237,7 +237,7 @@ blocos.naoBaixou = async () => {
   await mudar([{ op: 'midia.inserir', video: 'V1', inicio: 3, fim: 6, origem: 'pronto', ref: 'moeda', midia: 'som', nome: 'Moeda', estado: 'esperando' }])
   const peca = p.locator('[data-chave^="item:"]').first()
   await p.locator('[data-chave^="item:"][aria-label*="não baixou"]').waitFor({ timeout: 9000 }); t.conferir('a linha diz que não baixou', true, await peca.getAttribute('aria-label'))
-  await peca.click(); await p.getByText('O arquivo não chegou').waitFor(); await t.foto(p, 'nao-baixou')
+  await peca.click(); await p.getByText('O vídeo sai sem ele').waitFor(); await t.foto(p, 'nao-baixou')
   await p.evaluate(() => { window.__consultas = 0; const m = window.__destaq; let a = m.atraso; Object.defineProperty(m, 'atraso', { get: () => { window.__consultas++; return a }, set: (v) => { a = v } }) })
   await espera(p, 2500); t.conferir('não fica perguntando por ele', await p.evaluate(() => window.__consultas) === 0, await p.evaluate(() => window.__consultas))
   await p.evaluate(() => { window.__destaq.falharBaixar = false }); await p.getByRole('button', { name: 'Tentar de novo' }).click(); await p.getByText('Baixando').first().waitFor()
@@ -358,6 +358,68 @@ blocos.colocarNoCelular = async () => {      // o "Colocar" à vista em toda aba
     const nomes = await p.getByRole('toolbar', { name: 'Linha do tempo' }).getByRole('button').allInnerTexts(); t.conferir(`${w}: os botões da linha têm nome escrito`, ['Colocar', 'Dividir', 'Tirar', 'Copiar'].every((n) => nomes.includes(n)), nomes.join()); await t.foto(p, `linha-cel-${w}`)
     await p.context().close()
   }
+}
+const mexer = (p, ops) => p.evaluate(async (x) => { const { apiDestaq } = await import('/src/api/destaq.ts'); await apiDestaq.ops('exemplo', { uid: 't' + Math.random(), rev_base: 0, por: 'mao', grupo: null, ops: x }); window.dispatchEvent(new Event('focus')) }, ops)
+for (const [w, h, tema] of [[1366, 688, 'faixa'], [1093, 534, 'painel'], [390, 844, 'brasa'], [360, 640, 'grafite'], [844, 390, 'brasa']]) blocos[`falhou${w}`] = async () => {      // meme que não baixou: a mesma frase e os dois botões em Ajustar, na linha e em Gerar
+  const dedo = w < 900, p = await t.editor({ largura: w, altura: h, tema, dedo, rota: '/destaq-cut/exemplo?cenario=destaq-limpo' }), toca = (l) => (dedo ? l.tap() : l.click())
+  const linhaDoTempo = async () => { if (dedo) { await p.getByRole('button', { name: 'Editar: abrir a linha do tempo' }).tap(); await espera(p) } }
+  const frase = 'Não consegui baixar "Moeda". O vídeo sai sem ele.', dois = async (onde) => await onde.getByText(frase).isVisible() && await onde.getByRole('button', { name: 'Tentar de novo' }).isVisible() && await onde.getByRole('button', { name: 'Trocar', exact: true }).isVisible()
+  await p.evaluate(async () => { await import('/src/api/destaqMock.ts'); window.__destaq.falharBaixar = true })
+  await mexer(p, [{ op: 'midia.inserir', video: 'V1', inicio: 3, fim: 6, origem: 'pronto', ref: 'moeda', midia: 'som', nome: 'Moeda', estado: 'esperando' }])
+  await linhaDoTempo(); const peca = p.locator('[data-chave^="item:"][aria-label*="não baixou"]'); await peca.waitFor({ timeout: 9000 }); await toca(peca); await espera(p)
+  if (dedo) t.conferir(`${w}: a linha conta e oferece os dois botões`, await dois(p.locator('[data-nao-baixou]')) && await peca.isVisible()); else t.conferir(`${w}: a dica da peça diz a frase`, await peca.getAttribute('title') === frase)
+  { const v = await vazando(p); t.conferir(`${w}: aviso na linha não vaza`, !v.length, v.join()) } await t.foto(p, `falhou-linha-${w}`)
+  await aba(p, 'ajustar'); t.conferir(`${w}: Ajustar conta e oferece os dois botões`, await dois(p.getByRole('tabpanel').filter({ visible: true }).first())); await t.foto(p, `falhou-ajustar-${w}`)
+  await toca(p.locator('[data-gerar] > button')); const g = p.getByRole('dialog', { name: 'Gerar vídeo' }); await g.getByText('O que não vai entrar').waitFor(); t.conferir(`${w}: Gerar conta e oferece os dois botões`, await dois(g)); await t.foto(p, `falhou-gerar-${w}`)
+  if (dedo) { const l = await g.getByRole('button').evaluateAll((x) => x.filter((b) => b.offsetHeight < 44).map((b) => b.textContent)); t.conferir(`${w}: 44 px`, !l.length, l.join()) }
+  // de Gerar: fecha o painel e abre a lista de troca
+  await toca(g.getByRole('button', { name: 'Trocar', exact: true })); const lista = p.getByRole('dialog').filter({ has: p.getByRole('heading', { name: 'Trocar por outro som' }) }); await lista.waitFor(); await lista.getByRole('button', { name: 'Usar Ding' }).waitFor(); t.conferir(`${w}: Trocar abre a lista por cima, com o Gerar fechado`, !(await g.count())); await t.foto(p, `falhou-trocar-${w}`)
+  await p.keyboard.press('Escape'); await lista.waitFor({ state: 'detached' })
+  if (dedo) { await linhaDoTempo(); await p.locator('[data-nao-baixou]').getByRole('button', { name: 'Trocar', exact: true }).tap(); await lista.waitFor(); t.conferir(`${w}: Trocar pela linha também`, true) }
+  else await p.locator('.dc-grade').getByRole('button', { name: 'Trocar', exact: true }).click()
+  await p.evaluate(() => { window.__destaq.falharBaixar = false }); await toca(lista.getByRole('button', { name: 'Usar Ding' })); await espera(p, 500); const e = await estado(p)
+  t.conferir(`${w}: trocou, e o aviso some`, e.itens[0].ref === 'ding' && e.itens[0].estado === 'pronto' && !(await p.getByText(frase).count()), JSON.stringify(e.itens[0])); await p.context().close()
+}
+blocos.borrao = async () => {      // o borrão posto à mão: começo, duração e apagar; e o botão que chama a marcação
+  const p = await t.editor({ rota: '/destaq-cut/exemplo?cenario=destaq-limpo' }), painel = p.locator('.dc-painel')
+  await p.evaluate(() => { window.__marcar = 0; window.addEventListener('destaq:marcar-area', () => window.__marcar++) })
+  await p.getByRole('button', { name: 'Colocar', exact: true }).click(); await p.getByRole('menuitem', { name: /^Efeito/ }).click(); await p.getByRole('menuitem', { name: /^Borrar uma parte/ }).click(); await espera(p, 200)
+  t.conferir('Borrar uma parte fecha o menu e chama a marcação uma vez', await p.evaluate(() => window.__marcar) === 1 && !(await p.getByRole('dialog', { name: 'Colocar no vídeo' }).count())); await p.keyboard.press('Escape')
+  await mexer(p, [{ op: 'desfoque.inserir', video: 'V1', inicio: 6, fim: 12, motivo: 'rosto', area_no_quadro: { x: 0.3, y: 0.3, w: 0.3, h: 0.2 } }])
+  await p.locator('[data-chave^="desfoque:"]').click(); await painel.getByText('Borrão no rosto').waitFor(); await t.foto(p, 'borrao-ajustar')
+  const comeca = painel.getByLabel('Começa, em minutos e segundos'), dura = painel.getByLabel('Dura, em segundos'), n0 = (await estado(p)).pedidos.length
+  t.conferir('mostra começo e duração', await comeca.inputValue() === '0:06,0' && await dura.inputValue() === '6,0 s', `${await comeca.inputValue()} ${await dura.inputValue()}`)
+  await comeca.fill('0:20'); await p.keyboard.press('Enter'); await espera(p, 600); let e = await estado(p), d = e.desfoques[0]
+  t.conferir('começo digitado leva o borrão, com a mesma área e a mesma duração', e.desfoques.length === 1 && Math.abs(d.inicio - 20) < 0.01 && Math.abs(d.fim - 26) < 0.01 && d.x === 0.3 && d.h === 0.2 && d.motivo === 'rosto' && !!d.quadro, JSON.stringify(e.desfoques))
+  t.conferir('continua escolhido, num pedido só', await painel.getByText('Borrão no rosto').isVisible() && e.pedidos.length === n0 + 1, e.pedidos.length - n0)
+  { const b = await painel.getByRole('button', { name: 'Dura: mais' }).boundingBox(); await p.mouse.move(b.x + 10, b.y + 10); await p.mouse.down(); await p.waitForTimeout(1300); await p.mouse.up(); await espera(p, 900) }
+  e = await estado(p); d = e.desfoques[0]; t.conferir('segurar o + anda e junta num pedido só', e.desfoques.length === 1 && d.fim - d.inicio > 6.4 && Math.abs(parseFloat((await dura.inputValue()).replace(',', '.')) - (d.fim - d.inicio)) < 0.06 && e.pedidos.length <= n0 + 2, `${await dura.inputValue()} ${JSON.stringify(d)} ${e.pedidos.length - n0} pedidos`)
+  await painel.getByRole('button', { name: 'Apagar', exact: true }).click(); await espera(p); e = await estado(p); t.conferir('apagar tira o borrão e solta', !e.desfoques.length && !(await p.locator('[data-chave^="desfoque:"]').count()) && !(await painel.getByText('Borrão no rosto').count()))
+  await solta(p); await p.keyboard.press('Control+z'); await espera(p, 400); t.conferir('desfazer devolve', (await estado(p)).desfoques.length === 1); await p.context().close()
+}
+blocos.liberados = async () => {      // "não é placa" e "não é dado": quantos foram, e como voltar atrás
+  const p = await t.editor({ rota: '/destaq-cut/exemplo?cenario=destaq-limpo' }), P = (i) => ({ op: 'placa.ignorar', video: 'V1', inicio: i, fim: i + 1, x: 0.1, y: 0.1, w: 0.1, h: 0.1 })
+  await aba(p, 'ajustar'); t.conferir('sem nada liberado, nenhuma linha', !(await p.locator('[data-liberados]').count()))
+  await mexer(p, [P(3)]); await mexer(p, [P(8)]); await mexer(p, [{ op: 'dado.ignorar', video: 'V1', inicio: 5, fim: 6 }]); await mexer(p, [{ op: 'texto.inserir', video: 'V1', inicio: 20, fim: 22, texto: 'FICA' }])
+  const l = p.locator('[data-liberados]'); await l.getByText('Você liberou 2 borrões').waitFor(); t.conferir('conta borrões e bipes', await l.getByText('Você liberou 1 bipe').isVisible()); await t.foto(p, 'liberados')
+  await l.getByRole('button', { name: 'Voltar a borrar' }).click(); await espera(p, 700); let e = await estado(p); t.conferir('Voltar a borrar desfaz só esses pedidos', !e.placas_ignoradas.length && e.dados_ignorados.length === 1 && e.itens.length === 1 && !(await l.getByText(/borr/).count()), JSON.stringify([e.placas_ignoradas, e.itens.length]))
+  await l.getByRole('button', { name: 'Voltar o bipe' }).click(); await espera(p, 600); e = await estado(p); t.conferir('Voltar o bipe também, e a linha some', !e.dados_ignorados.length && !(await l.count())); await p.context().close()
+}
+for (const [w, h] of [[844, 390], [667, 375], [600, 340]]) blocos[`deitado${w}`] = async () => {      // celular deitado: Colocar na barra do vídeo
+  const p = await t.editor({ largura: w, altura: h, dedo: true }), barra = p.locator('[data-barra-previa]'), botao = barra.getByRole('button', { name: 'Colocar', exact: true })
+  for (const n of ['pedidos', 'fala', 'ajustar', 'chat']) { await aba(p, n); const b = await botao.boundingBox(); t.conferir(`${w} deitado: Colocar à vista em ${n}`, !!b && b.x >= 0 && b.x + b.width <= w && b.y + b.height <= h && b.height >= 44 && b.width >= 44, JSON.stringify(b)) }
+  const bs = await barra.getByRole('button').filter({ visible: true }).evaluateAll((l) => { const c = l[0].closest('[data-barra-previa]').getBoundingClientRect(); return l.map((x) => { const r = x.getBoundingClientRect(); return [x.ariaLabel || x.textContent, r.width >= 44 && r.height >= 44 && r.left >= c.left && r.right <= c.right + 0.5] }) }), v = await vazando(p); t.conferir(`${w} deitado: a barra cabe, com 44 px`, bs.every((x) => x[1]) && !v.length, JSON.stringify(bs)); await t.foto(p, `deitado-${w}`)
+  await barra.getByRole('button', { name: 'Mais opções da prévia' }).tap(); await espera(p, 200); t.conferir(`${w} deitado: Conferir em um lugar só`, await p.getByRole('button', { name: 'Conferir este momento' }).filter({ visible: true }).count() === 1); await p.keyboard.press('Escape'); await espera(p, 150)
+  await p.evaluate(() => window.dispatchEvent(new CustomEvent('destaq:colocar', { detail: 'musica' }))); await espera(p, 300); t.conferir(`${w} deitado: o chat abre uma lista só`, await p.getByRole('dialog', { name: 'Colocar no vídeo' }).count() === 1); await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); await espera(p, 200)
+  await botao.tap(); await espera(p, 200); await p.getByRole('menuitem', { name: /^Efeito/ }).tap(); await espera(p, 200); await p.getByRole('menuitem', { name: /^Tremor/ }).tap(); await espera(p, 400)
+  t.conferir(`${w} deitado: põe sem abrir a linha do tempo e mostra os ajustes`, (await estado(p)).itens.at(-1).tipo === 'tremor' && !(await p.locator('[data-linha]').count()) && await p.locator('#dc-painel-ajustar').getByText('Força').isVisible()); await t.foto(p, `deitado-pos-${w}`); await p.context().close()
+}
+blocos.narracaoPergunta = async () => {      // §9.3: a fala da narração não é perguntada de tempos em tempos
+  const p = await t.editor({ rota: '/destaq-cut/exemplo?cenario=destaq-limpo' }); await aba(p, 'fala')
+  await p.evaluate(async () => { const { apiDestaq: a } = await import('/src/api/destaq.ts'), f = a.fala, e = a.estado; window.__n = { fala: 0, estado: 0 }; a.fala = (...x) => { window.__n.fala++; return f(...x) }; a.estado = (...x) => { window.__n.estado++; return e(...x) }
+    const x = await a.arquivo('exemplo', { caminho: 'D:\\minha voz.wav' }); await a.ops('exemplo', { uid: 'n1', rev_base: 0, por: 'mao', grupo: null, ops: [{ op: 'midia.inserir', video: 'V1', inicio: 0, fim: 12, origem: x.origem, ref: x.ref, nome: x.nome, midia: 'som', papel: 'narracao', linha: 20 }] }); window.dispatchEvent(new Event('focus')) })
+  await p.locator('.dc-fala [data-narracao]').getByText('Só para ler').waitFor({ timeout: 9000 }); await espera(p, 1500); const a = await p.evaluate(() => ({ ...window.__n })); await espera(p, 4000); const b = await p.evaluate(() => ({ ...window.__n }))
+  t.conferir('ouvida a narração, nada mais é perguntado', a.fala <= 3 && a.estado <= 6 && b.fala === a.fala && b.estado === a.estado, JSON.stringify([a, b])); await p.context().close()
 }
 const { longo, ...resto } = blocos
 if (!so || so.includes('longo')) await longo()

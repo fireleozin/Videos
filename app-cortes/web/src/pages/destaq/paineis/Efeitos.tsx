@@ -18,6 +18,10 @@ export const EFEITOS: EfeitoLista[] = [
 ]
 export const Cena = ({ id, className }: { id: string; className?: string }) => <span aria-hidden className={`dc-cena dc-cena-${id} block shrink-0 ${className ?? ''}`}><i /><b /></span>
 
+/** Não é efeito com hora e lugar prontos: a pessoa marca a parte em cima da prévia. */
+export const BORRAR = { id: 'borrar', nome: 'Borrar uma parte', dica: 'Você marca no vídeo' }
+export const pedirArea = () => window.dispatchEvent(new Event('destaq:marcar-area'))
+
 /** A emenda entre dois pedaços mais perto da agulha: é onde a transição entra. null = o vídeo é um pedaço só. */
 export function emendaPerto(e: Edl, t: number) {
   let melhor: { video: string; inicio: number; trecho: string } | null = null, dist = Infinity

@@ -1,6 +1,6 @@
 // A barra de 44 px do editor: voltar, nome, salvo, desfazer, proteções, ver o momento, gerar.
 import { useEffect, useState } from 'react'
-import { Check, ChevronLeft, CloudOff, Eye, Loader2, Redo2, Undo2 } from 'lucide-react'
+import { AlertTriangle, Check, ChevronLeft, CloudOff, Eye, Loader2, Redo2, Undo2 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { ChipAtividade } from '../../components/Layout'
 import { Notificacoes } from '../../components/Notificacoes'
@@ -53,9 +53,10 @@ function NomeProjeto() {
 }
 
 function Salvo() {
-  const { salvar, pendentes, largura } = useEditor()
+  const { salvar, ocupado, pendentes, largura } = useEditor()
   const classe = 'flex shrink-0 items-center gap-1.5 text-[12px]', curto = largura === 'celular' ? 'sr-only' : undefined
-  if (salvar === 'esperando_app') return <span className={`${classe} text-atencao`} title="Sem conexão com o app. Entram quando ele abrir"><CloudOff className="h-3.5 w-3.5" /><span className={curto}>{!pendentes ? 'Sem conexão' : pendentes === 1 ? '1 guardada' : `${pendentes} guardadas`}</span></span>
+  if (salvar === 'esperando_app') return <span className={`${classe} text-atencao`} title={ocupado ?? 'Sem conexão com o app. Entram quando ele abrir'}><CloudOff className="h-3.5 w-3.5" /><span className={curto}>{!pendentes ? (ocupado ? 'App ocupado' : 'Sem conexão') : pendentes === 1 ? '1 guardada' : `${pendentes} guardadas`}</span></span>
+  if (salvar === 'erro') return <span className={`${classe} text-erro`} title="Uma mudança não entrou no app. Ela está guardada aqui"><AlertTriangle className="h-3.5 w-3.5" /><span className={curto}>Não salvou</span></span>
   if (salvar === 'salvando') return <span className={`${classe} text-texto3`}><Loader2 className="h-3.5 w-3.5 animate-spin" /><span className="max-[1279px]:sr-only">Salvando</span></span>
   return <span className={`${classe} text-texto3`}><Check className="h-3.5 w-3.5 text-sucesso" /><span className="max-[1279px]:sr-only">Salvo</span></span>
 }

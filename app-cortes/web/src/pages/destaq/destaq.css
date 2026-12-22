@@ -29,9 +29,13 @@
 .dc-grade[data-largura='celular'][data-formato='vertical'] .dc-tela { height: 36dvh; }
 .dc-grade[data-largura='celular'][data-aba='chat'] .dc-tela { height: min(56.25vw, 24dvh); }
 .dc-grade[data-largura='celular'][data-formato='vertical'][data-aba='chat'] .dc-tela { height: 24dvh; }
+/* celular baixo, antes do primeiro pedido: o convite, os três exemplos e o microfone cabem juntos */
+@media (max-height: 700px) and (max-width: 559px) {
+  .dc-grade[data-largura='celular'][data-formato][data-aba='chat']:has([data-primeira]) .dc-tela { height: 17dvh; }
+}
 /* com a linha do tempo aberta, a prévia encolhe: as faixas são o motivo de abrir */
 .dc-grade[data-largura='celular'][data-linha-aberta][data-formato] .dc-tela { height: min(56.25vw, 26dvh); }
-.dc-so-deitado { display: none; }
+.dc-so-deitado, .dc-so-apertado { display: none; }
 /* celular deitado: vídeo à esquerda; conversa, painéis e abas à direita. A largura mínima separa do celular em pé com o
    teclado aberto, que também fica baixo. A linha do tempo abre pelo botão da barra do vídeo */
 @media (max-height: 500px) and (min-width: 560px) {
@@ -47,9 +51,11 @@
   .dc-so-deitado { display: contents; }
   .dc-so-em-pe { display: none; }
 }
-/* deitado e estreito: na barra do vídeo ficam só os desenhos */
-@media (max-height: 500px) and (min-width: 560px) and (max-width: 843px) {
-  .dc-grade[data-largura='celular'] [data-barra-previa] .dc-nome { display: none; }
+/* deitado, Colocar e Editar ficam na barra do vídeo: no estreito, o Conferir vai para "Mais opções" */
+@media (max-height: 500px) and (min-width: 560px) and (max-width: 759px) {
+  .dc-grade .dc-so-com-lugar { display: none; }
+  .dc-so-apertado { display: block; }
+  .dc-grade[data-largura='celular'] [data-barra-previa] [data-total] { display: none; }
 }
 /* deitado e com o teclado aberto: sobra só o que se escreve */
 @media (max-height: 260px) and (min-width: 560px) {

@@ -34,7 +34,7 @@ export function CampoPedido({ id, valor, mudar, desativado, motivoDesativado, li
 
 type Estado = { fase: 'parado' } | { fase: 'gravando'; inicio: number } | { fase: 'ouvindo' } | { fase: 'erro'; msg: string }
 
-export function BotaoMicrofone({ aoTexto, desativado, aoAviso, exemploMock, rotulo, grande, soIcone, aoComecar, aoTerminar, transcrever }:
+export function BotaoMicrofone({ aoTexto, desativado, aoAviso, exemploMock, rotulo, grande, destaque, soIcone, aoComecar, aoTerminar, transcrever }:
   { aoTexto: (t: string, aviso: string | null) => void; desativado?: boolean; aoAviso?: (a: { tipo: 'erro' | 'info'; texto: string } | null) => void
     /** quem passa o som para texto (chat do Destaq Cut); sem isto, o de sempre */
     transcrever?: (som: Blob) => Promise<{ texto: string; aviso: string | null }>
@@ -43,6 +43,8 @@ export function BotaoMicrofone({ aoTexto, desativado, aoAviso, exemploMock, rotu
     rotulo?: string
     /** botão largo, de 44 px, com o nome escrito (chat do Destaq Cut) */
     grande?: boolean
+    /** com `grande`: a primeira vez, é a coisa mais chamativa da tela (cor cheia, linha inteira) */
+    destaque?: boolean
     /** com `grande`: parado, mostra só o desenho (celular); gravando, ocupa a linha */
     soIcone?: boolean
     aoComecar?: () => void
@@ -139,9 +141,9 @@ export function BotaoMicrofone({ aoTexto, desativado, aoAviso, exemploMock, rotu
     const s = estado.fase === 'gravando' ? Math.min(MAX_S, Math.floor((agora - estado.inicio) / 1000)) : 0
     if (estado.fase === 'gravando') {
       return (
-        <div className="flex min-w-0 flex-1 gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           <button type="button" onClick={parar} aria-label="Pronto, parar de gravar"
-            className="inline-flex h-11 min-w-0 flex-1 items-center justify-center gap-2 rounded-[10px] border border-erro bg-erro/15 px-3 text-[14px] font-semibold text-texto">
+            className={`${destaque ? 'h-14 min-[1280px]:h-16' : 'h-11'} inline-flex min-w-0 flex-1 items-center justify-center gap-2 rounded-[10px] border border-erro bg-erro/15 px-3 text-[14px] font-semibold text-texto`}>
             <span className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-erro" aria-hidden />Ouvindo <span className="num">0:{String(s).padStart(2, '0')}</span>
             <span className="ml-1 inline-flex items-center gap-1.5 border-l border-erro/40 pl-2.5"><Square className="h-3 w-3" fill="currentColor" aria-hidden />Pronto</span>
           </button>
@@ -153,8 +155,10 @@ export function BotaoMicrofone({ aoTexto, desativado, aoAviso, exemploMock, rotu
     const ouvindo = estado.fase === 'ouvindo', curto = soIcone && !ouvindo
     return (
       <button type="button" onClick={gravar} disabled={desativado || ouvindo} aria-label={curto ? rotulo ?? 'Falar' : undefined} title={ouvindo ? undefined : `Clique, fale e clique de novo (até ${MAX_S} s)`}
-        className={cx('inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap rounded-[10px] border border-primario-borda bg-painel3 text-[15px] font-semibold text-texto transition-[background-color,transform] duration-150 hover:bg-primario-fundo active:scale-[.98] disabled:cursor-not-allowed disabled:border-linha2 disabled:text-texto2', curto ? 'w-11 shrink-0' : 'min-w-0 flex-1 px-3')}>
-        {ouvindo ? <Loader2 className="h-[18px] w-[18px] animate-spin" aria-hidden /> : <Mic className="h-[18px] w-[18px]" aria-hidden />}{ouvindo ? 'Escrevendo…' : curto ? null : rotulo ?? 'Falar'}
+        className={cx('inline-flex items-center justify-center whitespace-nowrap rounded-[10px] font-semibold transition-[background-color,transform] duration-150 active:scale-[.98] disabled:cursor-not-allowed',
+          destaque ? 'h-14 min-[1280px]:h-16 basis-full gap-2.5 bg-primario text-[18px] text-primario-texto hover:bg-primario-hover active:bg-primario-pressionado disabled:bg-painel3 disabled:text-texto2'
+            : 'h-11 gap-2 border border-primario-borda bg-painel3 text-[15px] text-texto hover:bg-primario-fundo disabled:border-linha2 disabled:text-texto2', curto ? 'w-11 shrink-0' : 'min-w-0 flex-1 px-3')}>
+        {ouvindo ? <Loader2 className="h-[18px] w-[18px] animate-spin" aria-hidden /> : <Mic className={destaque ? 'h-6 w-6' : 'h-[18px] w-[18px]'} aria-hidden />}{ouvindo ? 'Escrevendo…' : curto ? null : rotulo ?? 'Falar'}
       </button>
     )
   }

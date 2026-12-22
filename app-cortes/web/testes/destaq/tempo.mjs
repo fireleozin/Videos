@@ -86,6 +86,7 @@ conferir('inteiro: do começo ao fim', jan(janelaDaMusica(e, { ...musica, inteir
 conferir('pedaço do item cortado não aparece', janelaDoItem(e, vel({ tipo: 'texto', trecho: '-' })) === null)
 conferir('item na cópia', jan(janelaDoItem(e, vel({ tipo: 'texto', inicio: 1, fim: 3, trecho: 't3' })), [29, 31]))
 conferir('música que passa para outro vídeo', jan(janelaDaMusica(e, { ...musica, video: 'V1', inicio: 15, video_fim: 'V2', fim: 6 }), [15, 24]))
+{ const x = montarEdl(projeto({ itens: [vel({ tipo: 'continua', inicio: 5, fim: 8 })] })); conferir('"to be continued" põe 3 s e a janela dele é o quadro parado', x.total_final === 33 && jan(janelaDoItem(x, vel({ tipo: 'continua', inicio: 5, fim: 8 })), [5, 8]) && perto(paraFinal(x, 'V1', 6), 9)) }
 conferir('música sem lugar não quebra', janelaDaMusica(e, musica) === null)
 conferir('narração sem nada acelerado', jan(janelaDaNarracao(e, { linha: 18, dur: 4 }), [18, 22]) && jan(janelaDoItem(e, vel({ tipo: 'midia', linha: 31, dur: 9 })), [31, 33]))
 

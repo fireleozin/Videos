@@ -18,6 +18,7 @@ import { BarraPrevia } from './previa/BarraPrevia'
 import { CamadaMidia } from './previa/CamadaMidia'
 import { CamadaToque } from './previa/CamadaToque'
 import { CamadaVideo } from './previa/CamadaVideo'
+import { MarcarArea, useMarcar } from './previa/MarcarArea'
 import { fontesDoAss } from './previa/fontes.ts'
 import { LONGA, Mistura, baixasDaVoz, ganhoDe, ganhosDaMusica, juntarFalas } from './previa/mistura'
 import type { Item } from '../../api/tiposDestaq'
@@ -42,6 +43,8 @@ export function Previa() {
   const [conflito, setConflito] = useState('')
   const [cheia, setCheia] = useTelaCheia()
   const m = useMomento()
+  const marcar = useMarcar(), marcando = !!marcar.pedido
+  const [barra, setBarra] = useState<HTMLElement | null>(null)
   // no celular o vídeo em pé tem uns 90 px de largura: a espera e os avisos usam a largura toda
   const noPalco = largura === 'celular' && m?.situacao !== 'pronta'
   useSons(p, arquivos)
@@ -59,22 +62,23 @@ export function Previa() {
   }, [])
 
   return (
-    <div className="dc-previa" data-cheia={cheia || undefined}>
+    <div className="dc-previa" data-cheia={cheia || undefined} data-marcando={marcando ? (largura === 'celular' || window.innerHeight < 640 ? 'grande' : 'normal') : undefined}>
       <div className="dc-tela relative flex min-h-0 flex-1 items-center justify-center p-2 max-[999px]:flex-none max-[999px]:p-0">
-        <div ref={quadro} className={cx('dc-quadro dc-palco', largura !== 'celular' && 'rounded-lg')} onClick={() => relogio.alternar()}>
+        <div ref={quadro} className={cx('dc-quadro dc-palco', largura !== 'celular' && 'rounded-lg')} data-marcando={marcando || undefined} onClick={() => { if (!marcando) relogio.alternar() }}>
           <CamadaVideo p={p} continuaNoAss={/to be continued/i.test(ass)} />
           <CamadaMidia p={p} arquivos={arquivos} />
           {ass && tam.l > 0 && <AssAoVivo ref={legenda} ass={ass} tempo={p.player.current?.montado ?? 0} largura={tam.l} altura={tam.a} fontes={fontes} aoQuadro={p.aoQuadro} />}
           {zonas && vertical && <SobreposicaoZonas plataforma="tiktok" />}
-          {tam.a > 0 && !momento && <CamadaToque p={p} ass={ass} legenda={legenda} trocarAqui={trocarAqui} altura={tam.a} aoAvisar={setConflito} />}
+          {tam.a > 0 && !momento && !marcando && <CamadaToque p={p} ass={ass} legenda={legenda} trocarAqui={trocarAqui} altura={tam.a} aoAvisar={setConflito} />}
           <ApontarPlaca p={p} />
+          {marcar.pedido && <MarcarArea rotulo={marcar.pedido.rotulo} pronto={marcar.pronto} cancelar={marcar.cancelar} barra={barra} />}
           {p.esperando && !momento && <span className="dc-camada z-20 flex items-center justify-center" role="status" aria-label="Abrindo o vídeo"><Loader2 className="h-8 w-8 animate-spin text-white drop-shadow" aria-hidden /></span>}
           {m && !noPalco && <QuadroMomento m={m} volume={volume} />}
         </div>
         {m && noPalco && <QuadroMomento m={m} volume={volume} />}
-        {!momento && <Recados p={p} conflito={conflito} zonas={zonas} verZonas={() => setZonas(true)} />}
+        {!momento && !marcando && <Recados p={p} conflito={conflito} zonas={zonas} verZonas={() => setZonas(true)} />}
       </div>
-      {m ? <BarraMomento m={m} /> : <BarraPrevia volume={volume} setVolume={setVolume} zonas={zonas} setZonas={setZonas} cheia={cheia} setCheia={setCheia} />}
+      {marcando ? <div ref={setBarra} className="shrink-0" /> : m ? <BarraMomento m={m} /> : <BarraPrevia volume={volume} setVolume={setVolume} zonas={zonas} setZonas={setZonas} cheia={cheia} setCheia={setCheia} />}
     </div>
   )
 }

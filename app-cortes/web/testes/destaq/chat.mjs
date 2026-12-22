@@ -58,7 +58,7 @@ async () => {        // escolher, confirmar, completar, baixar, vários, regra
   await t.foto(p, 'confirmar-1920')
   await botao(p, 'Aplicar').dblclick(); await ver('confirmado', conversa(p).getByText('Cortei de 0:10 a 0:40')); await p.waitForTimeout(400)
   t.conferir('clique duplo não corta duas vezes', await conversa(p).getByText('Cortei de 0:10 a 0:40').count() === 1)
-  await pedir(p, 'corta isso'); await botao(p, 'Não é isso').click(); await ver('não é isso', conversa(p).getByText('não mexi em nada'))
+  await pedir(p, 'corta isso'); await botao(p, 'Não era isso').click(); await ver('não era isso', conversa(p).getByText('não mexi em nada'))
   await pedir(p, 'quando eu falar'); await ver('completar', conversa(p).getByText('Quando você falar o quê?')); await pedir(p, 'café coloca CAFÉ')
   await ver('a frase seguinte completa', conversa(p).getByText('Você fala "cafe" 4 vezes')); t.conferir('a resposta aparece como minha', await conversa(p).getByText('café coloca CAFÉ', { exact: true }).count() === 1)
   await pedir(p, 'bota um som de moeda'); await botao(p, 'Baixar e pôr').click(); await ver('baixar', conversa(p).getByText('Baixando. Entra no vídeo')); await ver('baixando à vista', p.getByText('Baixando', { exact: true }))
@@ -130,7 +130,7 @@ async () => {        // O que eu pedi
 async () => {        // a fala ainda não terminou; item escolhido é "isto"
   const p = await t.editor({ rota: '/destaq-cut/exemplo?cenario=destaq-preparando' })
   await pedir(p, 'quando eu falar mercedes bota um zoom'); await ver('esperando a fala', conversa(p).getByText('Anotei. Ainda estou ouvindo')); await ver('esperando à vista em Pedidos', p.getByRole('heading', { name: '1 espera a fala' }))
-  await t.foto(p, 'esperando-1366'); await botao(p, 'Deixa pra lá').click(); await ver('esperando: dá para desistir', conversa(p).getByText('Deixei de lado')); await p.context().close()
+  await t.foto(p, 'esperando-1366'); await botao(p, 'Desistir').click(); await ver('esperando: dá para desistir', conversa(p).getByText('Deixei de lado')); await p.context().close()
   const q = await t.editor()
   await q.getByRole('region', { name: 'Linha do tempo' }).getByRole('button', { name: /^Texto.*R\$ 300/ }).first().click(); await ver('isto = item escolhido', q.locator('[data-campo-chat]').getByText('Texto "R$ 300 NO BOLSO"'))
   await t.foto(q, 'isto-1366'); await q.locator('[data-campo-chat]').getByRole('button', { name: 'Soltar o que está escolhido' }).click(); t.conferir('x solta o item', !(await q.locator('[data-campo-chat]').getByText('Escolhido:').count())); await q.context().close()
@@ -209,8 +209,8 @@ async () => {        // botões que o app manda: cada um faz o seu, o desconheci
   const p = await t.editor({ rota: LIMPO }), info = (...botoes) => ({ tipo: 'nao_da', resumo: 'Isso ainda não dá. Dá para fazer assim:', botoes })
   const b = (id, rotulo) => ({ id, rotulo }), ouvidos = await p.evaluate(() => { window.__e = []; for (const x of ['destaq:adicionar-video', 'destaq:apontar-placa']) window.addEventListener(x, () => window.__e.push(x)); return 1 })
   t.conferir('ouvindo os eventos', ouvidos === 1)
-  await responde(p, info(b('xpto', 'Botão novo'), b('borrar', 'Borrar um rosto'), b('duplicar', 'Duplicar o projeto'), b('aqui', 'Pôr aqui'), b('limpar_pedidos', 'Apagar os pedidos'), b('musica', 'Escolher música'), b('pausas', 'Ver as pausas'), b('exemplo', 'dá um zoom aqui'), b('exemplo', 'bota uma risada aqui')))
-  for (const x of ['Botão novo', 'Borrar um rosto', 'Duplicar o projeto', 'Pôr aqui', 'Apagar os pedidos']) t.conferir(`"${x}" sem ação não aparece`, !(await botao(p, x).count()))
+  await responde(p, info(b('xpto', 'Botão novo'), b('duplicar', 'Duplicar o projeto'), b('aqui', 'Pôr aqui'), b('limpar_pedidos', 'Apagar os pedidos'), b('musica', 'Escolher música'), b('pausas', 'Ver as pausas'), b('exemplo', 'dá um zoom aqui'), b('exemplo', 'bota uma risada aqui')))
+  for (const x of ['Botão novo', 'Duplicar o projeto', 'Pôr aqui', 'Apagar os pedidos']) t.conferir(`"${x}" sem ação não aparece`, !(await botao(p, x).count()))
   await t.foto(p, 'botoes-1366')
   await conversa(p).getByRole('button', { name: '"bota uma risada aqui"' }).click(); await p.waitForTimeout(120); t.conferir('exemplo: a frase é o rótulo', await campo(p).inputValue() === 'bota uma risada aqui'); await campo(p).fill('')
   await botao(p, 'Ver as pausas').click(); await ver('pausas: abre a Fala', p.locator('#dc-painel-fala'))
@@ -219,7 +219,7 @@ async () => {        // botões que o app manda: cada um faz o seu, o desconheci
   const itens = () => p.evaluate(() => document.querySelectorAll('[aria-label="Linha do tempo"] [data-chave^="item:"]').length)
   const i0 = await itens(); await botao(p, 'Pôr um zoom').click(); await p.waitForTimeout(400); await botao(p, 'Pôr um texto').click(); await p.waitForTimeout(400); t.conferir('texto e zoom entram onde o vídeo está', await itens() >= i0 + 2, `${i0} -> ${await itens()}`)
   await botao(p, 'Riscar na fala').click(); await ver('riscar: abre a Fala', p.locator('#dc-painel-fala')); await botao(p, 'Pôr outro vídeo').click(); t.conferir('adicionar vídeo avisa a tela', await p.evaluate(() => window.__e.includes('destaq:adicionar-video'))); await p.waitForTimeout(250); await p.keyboard.press('Escape'); await p.waitForTimeout(250)
-  await botao(p, 'Não é dado pessoal').click(); await ver('não é dado: mostra onde muda', botao(p, 'Abrir Privacidade')); await botao(p, 'Aumentar a voz').click(); await ver('voz alta', conversa(p).getByText('Aumentei o som da fala.'))
+  await botao(p, 'Aumentar a voz').click(); await ver('voz alta', conversa(p).getByText('Aumentei o som da fala.')); await ver('voz alta: com Desfazer', botao(p, 'Desfazer'))
   await responde(p, { tipo: 'info', resumo: 'Os pedidos ou o projeto?', botoes: [b('limpar_pedidos', 'Os pedidos'), b('apagar_projeto', 'O projeto')] })
   await botao(p, 'Os pedidos').click(); await p.getByRole('button', { name: 'Desfazer tudo' }).click(); await p.waitForTimeout(1500); t.conferir('limpar os pedidos desfaz todos', await n(p) === 0, await n(p))
   await responde(p, { tipo: 'protegido', resumo: 'A placa fica borrada.', botoes: [b('nao_e_placa', 'Não é placa')] }); await botao(p, 'Não é placa').click(); t.conferir('não é placa: aponta no vídeo', await p.evaluate(() => window.__e.includes('destaq:apontar-placa')))
@@ -254,7 +254,7 @@ async () => {        // sair do projeto enquanto a IA lê não perde a resposta 
   await sairEVoltar(); await ver('IA: voltou e a espera continua', espera.getByText('xablau do nada'))
   await botao(p, 'Aplicar').waitFor({ timeout: 9000 }).catch(() => {}); t.conferir('IA: a resposta entra na conversa, com a frase', await botao(p, 'Aplicar').count() === 1 && await conversa(p).getByText('xablau do nada', { exact: true }).count() === 1 && !(await espera.count()))
   t.conferir('IA: nada fica guardado no navegador', !(await p.evaluate(() => Object.keys(localStorage).some((k) => k.includes('destaq-ia:')))))
-  await botao(p, 'Não é isso').click(); await pedirIA('outro xablau'); await sairEVoltar(); await espera.getByRole('button', { name: 'Cancelar' }).click(); await p.waitForTimeout(3500)
+  await botao(p, 'Não era isso').click(); await pedirIA('outro xablau'); await sairEVoltar(); await espera.getByRole('button', { name: 'Cancelar' }).click(); await p.waitForTimeout(3500)
   t.conferir('IA: dá para cancelar depois de voltar', !(await espera.count()) && !(await botao(p, 'Aplicar').count())); await p.context().close()
 },
 async () => {        // refazer (como no núcleo), o "aqui" no fim, um pedido uma vez só na tela, a foto da pessoa
@@ -271,6 +271,92 @@ async () => {        // refazer (como no núcleo), o "aqui" no fim, um pedido um
   const q = await t.editor({ rota: LIMPO }); await responde(q, LINHAS); await ver('Pedidos: resumo do que está no chat', q.locator('#dc-painel-pedidos').getByText('Entendi 6 coisas.'))
   t.conferir('um Aplicar só na tela', await q.getByRole('button', { name: 'Aplicar', exact: true }).count() === 1); await q.getByRole('button', { name: 'Ver no chat' }).click(); t.conferir('Ver no chat leva ao cartão', await q.evaluate(() => document.activeElement.id.startsWith('dc-msg-')))
   await pedir(q, 'coloca uma foto minha'); await botao(q, 'Escolher do computador').click(); await ver('foto minha: abre o arquivo e já põe', q.getByRole('region', { name: 'Linha do tempo' }).getByRole('button', { name: /logo do canal/ })); t.conferir('sem passar pela lista de memes', !(await q.getByRole('dialog').count())); await q.context().close()
+},
+async () => {        // perguntas: os meios de responder vêm no cartão, mesmo sem botão do app
+  const p = await t.editor({ rota: LIMPO }), zoom = (s) => ({ tipo: 'aplicado', resumo: 'Pronto.', ops: [{ op: 'efeito.inserir', tipo: 'zoom', video: 'V1', inicio: s }] })
+  const pergunta = async (texto, frase) => { await responde(p, { tipo: 'completar', resumo: '', pergunta: texto }, frase) }
+  const fila = async (r) => p.evaluate((x) => { window.__destaq.resposta = x }, r)
+  await pergunta('Até onde? Diga o tempo ou uma fala.', 'tira do começo'); await ver('momento: Aqui', botao(p, 'Aqui, onde o vídeo está parado')); await ver('momento: Desistir', botao(p, 'Desistir'))
+  await ver('o campo diz qual pergunta ele responde', p.locator('[data-campo-chat]').getByText('Sua resposta para:'))
+  await botao(p, 'Digitar o momento').click(); const s = p.getByRole('textbox', { name: 'Segundos' }), m = p.getByRole('textbox', { name: 'Minutos' })
+  await m.fill('9'); await ver('momento: depois do fim avisa', conversa(p).getByText('O vídeo tem só 3:04.')); await m.fill('0'); await s.fill('50'); await t.foto(p, 'momento-1366')
+  await fila(zoom(50)); await s.press('Enter'); await ver('momento digitado responde', conversa(p).getByText('Em 0:50', { exact: true })); await ver('"Pronto." mostra o que entrou e onde', conversa(p).getByRole('list', { name: 'O que entrou' }).getByText('Zoom em 0:50')); await ver('e tem Desfazer', botao(p, 'Desfazer'))
+  await pergunta('Cortar de onde até onde?', 'corta um pedaço'); await botao(p, 'Digitar os tempos').click()
+  for (const [k, v] of [['Começo: segundos', '20'], ['Fim: segundos', '10']]) await p.getByRole('textbox', { name: k }).fill(v)
+  await ver('faixa ao contrário avisa', conversa(p).getByText('O fim precisa vir depois do começo.')); await p.getByRole('textbox', { name: 'Fim: segundos' }).fill('32'); await botao(p, 'De 0:20 até 0:32').click(); await ver('faixa vai como frase', conversa(p).getByText('de 0:20 até 0:32', { exact: true }).last()); await p.waitForTimeout(500)
+  await pergunta('Qual cor?', 'muda a cor disso'); t.conferir('cor: sem "Aqui"', !(await botao(p, 'Aqui, onde o vídeo está parado').count())); await fila({ tipo: 'aplicado', resumo: 'Legenda verde.', ops: [{ op: 'regra.definir', chave: 'legenda.cor', valor: '#3EE58A' }] }); await botao(p, 'Verde').click()
+  await ver('cor: vai como resposta', conversa(p).getByText('verde', { exact: true })); await ver('regra: diz que vale no vídeo todo', conversa(p).getByText('Vale no vídeo todo')); await t.foto(p, 'cor-1366')
+  // duas perguntas abertas: escreve para a que a pessoa tocou
+  await responde(p, { tipo: 'varios', resumo: '', partes: [{ tipo: 'completar', resumo: '', pergunta: 'Qual é o título?' }, { tipo: 'completar', resumo: '', pergunta: 'O que eu escrevo?' }] })
+  await botao(p, 'Escrever a resposta').last().click(); await ver('responde à pergunta tocada', p.locator('[data-campo-chat]').getByText('O que eu escrevo?'))
+  await pedir(p, 'escreve OI aqui'); await ver('e a outra segue esperando', p.locator('[data-campo-chat]').getByText('Qual é o título?'))
+  await responde(p, { tipo: 'nao_achei', resumo: 'Não achei "xis" na fala.' }, 'quando eu falar xis bota zoom'); await botao(p, 'Corrigir a frase').click(); await p.waitForTimeout(120); t.conferir('sem como responder: devolve a frase', await campo(p).inputValue() === 'quando eu falar xis bota zoom'); await p.context().close()
+},
+async () => {        // "Não era isso" devolve a frase, com o ponto em que ela foi dita
+  const p = await t.editor({ rota: LIMPO }), corte = { tipo: 'confirmar', resumo: 'Cortar de 0:10 a 0:40 (30 s).', ops: [{ op: 'trecho.cortar', video: 'V1', inicio: 10, fim: 40 }] }
+  await responde(p, corte, 'corta essa parte chata'); await ver('confirmar: diz o que entendeu', conversa(p).getByText('Entendi: cortar de 0:10 a 0:40 (30 s).')); await ver('confirmar: pergunta', conversa(p).getByText('Faço assim?'))
+  await botao(p, 'Ver o pedaço').click(); await p.waitForTimeout(300); await p.keyboard.press('Escape'); await botao(p, 'Não era isso').click(); await p.waitForTimeout(500)
+  t.conferir('a frase volta ao campo', await campo(p).inputValue() === 'corta essa parte chata', await campo(p).inputValue()); await ver('com o ponto de antes', p.locator('[data-campo-chat]').getByRole('button', { name: 'Usar o ponto em que o vídeo está agora' })); await t.foto(p, 'devolve-1366')
+  await responde(p, corte, 'corta de novo'); await campo(p).fill('outra coisa'); await botao(p, 'Não era isso').click(); await p.waitForTimeout(400); t.conferir('não passa por cima do que já foi escrito', await campo(p).inputValue() === 'outra coisa'); await p.context().close()
+},
+async () => {        // botões da lista fechada que faltavam: desfazer n e quantos, exemplos, borrar, não é dado, os do varios
+  const p = await t.editor({ rota: LIMPO }), info = (...botoes) => ({ tipo: 'controle', resumo: 'Escolha:', botoes }), feitos = () => p.evaluate(async () => (await (await import('/src/api/destaq.ts')).apiDestaq.abrir('exemplo')).projeto.itens.length)
+  for (const x of ['UM', 'DOIS', 'TRES', 'QUATRO']) await pedir(p, `escreve ${x} aqui`)
+  await p.waitForTimeout(400); const i0 = await feitos(); await pedir(p, 'desfaz os últimos 3'); await botao(p, 'Desfazer os 3').click(); await p.waitForTimeout(1300); t.conferir('Desfazer os 3 desfaz 3', i0 - await feitos() === 3 && await n(p) === 1, `${i0} -> ${await feitos()}, ${await n(p)}`); await ver('e diz quantos', conversa(p).getByText('Desfiz os 3.'))
+  await responde(p, info({ id: 'refazer', rotulo: 'Refazer os 2', quantos: 2 })); await botao(p, 'Refazer os 2').click(); await p.waitForTimeout(1000); t.conferir('Refazer os 2 refaz 2', await n(p) === 3, await n(p))
+  await responde(p, info({ id: 'desfazer', rotulo: 'Desfazer o primeiro', n: 1 })); await botao(p, 'Desfazer o primeiro').click(); await p.waitForTimeout(700); t.conferir('com n: desfaz aquele', await p.evaluate(async () => (await (await import('/src/api/destaq.ts')).apiDestaq.abrir('exemplo')).projeto.pedidos.find((x) => x.n === 1).estado) === 'desfeito')
+  await responde(p, { tipo: 'confirmar', resumo: 'Isso desfaz 2 pedidos. Posso desfazer?', botoes: [{ id: 'desfazer', rotulo: 'Desfazer os 2', quantos: 2 }] }); t.conferir('confirmar que desfaz: um botão só, com o nome do que faz', await botao(p, 'Desfazer os 2').count() === 1 && !(await botao(p, 'Aplicar').count())); await botao(p, 'Desfazer os 2').click(); await p.waitForTimeout(700); t.conferir('e desfaz os 2', await n(p) === 0, await n(p))
+  await responde(p, info({ id: 'exemplos', rotulo: 'Mostrar exemplos' })); await botao(p, 'Mostrar exemplos').click(); await conversa(p).getByRole('button', { name: '"dá um zoom aqui"' }).click(); await p.waitForTimeout(120); t.conferir('exemplos: a frase vai para o campo', await campo(p).inputValue() === 'dá um zoom aqui')
+  await responde(p, { tipo: 'nao_da', resumo: 'Tente:', botoes: [{ id: 'exemplo', rotulo: '"treme aqui"' }] }); await conversa(p).getByRole('button', { name: '"treme aqui"' }).click(); await p.waitForTimeout(120); t.conferir('exemplo com aspas do app: sem aspas no campo', await campo(p).inputValue() === 'treme aqui')
+  await p.evaluate(() => { window.__m = 0; window.addEventListener('destaq:marcar-area', () => window.__m++) })
+  await responde(p, { tipo: 'completar', resumo: '', pergunta: 'Toque no vídeo em cima do que é para borrar.', botoes: [{ id: 'borrar', rotulo: 'Tocar no vídeo' }] }, 'borra isso'); await botao(p, 'Tocar no vídeo').click(); await p.waitForTimeout(200); t.conferir('borrar: chama a marcação na prévia', await p.evaluate(() => window.__m === 1))
+  await p.getByRole('button', { name: 'Borrar aqui' }).click(); await ver('borrar: a pergunta acaba quando a parte foi marcada', conversa(p).getByText('Marquei no vídeo')); await p.waitForTimeout(700)
+  const fim = await p.evaluate(async () => { const x = (await (await import('/src/api/destaq.ts')).apiDestaq.abrir('exemplo')).projeto; return [x.desfoques.length, x.pendencias.length] }); t.conferir('borrar: um borrão no projeto e nada esperando', fim.join() === '1,0', fim.join())
+  await responde(p, { tipo: 'varios', resumo: '', partes: [{ tipo: 'info', resumo: 'Só isto.' }], botoes: [{ id: 'gerar', rotulo: 'Gerar agora' }] }); await ver('vários: botões da resposta inteira aparecem', botao(p, 'Gerar agora')); await p.context().close()
+},
+async () => {        // não é dado pessoal: pergunta, solta só a fala da agulha e dá para desfazer
+  const p = await t.editor({ rota: LIMPO }), soltos = () => p.evaluate(async () => (await (await import('/src/api/destaq.ts')).apiDestaq.abrir('exemplo')).projeto.dados_ignorados ?? [])
+  await responde(p, { tipo: 'protegido', resumo: 'Dado pessoal fica escondido.', botoes: [{ id: 'nao_e_dado', rotulo: 'Não é dado pessoal' }] })
+  const quando = await p.evaluate(async () => { const f = await (await import('/src/api/destaq.ts')).apiDestaq.fala('exemplo'), v = f.V1; return { palavra: v.frases[2].palavras[1], protegidas: v.protegidas ?? null } })
+  if (quando.protegidas) { await botao(p, 'Não é dado pessoal').click(); await conversa(p).getByRole('button', { name: /^Ir para o bipe/ }).first().click() } else { await p.locator('body').press('Home'); for (let k = 0; k < Math.floor(quando.palavra[0]); k++) await p.keyboard.press('Shift+ArrowRight') }
+  await p.waitForTimeout(200); await botao(p, 'Não é dado pessoal').click(); const d = p.getByRole('dialog'); await ver('não é dado: pergunta antes', d.getByText('Isso não é dado pessoal?')); t.conferir('sem confirmar, nada muda', !(await soltos()).length); await t.foto(p, 'dado-1366')
+  await d.getByRole('button', { name: 'Não é dado pessoal' }).click(); await ver('não é dado: diz o que soltou', conversa(p).getByText(/^Tirei o bipe de/)); await p.waitForTimeout(500); const l = await soltos(); t.conferir('solta só aquela fala', l.length === 1 && l[0].fim - l[0].inicio < 15, JSON.stringify(l))
+  await botao(p, 'Desfazer').click(); await p.waitForTimeout(600); t.conferir('e o Desfazer devolve o bipe', !(await soltos()).length); await p.context().close()
+},
+async () => {        // "sempre": pergunta uma vez, aparece na lista, tirar pergunta de onde
+  const p = await t.editor({ rota: LIMPO }), regras = p.getByRole('region', { name: 'Vale para o vídeo todo' })
+  await pedir(p, 'os valores sempre em verde com R$'); await ver('sempre: diz que guardou', conversa(p).getByText('Guardei: vale em todo vídeo novo do Destaq Cut. Quer que valha também nos cortes automáticos?')); await botao(p, 'Só no Destaq Cut').click(); await ver('sempre: só no Destaq Cut', conversa(p).getByText('Vale só no Destaq Cut'))
+  await ver('sempre: na lista', regras.getByText('Em todo vídeo novo')); await regras.getByRole('button', { name: /^Tirar: Dinheiro/ }).click(); await ver('tirar pergunta de onde', regras.getByRole('group', { name: 'Tirar de onde?' })); await t.foto(p, 'sempre-1366')
+  await regras.getByRole('button', { name: 'De todos os novos' }).click(); await p.waitForTimeout(500); t.conferir('dos novos: continua neste vídeo, sem o aviso', await regras.getByText('Dinheiro verde, com R$').count() === 1 && !(await regras.getByText('Em todo vídeo novo').count()))
+  await regras.getByRole('button', { name: /^Tirar: Dinheiro/ }).click(); await p.waitForTimeout(500); t.conferir('agora tira direto deste', !(await regras.getByText('Dinheiro verde').count()))
+  await responde(p, { tipo: 'aplicado', resumo: 'Legenda em maiúscula.', ops: [{ op: 'regra.definir', chave: 'legenda.caixa_alta', valor: true }], regra: { chave: 'legenda.caixa_alta', pergunta_cortes: true } }); await ver('o que os cortes não fazem: guarda sem perguntar', conversa(p).getByText('Guardei: vale em todo vídeo novo do Destaq Cut.', { exact: true })); await p.context().close()
+},
+...[[1366, 688], [1093, 534], [390, 844], [360, 640], [844, 390]].map(([largura, altura]) => async () => {        // primeira vez e o cartão "Faço assim?" em cada tela
+  const dedo = largura < 1000, nome = `${largura}x${altura}`, p = await t.editor({ rota: LIMPO, largura, altura, dedo })
+  if (largura === 1093) await p.locator('#dc-aba-chat').click()
+  await p.waitForTimeout(300); await t.foto(p, `primeira-${largura}`)
+  const dentro = (l) => l.evaluate((e) => { const r = e.getBoundingClientRect(), c = e.closest('[role=log]')?.getBoundingClientRect() ?? { top: 0, bottom: innerHeight }; return r.top >= c.top - 1 && r.bottom <= c.bottom + 1 })
+  const falar = p.getByRole('button', { name: 'Falar', exact: true }), ex = conversa(p).getByRole('group', { name: 'Exemplos' }).getByRole('button')
+  const maior = await p.evaluate(() => { const a = (b) => { const r = b.getBoundingClientRect(); return r.width * r.height }, bs = [...document.querySelectorAll('.dc-chat button, .dc-topo button')], f = bs.find((b) => b.textContent.trim() === 'Falar'); return bs.every((b) => b === f || a(b) < a(f)) })
+  t.conferir(`${nome}: o microfone é o maior botão, na tela`, maior && await dentro(falar)); t.conferir(`${nome}: três exemplos à vista`, await ex.count() === 3 && (await Promise.all([0, 1, 2].map((k) => dentro(ex.nth(k))))).every(Boolean))
+  t.conferir(`${nome}: nada vaza na primeira vez`, !(await vazando(p)).length, (await vazando(p)).join(' · '))
+  await ex.first().click(); await p.waitForTimeout(250); t.conferir(`${nome}: tocou no exemplo, a frase vai para o campo`, await campo(p).inputValue() === 'bota uma risada aqui'); await campo(p).fill('')
+  await responde(p, LINHAS); await p.waitForTimeout(300); t.conferir(`${nome}: usou, o convite some`, !(await conversa(p).getByRole('heading', { name: 'Diga o que quer' }).count()) && await falar.evaluate((b) => b.getBoundingClientRect().height) < 50)
+  const bs = ['Aplicar', 'Não era isso'].map((x) => botao(p, x)); t.conferir(`${nome}: os dois botões à vista sem rolar`, (await Promise.all(bs.map(dentro))).every(Boolean)); await t.foto(p, `assim-${largura}`)
+  if (dedo) { const c = await Promise.all(bs.map((b) => b.boundingBox())); t.conferir(`${nome}: largos, lado a lado`, c.every((x) => x.height >= 44 && x.width >= 130) && Math.abs(c[0].y - c[1].y) < 1, JSON.stringify(c.map((x) => Math.round(x.width)))) }
+  await responde(p, { tipo: 'completar', resumo: '', pergunta: 'Até onde? Diga o tempo ou uma fala.' }); await p.waitForTimeout(200); t.conferir(`${nome}: "Aqui" à vista`, await dentro(botao(p, 'Aqui, onde o vídeo está parado'))); await t.foto(p, `pergunta-${largura}`)
+  await botao(p, 'Digitar o momento').click(); await p.waitForTimeout(150); const v = await vazando(p), b = dedo ? await pequenos(p) : []; t.conferir(`${nome}: responder sem vazar, com 44 px`, !v.length && !b.length, [...v, ...b].join(' · ')); await p.context().close()
+}),
+async () => {        // projeto novo de verdade: grava direto no botão grande e o pedido entra
+  const p = await t.editor({ largura: 390, altura: 844, dedo: true })
+  await p.evaluate(async () => { const { id } = await (await import('/src/api/destaq.ts')).apiDestaq.criar({ arquivos: ['D:\\Videos\\festa.mp4'], links: [], nome: 'Festa', formato: 'vertical', canal: '' }); window.history.pushState({}, '', `/destaq-cut/${id}`); window.dispatchEvent(new PopStateEvent('popstate')) })
+  await ver('projeto novo: convite', conversa(p).getByRole('heading', { name: 'Diga o que quer' })); await p.waitForTimeout(400); await t.foto(p, 'projeto-novo-390')
+  await p.evaluate(falso); await p.evaluate(ditou, 'escreve FESTA aqui'); await p.getByRole('button', { name: 'Falar', exact: true }).tap(); await ver('projeto novo: grava', p.getByRole('button', { name: 'Pronto, parar de gravar' })); await p.waitForTimeout(1200); await t.foto(p, 'gravando-390'); await p.getByRole('button', { name: 'Pronto, parar de gravar' }).tap()
+  await p.waitForFunction(() => document.querySelector('textarea').value.includes('FESTA'), null, { timeout: 5000 }).catch(() => {}); await p.getByRole('button', { name: 'Mandar', exact: true }).tap(); await ver('projeto novo: entrou', conversa(p).getByText('Coloquei "FESTA"')); await ver('projeto novo: com Desfazer', botao(p, 'Desfazer')); await p.context().close()
+},
+async () => {        // custo da IA: o recado do app sobre o custo aparece antes de Pedir
+  const p = await t.editor({ rota: LIMPO }); await p.evaluate(async () => { const { apiDestaq: a } = await import('/src/api/destaq.ts'), antes = a.iaEstimar; a.iaEstimar = async (...x) => ({ ...(await antes(...x)), aviso: 'Faltam 5 centavos para o limite do mês.' }) })
+  await pedir(p, 'xablau do nada'); await botao(p, 'Pedir à IA').click(); await ver('IA: o recado do custo', conversa(p).getByText('Faltam 5 centavos para o limite do mês.')); await ver('IA: e o Pedir', botao(p, 'Pedir')); await p.context().close()
 },
 ], 6)
 await t.fim()

@@ -13,6 +13,7 @@ import { finalMaisPerto } from '../../../lib/destaq/edl.ts'
 import { useEditor } from '../editor'
 import { mmssCurto } from '../nomes'
 import { nomeCompleto } from './pedidos'
+import { aoDevolverFrase } from './perguntas'
 
 const MAX = 1500
 const semFoco = (e: React.MouseEvent) => e.preventDefault()
@@ -22,9 +23,10 @@ export interface CampoChatRef { focar: () => void }
 export const CampoChat = forwardRef<CampoChatRef, {
   mandar: (frase: string, agulha: Agulha, selecionado: string | null) => void
   completar: { pergunta: string; desistir: () => void } | null
-}>(function CampoChat({ mandar, completar }, ref) {
-  const { id, controle, relogio, agulha, textoDoChat, selecao, escolher, itemEscolhido, trechoEscolhido, musicaEscolhida, projeto, largura, aba, foco } = useEditor()
-  const toast = useToast()
+  /** nada foi pedido ainda: o microfone é a coisa mais chamativa da conversa */
+  primeira?: boolean
+}>(function CampoChat({ mandar, completar, primeira }, ref) {
+  const { id, relogio, agulha, textoDoChat, selecao, escolher, itemEscolhido, trechoEscolhido, musicaEscolhida, projeto, largura, aba, foco } = useEditor()
   const chave = `destaq-rascunho:${id}`
   const [texto, setTexto] = useState(() => lerGuardado<string>(chave, ''))
   const [direto, setDireto] = useGuardado('destaq-falar-direto', false)
@@ -34,7 +36,6 @@ export const CampoChat = forwardRef<CampoChatRef, {
   const [ouvindo, setOuvindo] = useState(false)
   // o que está no campo veio do microfone: é a hora de perguntar se da próxima vez pode ir direto
   const [falado, setFalado] = useState(false)
-  const [sugerindo, setSugerindo] = useState(false)
   // o ponto do vídeo de quando o microfone abriu: "aqui" é lá, mesmo que a pessoa ande com o vídeo depois
   const [guardada, setGuardada] = useState<Agulha>(null)
   const guardadaRef = useRef<Agulha>(null)
@@ -77,6 +78,12 @@ export const CampoChat = forwardRef<CampoChatRef, {
     return () => clearTimeout(t)
   }, [textoDoChat]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // "Não era isso": a frase volta com o ponto em que foi dita, sem passar por cima do que já está sendo escrito
+  const cheio = !!texto.trim()
+  useEffect(() => aoDevolverFrase((x) => { if (cheio) return; setTexto(x.frase); if (x.agulha) prender(x.agulha) }), [cheio])
+  // enquanto grava, o botão continua o mesmo: trocá-lo de lugar perderia a gravação
+  const heroi = !!primeira && !completar && (!texto || ouvindo)
+
   // "isto": só o que tem id no projeto
   const isto = itemEscolhido ? nomeCompleto(itemEscolhido) : musicaEscolhida ? `Música "${musicaEscolhida.nome}"` : trechoEscolhido ? 'este pedaço do vídeo'
     : selecao?.tipo === 'risco' ? `palavra "${projeto.riscos.find((r) => r.id === selecao.id)?.texto ?? ''}"` : null
@@ -90,13 +97,9 @@ export const CampoChat = forwardRef<CampoChatRef, {
     prender(null)
     setAviso(null)
   }
-  const sugerir = async () => {
-    setSugerindo(true)
-    try { await controle.sugerir() } catch (e) { toast.erro(e instanceof Error ? e.message : String(e)) } finally { setSugerindo(false) }
-  }
 
   const microfone = (
-    <BotaoMicrofone grande soIcone={celular} rotulo="Falar" transcrever={apiDestaq.ditado} aoAviso={setAviso}
+    <BotaoMicrofone grande destaque={heroi} soIcone={celular && !heroi} rotulo="Falar" transcrever={apiDestaq.ditado} aoAviso={setAviso}
       aoComecar={() => { relogio.pausar(); setRecado(null); setOuvindo(true); const a = agulha(); prender(a && { video: a.video, s: a.s }) }}
       aoTerminar={() => setOuvindo(false)}
       aoTexto={(t, recadoDoApp) => {
@@ -111,22 +114,17 @@ export const CampoChat = forwardRef<CampoChatRef, {
         else escrever(t, false)
       }} />
   )
-  const dicaSugerir = 'Põe ideias na lista, uma por linha, cada uma com Desfazer'
-  // no celular o toque tem 44 px e o desenho, 32: sem encostar na linha de cima nem no campo
-  const sugestao = celular
-    ? <Botao variante="fantasma" disabled={sugerindo} onMouseDown={semFoco} onClick={() => void sugerir()} title={dicaSugerir} className="!h-11 !border-0 !bg-transparent !p-0 !text-[13px]">
-      <span className="inline-flex h-8 items-center gap-1.5 rounded-[9px] border border-linha2 bg-painel2 px-2.5 text-texto">{sugerindo && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}Sugerir pra mim</span></Botao>
-    : <Botao carregando={sugerindo} onMouseDown={semFoco} onClick={() => void sugerir()} title={dicaSugerir} className="!h-11 !px-2.5 !text-[13px]">Sugerir pra mim</Botao>
 
   return (
-    <div data-campo-chat className={cx('dc-toque shrink-0 border-t border-linha bg-painel px-3', celular ? 'pb-1.5' : 'pb-3 pt-2')}>
+    <div data-campo-chat data-primeira={primeira || undefined} className={cx('dc-toque flex shrink-0 flex-col border-t border-linha bg-painel px-3', celular ? cx('pb-1.5', (heroi || completar) && 'pt-1.5') : 'pb-3 pt-2')}>
       {completar && (
         <div className="mb-1.5 flex items-center gap-2 rounded-lg border border-linha2 bg-painel2 py-0.5 pl-2.5 pr-0.5 text-[13px] text-texto">
-          <span className="min-w-0 flex-1 truncate">{completar.pergunta}</span>
+          <span className="min-w-0 flex-1"><span className="block text-[12px] leading-4 text-texto2">Sua resposta para:</span><span className={cx('leading-[18px]', celular ? 'line-clamp-1' : 'line-clamp-2')}>{completar.pergunta}</span></span>
           <BotaoIcone icone={X} rotulo="Deixar esta pergunta de lado" className={celular ? '!w-11' : 'h-7 w-7'} onMouseDown={semFoco} onClick={completar.desistir} />
         </div>
       )}
-      <div className={cx('flex flex-wrap items-center gap-x-1.5 gap-y-1', celular ? '-mb-0.5 min-h-[44px]' : 'mb-1.5')}>
+      {/* no celular, a primeira vez e a hora de responder uma pergunta deixam o lugar para a conversa */}
+      {(!celular || !(heroi || completar) || ouvindo || falado || isto) && <div className={cx('flex flex-wrap items-center gap-x-1.5 gap-y-1', celular ? '-mb-0.5 min-h-[44px]' : 'mb-1.5')}>
         {guardada
           ? <Etiqueta icone={MapPin} rotulo="Ponto" titulo="O ponto do vídeo de quando você abriu o microfone" soltar={ouvindo || (celular && falado) ? undefined : () => prender(null)} rotuloSoltar="Usar o ponto em que o vídeo está agora" celular={celular}><Hora guardada={guardada} /></Etiqueta>
           : <Etiqueta icone={MapPin} rotulo="Ponto" titulo={'Quando você diz "aqui", é este ponto do vídeo'} celular={celular}><Aqui relogio={relogio} /></Etiqueta>}
@@ -134,13 +132,13 @@ export const CampoChat = forwardRef<CampoChatRef, {
         {(ouvindo || falado) && <span className="ml-auto flex items-center">
           <Interruptor ligado={direto} mudar={setDireto} estados={{ ligado: 'Mandar assim que eu falar', desligado: 'Mandar assim que eu falar' }} />
         </span>}
-        {celular && !ouvindo && !falado && !isto && <span className="ml-auto">{sugestao}</span>}
-      </div>
-      <div className={cx('flex', celular ? 'gap-1.5' : 'flex-col')}>
+        {celular && !ouvindo && !falado && !isto && <span className="ml-auto"><BotaoSugerir /></span>}
+      </div>}
+      <div className={cx('flex', celular ? cx('gap-1.5', heroi && 'flex-wrap') : 'flex-col')}>
         {celular && microfone}
         <div className={cx('relative min-w-0 flex-1', celular && ouvindo && 'hidden')}>
           <textarea ref={campo} rows={celular ? 1 : 2} value={texto} aria-label="Diga o que quer" aria-describedby={sobra > -200 || aviso || recado ? 'dc-chat-aviso' : undefined} aria-invalid={sobra > 0 || undefined}
-            placeholder={completar ? 'Escreva só o que faltou' : celular ? 'Ex.: bota uma risada aqui' : 'Diga o que quer. Ex.: "bota uma risada aqui"'} enterKeyHint="send"
+            placeholder={completar ? 'Escreva só o que faltou' : heroi ? 'Ou escreva aqui' : celular ? 'Ex.: bota uma risada aqui' : 'Diga o que quer. Ex.: "bota uma risada aqui"'} enterKeyHint="send"
             onChange={(e) => setTexto(e.target.value)}
             onKeyDown={(e) => {
               if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
@@ -158,11 +156,29 @@ export const CampoChat = forwardRef<CampoChatRef, {
           : recado ? <p role="status" className="mt-1 text-atencao"><Info className="mr-1 inline h-3.5 w-3.5 align-[-2px]" aria-hidden />{recado}</p>
             : sobra > -200 ? <p className="num mt-1 text-texto2">Cabem mais {-sobra} {sobra === -1 ? 'letra' : 'letras'}.</p> : null}
       </div>
-      {!celular && <div className="mt-2 flex gap-2">{microfone}{!ouvindo && sugestao}</div>}
+      {!celular && heroi && !ouvindo && <div className="mt-2 flex items-center gap-2 text-[13px] text-texto2">Sem ideia? <BotaoSugerir /></div>}
+      {!celular && <div className={cx('flex gap-2', heroi ? 'order-first mb-2.5 mt-1' : 'mt-2')}>{microfone}{!ouvindo && !heroi && <BotaoSugerir />}</div>}
     </div>
   )
 })
 
+export function BotaoSugerir() {
+  const { controle, largura } = useEditor()
+  const toast = useToast()
+  const [sugerindo, setSugerindo] = useState(false)
+  const vivo = useRef(true)
+  useEffect(() => { vivo.current = true; return () => { vivo.current = false } }, [])
+  const sugerir = async () => {
+    setSugerindo(true)
+    try { await controle.sugerir() } catch (e) { toast.erro(e instanceof Error ? e.message : String(e)) } finally { if (vivo.current) setSugerindo(false) }
+  }
+  const dica = 'Põe ideias na lista, uma por linha, cada uma com Desfazer'
+  // no celular o toque tem 44 px e o desenho, 32: sem encostar na linha de cima nem no campo
+  return largura === 'celular'
+    ? <Botao variante="fantasma" disabled={sugerindo} onMouseDown={semFoco} onClick={() => void sugerir()} title={dica} className="!h-11 !border-0 !bg-transparent !p-0 !text-[13px]">
+      <span className="inline-flex h-8 items-center gap-1.5 rounded-[9px] border border-linha2 bg-painel2 px-2.5 text-texto">{sugerindo && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}Sugerir pra mim</span></Botao>
+    : <Botao carregando={sugerindo} onMouseDown={semFoco} onClick={() => void sugerir()} title={dica} className="!h-11 !px-2.5 !text-[13px]">Sugerir pra mim</Botao>
+}
 function Etiqueta({ icone: Icone, rotulo, titulo, children, soltar, rotuloSoltar, celular }: { icone: typeof MapPin; rotulo: string; titulo: string; children: React.ReactNode; soltar?: () => void; rotuloSoltar?: string; celular: boolean }) {
   return (
     <span title={titulo} className={cx('inline-flex min-w-0 items-center gap-1 rounded-md border border-linha bg-painel2 pl-1.5 text-[12px] text-texto2', celular ? 'min-h-8' : 'h-7', !soltar && 'pr-2')}>

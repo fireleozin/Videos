@@ -1,8 +1,7 @@
 // Um cartão de resposta do app. Serve à conversa e aos pedidos à espera da aba Pedidos.
-import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Check, CheckCheck, CircleHelp, Download, Ear, Hand, Info, Lightbulb, ListChecks, MessageCircleQuestion, Play, Redo2, SearchX, Scissors, Settings, ShieldCheck, Sparkles, Undo2, WandSparkles,
+  Check, CheckCheck, CircleHelp, Download, Ear, Hand, Info, Lightbulb, ListChecks, MessageCircleQuestion, PenLine, Play, Redo2, SearchX, Scissors, ShieldCheck, Sparkles, Undo2, WandSparkles,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { CorpoChat } from '../../../api/destaq'
@@ -12,17 +11,23 @@ import { cx } from '../../../lib/formato'
 import { finalMaisPerto } from '../../../lib/destaq/edl.ts'
 import { useEditor } from '../editor'
 import { mmssCurto } from '../nomes'
-import { FEITO, PROPRIOS, fraseDoExemplo, idDoBotao, useAcoes } from './acoes'
+import { apiDestaq } from '../../../api/destaq'
+import { FEITO, PROPRIOS, feitoDo, fraseDoExemplo, idDoBotao, useAcoes } from './acoes'
+import { exemplosDaFala } from './exemplos'
+import { Meios } from './Meios'
+import { OndeTemBipe, useNaoEDado } from './NaoEDado'
 import { Opcoes } from './Opcoes'
 import { PedidoIA } from './PedidoIA'
-import { GRUPO_CORTES, pontoDo } from './pedidos'
+import { GRUPO_CORTES, oQueEntrou, pontoDo } from './pedidos'
+import { devolverFrase } from './perguntas'
 
 export interface PropsCartao {
   resposta: RespostaChat
   pendencia?: string | null
   /** o que já foi respondido (id da opção, "aplicar", "nao", "todas") */
   respondida?: string | null
-  responder: (opcao: string) => void
+  /** `texto` vai junto da opção "texto" */
+  responder: (opcao: string, texto?: string) => void
   /** cartão sem pedido guardado no app (desfazer, gerar, IA): só marca */
   marcar: (opcao: string) => void
   frase: string
@@ -38,7 +43,7 @@ const ICONE: Partial<Record<TipoResposta, LucideIcon>> = {
 }
 const semFoco = (e: React.MouseEvent) => e.preventDefault()
 
-const NAO_OUVI: RespostaChat = { tipo: 'nao_achei', resumo: 'Ouvi o vídeo todo e não achei essa fala.', botoes: [{ id: 'aqui', rotulo: 'Pôr no ponto atual' }] }
+const NAO_OUVI: RespostaChat = { tipo: 'nao_achei', resumo: 'Ouvi o vídeo todo e não achei essa fala.' }
 
 /** Terminou de ouvir todos os vídeos? Espera um pouco, para o app ter tempo de mandar a resposta de verdade. */
 export function useFalaAcabou(olhar = true): boolean {
@@ -88,7 +93,7 @@ function Miolo(x: PropsCartao) {
     case 'escolher': return (
       <>
         <Texto>{r.pergunta || r.resumo || 'Qual delas?'}</Texto>
-        {respondida ? <Resposta resposta={r} opcao={respondida} /> : (
+        {respondida ? <Resposta resposta={r} opcao={respondida} /> : !r.opcoes?.length ? <>{x.pendencia && <Meios resposta={r} pendencia={x.pendencia} responder={responder} />}{mais}</> : (
           <>
             <Opcoes opcoes={r.opcoes ?? []} escolher={responder} acao="Escolher" />
             <Botoes>
@@ -102,22 +107,15 @@ function Miolo(x: PropsCartao) {
     )
     case 'confirmar': return (
       <>
-        <Entendido resposta={r} />
-        {respondida ? <Resposta resposta={r} opcao={respondida} /> : <>
-          <Botoes>
-            <Botao tam="sm" variante="primario" icone={Check} onMouseDown={semFoco} onClick={() => responder('aplicar')}>Aplicar</Botao>
-            <VerCorte resposta={r} />
-            <Botao tam="sm" variante="fantasma" onMouseDown={semFoco} onClick={() => responder('nao')}>Não é isso</Botao>
-          </Botoes>
-          {mais}
-        </>}
+        <Entendido resposta={r} confirma />
+        {respondida ? <Resposta resposta={r} opcao={respondida} /> : <><VerCorte resposta={r} />{mais}<Decidir {...x} /></>}
       </>
     )
     case 'completar': return <Completar {...x} />
     case 'esperando': return (
       <>
         <Texto>{r.resumo}</Texto>
-        {respondida ? <Resposta resposta={r} opcao={respondida} /> : x.pendencia && <Botoes><Botao tam="sm" variante="fantasma" onMouseDown={semFoco} onClick={() => responder('nao')}>Deixa pra lá</Botao></Botoes>}
+        {respondida ? <Resposta resposta={r} opcao={respondida} /> : x.pendencia && <Botoes><Botao tam="sm" variante="fantasma" onMouseDown={semFoco} onClick={() => responder('nao')}>Desistir</Botao></Botoes>}
         {mais}
       </>
     )
@@ -140,21 +138,22 @@ function Miolo(x: PropsCartao) {
         </>
       )
     }
-    case 'nao_achei': if (x.pendencia) return <NaoAchei {...x} />
-      break
+    case 'nao_achei': return <Completar {...x} />
   }
   return <><Entendido resposta={r} />{mais}</>
 }
 
 /** Tudo o que o app entendeu, antes de qualquer botão: uma linha por mudança, os avisos e a pergunta. Nada fica escondido. */
-function Entendido({ resposta: r }: { resposta: RespostaChat }) {
+function Entendido({ resposta: r, confirma }: { resposta: RespostaChat; confirma?: boolean }) {
   const linhas = (r.linhas ?? []).filter(Boolean), avisos = (r.avisos ?? []).filter(Boolean)
   // uma linha só, igual ao resumo: não repete
   const lista = linhas.length === 1 && linhas[0].replace(/\.$/, '') === r.resumo.replace(/\.$/, '') ? [] : linhas
-  const pergunta = r.pergunta && r.pergunta !== r.resumo ? r.pergunta : ''
+  // toda proposta termina perguntando, e diz que é o que o app entendeu
+  const pergunta = r.pergunta && r.pergunta !== r.resumo ? r.pergunta : confirma && !/\?\s*$/.test(r.resumo) ? 'Faço assim?' : ''
+  const resumo = confirma && r.resumo && !/^entendi/i.test(r.resumo) && !/\?\s*$/.test(r.resumo) ? `Entendi: ${/^\p{Lu}\p{Ll}/u.test(r.resumo) ? r.resumo.charAt(0).toLowerCase() + r.resumo.slice(1) : r.resumo}` : r.resumo
   return (
     <>
-      {r.resumo && <Texto>{r.resumo}</Texto>}
+      {resumo && <Texto>{resumo}</Texto>}
       {lista.length > 0 && <ul aria-label="O que vai mudar" className="mt-1.5 list-disc space-y-1 pl-[18px] marker:text-texto3">{lista.map((l, k) => <li key={k} className="break-words">{l}</li>)}</ul>}
       {avisos.map((a, k) => <p key={k} className="mt-1.5 flex items-start gap-1.5 text-[13px] leading-5 text-atencao"><Info className="mt-[3px] h-3.5 w-3.5 shrink-0" aria-hidden /><span className="min-w-0 break-words">{a}</span></p>)}
       {pergunta && <p className={cx('break-words', r.resumo && 'mt-1.5')}>{pergunta}</p>}
@@ -162,15 +161,29 @@ function Entendido({ resposta: r }: { resposta: RespostaChat }) {
   )
 }
 
-/** A palavra que o pedido esperava não foi dita: põe onde o vídeo está ou desiste. */
-function NaoAchei(x: PropsCartao) {
-  const { resposta: r, respondida, responder } = x
+/** "Faço assim?": os dois botões que fecham o cartão. Fora do PC são largos e ficam sempre à vista, no pé do cartão, mesmo
+ *  que a proposta seja mais alta que a conversa. "Não era isso" devolve a frase ao campo, para a pessoa corrigir. */
+function Decidir(x: PropsCartao) {
+  const { largura, escreverNoChat } = useEditor()
+  const { resposta: r, responder } = x
+  const barra = largura !== 'pc'        // conversa baixa: os dois não podem ficar para baixo da dobra
+  // "desfaz os 5": quem faz é o app, com o "aplicar"; o botão diz o que vai acontecer
+  const desfaz = !r.ops?.length ? r.botoes?.find((b) => b.id === 'desfazer') : undefined
+  const naoEra = () => {
+    responder('nao')
+    const frase = x.frase || r.guardado?.frase
+    if (!frase) return
+    escreverNoChat('')
+    devolverFrase({ frase, agulha: x.agulha ?? r.guardado?.agulha ?? null })
+  }
+  const alto = barra ? '!h-12 !px-2 !text-[15px]' : '!h-9 !text-[14px]'
   return (
-    <>
-      <Entendido resposta={r} />
-      {respondida ? <Resposta resposta={r} opcao={respondida} />
-        : <Extras {...x} depois={<Botao tam="sm" variante="fantasma" onMouseDown={semFoco} onClick={() => responder('nao')}>Deixa pra lá</Botao>} />}
-    </>
+    <div data-decidir className={barra ? cx('sticky bottom-0 z-[1] mt-2.5 border-t border-linha py-2', x.solto ? '-mx-3 -mb-2.5 rounded-b-card bg-painel px-3' : '-mb-2.5 -ml-[38px] -mr-3 rounded-b-card bg-painel2 px-2.5') : 'mt-2.5'}>
+      <div className={barra ? 'grid grid-cols-2 gap-2' : 'flex flex-wrap gap-1.5'}>
+        <Botao variante="primario" icone={desfaz ? Undo2 : Check} className={alto} onMouseDown={semFoco} onClick={() => responder('aplicar')}>{desfaz ? desfaz.rotulo || 'Desfazer' : 'Aplicar'}</Botao>
+        <Botao className={alto} onMouseDown={semFoco} onClick={naoEra}>Não era isso</Botao>
+      </div>
+    </div>
   )
 }
 
@@ -182,17 +195,24 @@ function Resposta({ resposta: r, opcao }: { resposta: RespostaChat; opcao: strin
   const { edl } = useEditor()
   const o = r.opcoes?.find((y) => y.id === opcao)
   const nome = (y: OpcaoChat) => y.rotulo || (y.achado ? `${y.video !== undefined && y.inicio !== undefined ? `${mmssCurto(finalMaisPerto(edl, y.video, y.inicio))}, ` : ''}"${[y.antes, y.achado, y.depois].filter(Boolean).join(' ')}"` : 'esta')
-  const t = opcao === 'nao' ? 'Deixei de lado' : opcao === 'outro' ? 'Já respondido' : opcao.startsWith('aqui:') ? 'No ponto em que o vídeo estava' : opcao === 'todas' ? 'Em todas' : opcao === 'aplicar' ? 'Pode aplicar' : opcao === 'texto' ? 'Respondido' : o ? nome(o) : 'Respondido'
+  const noPonto = (q: string) => { const [, v, s] = q.split(':'); return `Em ${mmssCurto(finalMaisPerto(edl, v, Number(s)))}` }
+  const t = opcao === 'nao' ? 'Deixei de lado' : opcao === 'outro' ? 'Já respondido' : opcao.startsWith('aqui:') ? noPonto(opcao) : opcao === 'marcado' ? 'Marquei no vídeo' : opcao === 'todas' ? 'Em todas' : opcao === 'aplicar' ? 'Pode aplicar' : opcao === 'texto' ? 'Respondido' : o ? nome(o) : 'Respondido'
   return <p className="mt-1.5 flex items-start gap-1.5 text-[13px] leading-5 text-texto2">{opcao !== 'nao' && <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />}<span className="line-clamp-2 min-w-0">{t}</span></p>
 }
 
+const GUARDEI = 'Guardei: vale em todo vídeo novo do Destaq Cut.'
+/** os cortes automáticos não sabem fazer estas: não adianta perguntar */
+const SO_NO_DESTAQ = new Set(['legenda.ligada', 'legenda.caixa_alta', 'legenda.fundo'])
 function Aplicado({ resposta: r }: { resposta: RespostaChat }) {
   const { projeto, edl, controle, irPara, setAba, mandar } = useEditor()
   const p = r.pedido != null ? projeto.pedidos.find((y) => y.n === r.pedido) : undefined
   const desfeito = p?.estado === 'desfeito'
   const ponto = p ? pontoDo(p, projeto, edl) : null
   const onde = ponto && !ponto.fora ? ponto : r.ir_para
-  const regra = !desfeito && r.regra?.pergunta_cortes ? projeto.regras.find((y) => y.chave === r.regra!.chave) : undefined
+  const entrou = useMemo(() => (p && !desfeito && p.por !== 'sugestao' ? oQueEntrou(p, projeto, edl, r.resumo, r.ops) : []), [p, desfeito, projeto, edl, r])
+  // `regra` só vem quando a pessoa disse "sempre"
+  const sempre = !desfeito && r.regra ? projeto.regras.find((y) => y.chave === r.regra!.chave) : undefined
+  const regra = !desfeito && r.regra?.pergunta_cortes && !SO_NO_DESTAQ.has(r.regra.chave) ? projeto.regras.find((y) => y.chave === r.regra!.chave) : undefined
   const [respondeu, setRespondeu] = useState(false)
   const responderRegra = (nos_cortes: boolean) => {
     if (!regra || respondeu) return
@@ -202,6 +222,7 @@ function Aplicado({ resposta: r }: { resposta: RespostaChat }) {
   return (
     <>
       <p className={cx('whitespace-pre-line break-words', desfeito && 'text-texto2 line-through')}>{r.resumo.replace(/^Entendi assim:/, 'Feito:')}</p>
+      {entrou.length > 0 && <ul aria-label="O que entrou" className="mt-1 text-[13px] leading-5 text-texto2">{entrou.map((e) => <li key={e} className="break-words">{e}</li>)}</ul>}
       {p?.por === 'sugestao'
         ? <Botoes><Botao tam="sm" icone={ListChecks} onMouseDown={semFoco} onClick={() => setAba('pedidos')}>Ver a lista</Botao></Botoes>
         : p && (
@@ -214,15 +235,16 @@ function Aplicado({ resposta: r }: { resposta: RespostaChat }) {
               </>}
           </Botoes>
         )}
+      {sempre && !regra && <p className="mt-1.5 text-[13px] leading-5 text-texto2">{GUARDEI}</p>}
       {regra && (regra.nos_cortes == null ? !respondeu && (
         <div className="mt-2.5 border-t border-linha pt-2" role="group" aria-label="Valer também nos cortes automáticos">
-          <p>Quer que valha também nos cortes automáticos?</p>
+          <p>{GUARDEI} Quer que valha também nos cortes automáticos?</p>
           <Botoes>
             <Botao tam="sm" onMouseDown={semFoco} onClick={() => responderRegra(true)}>Sim</Botao>
-            <Botao tam="sm" variante="fantasma" onMouseDown={semFoco} onClick={() => responderRegra(false)}>Só neste vídeo</Botao>
+            <Botao tam="sm" variante="fantasma" onMouseDown={semFoco} onClick={() => responderRegra(false)}>Só no Destaq Cut</Botao>
           </Botoes>
         </div>
-      ) : <p className="mt-1.5 text-[13px] text-texto2">{regra.nos_cortes ? 'Vale também nos cortes automáticos.' : 'Vale só neste vídeo.'}</p>)}
+      ) : <p className="mt-1.5 text-[13px] text-texto2">{regra.nos_cortes ? 'Vale também nos cortes automáticos.' : 'Vale só no Destaq Cut, em todo vídeo novo.'}</p>)}
     </>
   )
 }
@@ -233,20 +255,19 @@ function VerCorte({ resposta: r }: { resposta: RespostaChat }) {
   const op = r.ops?.find((o) => typeof o.video === 'string' && typeof o.inicio === 'number')
   if (!op) return null
   const corte = op.op === 'trecho.cortar'
-  return <Botao tam="sm" icone={corte ? Scissors : Play} onMouseDown={semFoco} onClick={() => irPara(String(op.video), Number(op.inicio), { tocar: true, antes: corte ? 1 : 2 })}>{corte ? 'Ver o pedaço' : 'Ver o ponto'}</Botao>
+  return <Botoes><Botao tam="sm" icone={corte ? Scissors : Play} onMouseDown={semFoco} onClick={() => irPara(String(op.video), Number(op.inicio), { tocar: true, antes: corte ? 1 : 2 })}>{corte ? 'Ver o pedaço' : 'Ver o ponto'}</Botao></Botoes>
 }
 
+/** Falta um pedaço do pedido, ou a fala dele não existe: os meios de responder vêm sempre, mande o app botão ou não. */
 function Completar(x: PropsCartao) {
   const { escreverNoChat } = useEditor()
-  const { resposta: r, respondida, responder } = x
+  const { resposta: r, respondida, responder, pendencia } = x
   return (
     <>
-      <Texto>{r.pergunta || r.resumo}</Texto>
+      <Entendido resposta={r} />
       {respondida ? <Resposta resposta={r} opcao={respondida} /> : <>
-        <Botoes>
-          <Botao tam="sm" onMouseDown={semFoco} onClick={() => escreverNoChat('')}>Responder</Botao>
-          <Botao tam="sm" variante="fantasma" onMouseDown={semFoco} onClick={() => responder('nao')}>Deixa pra lá</Botao>
-        </Botoes>
+        {pendencia ? <Meios resposta={r} pendencia={pendencia} responder={responder} />
+          : x.frase && <Botoes><Botao tam="sm" icone={PenLine} onMouseDown={semFoco} onClick={() => escreverNoChat(x.frase)}>Corrigir a frase</Botao></Botoes>}
         <Extras {...x} />
       </>}
     </>
@@ -254,36 +275,57 @@ function Completar(x: PropsCartao) {
 }
 
 /** Os botões que o app mandou junto com a resposta, na ordem dele. O que a tela não sabe fazer agora não aparece. */
-function Extras(x: PropsCartao & { depois?: React.ReactNode }) {
-  const { ia, escreverNoChat, relogio, largura, projeto } = useEditor()
-  const nav = useNavigate()
-  const { resposta: r, pendencia, respondida, responder, marcar, depois } = x
+export function Extras(x: PropsCartao) {
+  const { ia, escreverNoChat, relogio, largura, projeto, fala, id, controle } = useEditor()
+  const { resposta: r, pendencia, respondida, responder, marcar } = x
   const acaoDe = useAcoes({ responderAqui: pendencia ? responder : undefined })
   const [pedindo, setPedindo] = useState(false)
-  const [explicou, setExplicou] = useState<'nao_e_placa' | 'nao_e_dado' | null>(null)
+  const [explicou, setExplicou] = useState(false)
   const botoes = (r.botoes ?? []).filter((b, k, l) => l.findIndex((y) => y.id === b.id && y.rotulo === b.rotulo) === k)
+  // mudança feita por um botão daqui: o cartão mostra o que entrou, com Desfazer
+  const [posto, setPosto] = useState<{ depoisDe: number; resumo: string } | null>(null)
+  const por = (resumo: string) => setPosto({ depoisDe: Math.max(0, ...projeto.pedidos.map((p) => p.n)), resumo })
+  const dela = posto ? projeto.pedidos.find((p) => p.n > posto.depoisDe) : undefined
+  const naoEDado = useNaoEDado(por)
+  const [verExemplos, setVerExemplos] = useState(false)
+  // "borrar" respondendo a uma pergunta: marcou a área, a pergunta acabou
+  const [borroes, setBorroes] = useState<number | null>(null)
+  const marcou = borroes !== null && projeto.desfoques.length > borroes
+  useEffect(() => {
+    if (!marcou || !pendencia) return
+    setBorroes(null)
+    marcar('marcado')
+    void apiDestaq.responder(id, pendencia, 'nao').then(() => controle.consultar()).catch(() => {})
+  }, [marcou]) // eslint-disable-line react-hooks/exhaustive-deps
   const tem = (id: string) => botoes.find((b) => idDoBotao(b) === id)
-  const comuns = botoes.filter((b) => !PROPRIOS.includes(idDoBotao(b))).flatMap((b) => { const a = acaoDe(b); return a ? [{ b, a }] : [] })
-  const exemplos = botoes.filter((b) => idDoBotao(b) === 'exemplo').map(fraseDoExemplo).filter(Boolean)
+  // o que o cartão já traz pronto não aparece duas vezes
+  const jaTem = !pendencia ? [] : r.tipo === 'confirmar' || r.tipo === 'baixar' ? ['aplicar', 'nao', ...(r.ops?.length ? [] : ['desfazer'])] : r.tipo === 'completar' || r.tipo === 'nao_achei' ? ['aqui', 'nao'] : ['nao']
+  const comuns = botoes.filter((b) => !PROPRIOS.includes(idDoBotao(b)) && !jaTem.includes(b.id)).flatMap((b) => { const a = acaoDe(b); return a ? [{ b, a }] : [] })
+  const mandados = botoes.filter((b) => idDoBotao(b) === 'exemplo').map(fraseDoExemplo).filter(Boolean), maisExemplos = tem('exemplos')
+  const exemplos = [...new Set([...mandados, ...(verExemplos ? exemplosDaFala(fala) : [])])]
   const pedeIa = ia.pode ? tem('ia') : undefined, placa = tem('nao_e_placa'), dado = tem('nao_e_dado')
-  const feito = respondida && !pendencia ? FEITO[respondida] : undefined
-  const soltos = comuns.length > 0 || (placa && !explicou) || (dado && !explicou) || (pedeIa && !pedindo) || depois
+  const bFeito = respondida && !pendencia ? botoes.find((b) => b.id === respondida) : undefined
+  const feito = bFeito ? feitoDo(bFeito) : respondida && !pendencia ? FEITO[respondida] : undefined
+  const soltos = comuns.length > 0 || (placa && !explicou) || dado || (pedeIa && !pedindo) || (maisExemplos && !verExemplos)
+  if (posto && dela) return <div className="mt-2"><Aplicado resposta={{ tipo: 'aplicado', resumo: posto.resumo, pedido: dela.n }} /></div>
   return (
     <>
       {feito ? <p role="status" className="mt-1.5 text-[13px] text-texto2">{feito}</p> : soltos && (
         <Botoes>
-          {comuns.map(({ b, a }) => <Botao key={b.id} tam="sm" icone={a.icone} disabled={a.pode === false} onMouseDown={semFoco} onClick={() => { if (FEITO[b.id] && !a.repete && !pendencia) marcar(b.id); a.fazer() }}>{b.rotulo || a.rotulo}</Botao>)}
-          {placa && !explicou && <Botao tam="sm" onMouseDown={semFoco} onClick={() => { relogio.pausar(); setExplicou('nao_e_placa'); window.dispatchEvent(new Event('destaq:apontar-placa')) }}>{placa.rotulo || 'Não é placa'}</Botao>}
-          {dado && !explicou && <Botao tam="sm" onMouseDown={semFoco} onClick={() => setExplicou('nao_e_dado')}>{dado.rotulo || 'Não é dado pessoal'}</Botao>}
+          {comuns.map(({ b, a }, k) => <Botao key={`${b.id}${k}`} tam="sm" icone={a.icone} disabled={a.pode === false} onMouseDown={semFoco} onClick={() => {
+            if (b.id === 'voz_alta') por(FEITO.voz_alta)
+            if (b.id === 'borrar' && pendencia) setBorroes(projeto.desfoques.length)
+            if (FEITO[b.id] && !a.repete && !pendencia) marcar(b.id)
+            a.fazer()
+          }}>{b.rotulo || a.rotulo}</Botao>)}
+          {placa && !explicou && <Botao tam="sm" onMouseDown={semFoco} onClick={() => { relogio.pausar(); setExplicou(true); window.dispatchEvent(new Event('destaq:apontar-placa')) }}>{placa.rotulo || 'Não é placa'}</Botao>}
+          {dado && <Botao tam="sm" onMouseDown={semFoco} onClick={() => void naoEDado.pedir()}>{dado.rotulo || 'Não é dado pessoal'}</Botao>}
           {pedeIa && !pedindo && <Botao tam="sm" icone={Sparkles} onMouseDown={semFoco} onClick={() => setPedindo(true)}>{pedeIa.rotulo || 'Pedir à IA'}</Botao>}
-          {depois}
+          {maisExemplos && !verExemplos && <Botao tam="sm" icone={Lightbulb} onMouseDown={semFoco} onClick={() => setVerExemplos(true)}>{maisExemplos.rotulo || 'Ver exemplos'}</Botao>}
         </Botoes>
       )}
-      {explicou === 'nao_e_placa' && <p role="status" className="mt-1.5 text-texto2">Vá até o momento em que o borrão aparece no vídeo, {largura === 'celular' ? 'toque' : 'clique'} nele e confirme "Não é placa".</p>}
-      {explicou === 'nao_e_dado' && <div role="status" className="mt-1.5 text-texto2">
-        <p>O que o app esconde fica em Configurações, Canal, Privacidade. Confira lá o que está ligado.</p>
-        <Botoes><Botao tam="sm" icone={Settings} onClick={() => nav(`/configuracoes?aba=canal${projeto.canal ? `&canal=${encodeURIComponent(projeto.canal)}` : ''}#privacidade`)}>Abrir Privacidade</Botao></Botoes>
-      </div>}
+      {explicou && <p role="status" className="mt-1.5 text-texto2">Vá até o momento em que o borrão aparece no vídeo, {largura === 'celular' ? 'toque' : 'clique'} nele e confirme "Não é placa".</p>}
+      {dado && naoEDado.procurando && <OndeTemBipe />}
       {pedeIa && pedindo && <PedidoIA frase={x.frase || r.guardado?.frase || ''} agulha={x.agulha ?? r.guardado?.agulha ?? null} selecionado={x.selecionado ?? r.guardado?.selecionado ?? null} fechar={() => setPedindo(false)} acabou={() => { if (!pendencia) marcar('ia') }} />}
       {exemplos.length > 0 && !pedindo && !respondida && (
         <div className="mt-2.5"><p className="mb-1 text-[13px] text-texto2">{pedeIa ? 'Ou tente assim:' : 'Tente assim:'}</p>

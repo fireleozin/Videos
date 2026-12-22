@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react'
 import { opsDeApagar, useEditor } from './editor'
 import { apararNarracao } from './linha/tempo'
 import { ehNarracao } from './nomes'
+import { mudarDesfoque } from './paineis/AjusteDesfoque'
 import { finalParaMontado, janelaFinal, paraOrigem, temLugar } from '../../lib/destaq/edl.ts'
 
 const escrevendo = (e: KeyboardEvent) => {
@@ -45,6 +46,7 @@ export function useAtalhosEditor() {
         case 's': { const o = paraOrigem(edl, relogio.t); if (o) { feito(); x.mandar([{ op: 'trecho.dividir', trecho: o.trecho, em: o.s }]) } return }
         case 'delete': case 'backspace': { const ops = opsDeApagar(x.selecao, x.projeto); if (ops.length) { feito(); x.mandar(ops); x.escolher(null) } return }
         case ',': case '.': case '<': case '>':
+          if (x.selecao?.tipo === 'desfoque') { const id = x.selecao.id, b = x.projeto.desfoques.find((i) => i.id === id), d = k === ',' || k === '<' ? -passo : passo; if (b && b.inicio + d >= 0) { feito(); mudarDesfoque(x, b, { video: b.video, inicio: b.inicio + d, fim: b.fim + d }, `setas-${b.x}-${b.y}`) } return }
           if (item) { feito(); const d = k === ',' || k === '<' ? -passo : passo; x.mandar([{ op: 'item.mover', id: item.id, video: item.video, inicio: Math.max(0, item.inicio + d), fim: item.fim + d }], { grupo: `setas-${item.id}` }) }
           else if (narra) { const j = janelaFinal(edl, narra), t = Math.max(0, (j?.[0] ?? 0) + (k === ',' || k === '<' ? -passo : passo)); feito(); if (t < edl.total_final - 0.1) x.mandar([{ op: 'item.mover', id: narra.id, linha: Math.round(finalParaMontado(edl, t) * 1000) / 1000 }], { grupo: `setas-${narra.id}` }) }
           return

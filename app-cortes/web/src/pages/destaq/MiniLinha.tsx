@@ -39,6 +39,7 @@ export function MiniLinha({ alternar }: { alternar: () => void }) {
     const risco = (nome: string, j: [number, number] | null) => { if (j) { g.fillStyle = cor(nome); g.fillRect(j[0] * pxs, ALT + 3, Math.max((j[1] - j[0]) * pxs, 3), 4) } }
     for (const m of projeto.musicas) risco('tl-musica', janela(edl, pedacos, m))
     for (const i of projeto.itens) if (i.ligado) risco(i.faixa === 'texto' ? 'tl-texto' : i.faixa === 'efeito' ? 'tl-efeito' : 'tl-meme', janela(edl, pedacos, i))
+    for (const d of projeto.desfoques) risco('tl-efeito', janela(edl, pedacos, d))
   }, [larg, blocos, pedacos, tiras, pxs, cor, projeto, edl])
   useEffect(() => {
     let antes = 0

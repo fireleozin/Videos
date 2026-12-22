@@ -33,6 +33,8 @@ export const CamadaToque = memo(function CamadaToque({ p, ass, legenda, trocarAq
   const [W, H] = useMemo(() => playRes(ass), [ass])
   const alvos = useMemo(() => projeto.itens.flatMap((i): Alvo[] => {
     if (!i.ligado) return []
+    // o que cobre o quadro todo se escolhe pela linha do tempo: por cima do vídeo, tomaria todos os cliques
+    if (i.tipo === 'midia' && (i.tela_cheia || i.origem === 'animacao')) return []
     if (i.tipo === 'midia' && i.midia !== 'som') {
       const j = janelaDoItem(edl, i), l = lugarDaMidia(i, vertical)
       return j ? [{ i, de: j[0], ate: j[1], montado: false, x: l.x, y: l.y, larg: l.larg, letra: null, linhas: new Set() }] : []

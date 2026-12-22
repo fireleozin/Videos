@@ -1,7 +1,9 @@
 // "O que eu pedi": cada pedido numa linha, com a hora, quem pediu, liga/desliga, meio segundo para lá ou para cá e Desfazer.
 import { useMemo, useState } from 'react'
+import { apiDestaq } from '../../api/destaq'
 import { Download, ListChecks, Redo2, Trash2, Undo2 } from 'lucide-react'
 import type { Op, Pedido, QuemFez, Regra } from '../../api/tiposDestaq'
+import { useToast } from '../../components/Toast'
 import { Botao, BotaoIcone, Ficha, Interruptor, Selo, Vazio } from '../../components/ui'
 import { cx } from '../../lib/formato'
 import { useEditor } from './editor'
@@ -107,13 +109,13 @@ function Pendentes() {
   const espera = todas.filter((x) => x.resposta.tipo === 'esperando' && !acabou).length, falta = todas.length - espera
   const parte = (m: (typeof conversa)[number], id: string) => (m.resposta?.partes ?? []).findIndex((r) => r.pendencia === id)
   const naConversa = (id: string) => conversa.find((x) => x.pendencia === id || parte(x, id) >= 0)
-  const responder = (id: string, opcao: string) => {
+  const responder = (id: string, opcao: string, texto = '') => {
     if (mandadas[id]) return
     setMandadas((m) => ({ ...m, [id]: opcao }))
     // o mesmo cartão na conversa fica marcado junto
     const m = naConversa(id)
     const k = m && m.pendencia !== id ? parte(m, id) : undefined
-    void controle.responder(m?.id ?? '', id, opcao, '', k).then((r) => {
+    void controle.responder(m?.id ?? '', id, opcao, texto, k).then((r) => {
       // não foi, ou o app fez outra pergunta sobre o mesmo pedido: o cartão volta a aceitar resposta
       if (!r || r.projeto.pendencias.some((y) => y.id === id)) setMandadas(({ [id]: _tirar, ...resto }) => resto)
     })
@@ -130,8 +132,8 @@ function Pendentes() {
             {x.pedido?.frase && <p className="mb-1 line-clamp-2 break-words text-[13px] leading-[18px] text-texto2">"{x.pedido.frase}"</p>}
             {m ? <>
               <p className="line-clamp-3 break-words text-[14px] leading-5 text-texto">{coisas > 1 ? `Entendi ${coisas} coisas.` : x.resposta.resumo || x.resposta.pergunta}</p>
-              <div className="mt-2 flex flex-wrap gap-1.5"><Botao tam="sm" onClick={() => mostrarCartao(m.id)}>{(x.resposta.opcoes?.length ?? 0) > 1 ? 'Escolher no chat' : 'Ver no chat'}</Botao><Botao tam="sm" variante="fantasma" disabled={!!mandadas[x.id]} onClick={() => responder(x.id, 'nao')}>Deixa pra lá</Botao></div>
-            </> : <Cartao solto resposta={x.resposta} pendencia={x.id} respondida={mandadas[x.id]} frase={x.pedido?.frase || x.resposta.guardado?.frase || ''} responder={(o) => responder(x.id, o)} marcar={() => {}} />}
+              <div className="mt-2 flex flex-wrap gap-1.5"><Botao tam="sm" onClick={() => mostrarCartao(m.id)}>{(x.resposta.opcoes?.length ?? 0) > 1 ? 'Escolher no chat' : 'Ver no chat'}</Botao><Botao tam="sm" variante="fantasma" disabled={!!mandadas[x.id]} onClick={() => responder(x.id, 'nao')}>Desistir</Botao></div>
+            </> : <Cartao solto resposta={x.resposta} pendencia={x.id} respondida={mandadas[x.id]} frase={x.pedido?.frase || x.resposta.guardado?.frase || ''} responder={(o, txt) => responder(x.id, o, txt)} marcar={() => {}} />}
           </li>
         })}
       </ul>
@@ -161,12 +163,33 @@ function lerRegra(r: Regra): { texto: string; cor?: string } {
   }
 }
 
+/** o que abriu embaixo da dobra sobe até aparecer */
+const aVista = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'nearest' })
+const notaDa = (r: Regra, sempre: boolean) => ({
+  sempre: sempre ? r.chave : undefined,
+  nota: sempre ? `Em todo vídeo novo${r.nos_cortes ? ' e nos cortes automáticos' : ''}` : r.nos_cortes ? 'Vale também nos cortes automáticos' : undefined,
+})
 function Regras() {
-  const { projeto, mandar, largura } = useEditor()
+  const { projeto, mandar, largura, controle } = useEditor()
+  const toast = useToast()
   const { pausas } = projeto
+  // regra que nasceu com "sempre": tirar de onde?
+  const [perguntando, setPerguntando] = useState<string | null>(null)
+  const [mandando, setMandando] = useState(false)
+  /** já não vale nos novos, mesmo que o projeto daqui ainda diga que sim */
+  const [soAqui, setSoAqui] = useState<string[]>([])
+  const tirarDosNovos = async (chave: string) => {
+    setMandando(true)
+    try {
+      await apiDestaq.tirarSempre(chave, projeto.canal)
+      setSoAqui((l) => [...l, chave]); setPerguntando(null)
+      toast.ok('Não vale mais nos vídeos novos. Neste vídeo, continua.')
+      void controle.consultar()
+    } catch (e) { toast.erro(e) } finally { setMandando(false) }
+  }
   const vel = String(pausas.velocidade).replace('.', ',')
-  const linhas: { id: string; texto: string; cor?: string; nota?: string; tirar: Op }[] = [
-    ...projeto.regras.map((r) => ({ id: r.id, ...lerRegra(r), nota: r.nos_cortes ? 'Vale também nos cortes automáticos' : undefined, tirar: { op: 'regra.apagar', chave: r.chave } as Op })),
+  const linhas: { id: string; texto: string; cor?: string; nota?: string; sempre?: string; tirar: Op }[] = [
+    ...projeto.regras.map((r) => ({ id: r.id, ...lerRegra(r), ...notaDa(r, !!r.sempre && !soAqui.includes(r.chave)), tirar: { op: 'regra.apagar', chave: r.chave } as Op })),
     ...(pausas.jeito === 'manter' ? [] : [{ id: 'pausas', texto: pausas.jeito === 'cortar' ? 'Pausas cortadas' : `Pausas aceleradas, ${vel}x`, tirar: { op: 'pausas.definir', jeito: 'manter' } as Op }]),
   ]
   return (
@@ -174,10 +197,21 @@ function Regras() {
       <h3 className="text-[13px] font-semibold text-texto2">Vale para o vídeo todo</h3>
       <ul>
         {linhas.map((x) => (
-          <li key={x.id} className="flex min-h-[34px] items-center gap-2 text-[14px] leading-5 text-texto">
+          <li key={x.id} className="text-[14px] leading-5 text-texto"><div className="flex min-h-[34px] items-center gap-2">
             {x.cor && <span className="h-4 w-4 shrink-0 rounded border border-contorno" style={{ backgroundColor: x.cor }} aria-hidden />}
             <span className="min-w-0 flex-1 break-words">{x.texto}{x.nota && <span className="block text-[12px] leading-4 text-texto2">{x.nota}</span>}</span>
-            <BotaoIcone icone={Trash2} rotulo={`Tirar: ${x.texto}`} className={cx('border border-linha/70', largura === 'celular' ? '!h-11 !w-11' : 'h-7 w-7')} onMouseDown={semFoco} onClick={() => mandar([x.tirar])} />
+            <BotaoIcone icone={Trash2} rotulo={`Tirar: ${x.texto}`} className={cx('border border-linha/70', largura === 'celular' ? '!h-11 !w-11' : 'h-7 w-7')} aria-expanded={x.sempre ? perguntando === x.id : undefined} onMouseDown={semFoco} onClick={() => (x.sempre ? setPerguntando(perguntando === x.id ? null : x.id) : mandar([x.tirar]))} />
+          </div>
+            {x.sempre && perguntando === x.id && (
+              <div ref={aVista} role="group" aria-label="Tirar de onde?" className="mb-2 mt-1 rounded-lg border border-linha2 bg-painel2 p-2.5">
+                <p className="text-[13px] text-texto2">Tirar de onde?</p>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  <Botao tam="sm" disabled={mandando} onMouseDown={semFoco} onClick={() => { setPerguntando(null); mandar([x.tirar]) }}>Só deste vídeo</Botao>
+                  <Botao tam="sm" carregando={mandando} onMouseDown={semFoco} onClick={() => void tirarDosNovos(x.sempre!)}>De todos os novos</Botao>
+                  <Botao tam="sm" variante="fantasma" onMouseDown={semFoco} onClick={() => setPerguntando(null)}>Cancelar</Botao>
+                </div>
+              </div>
+            )}
           </li>
         ))}
       </ul>

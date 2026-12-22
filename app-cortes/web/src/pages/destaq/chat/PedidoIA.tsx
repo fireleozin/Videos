@@ -1,6 +1,6 @@
 // "Pedir à IA": primeiro o preço, depois a confirmação, depois a espera com Cancelar. A resposta entra na conversa.
 import { useEffect, useRef, useState } from 'react'
-import { Loader2, Sparkles } from 'lucide-react'
+import { Info, Loader2, Sparkles } from 'lucide-react'
 import { FaltaVerCusto, apiDestaq } from '../../../api/destaq'
 import type { CorpoChat } from '../../../api/destaq'
 import { ErroApi } from '../../../api/client'
@@ -73,6 +73,7 @@ export function PedidoIA({ frase, agulha, selecionado, fechar, acabou }: { frase
         <>
           {fase.deNovo && <p role="status" className="mb-1 text-[13px] leading-5 text-texto2">Confira o custo de agora antes de pedir.</p>}
           <p className="text-[14px] leading-5 text-texto">{preco(fase.e)} <span className="text-texto2">Nada entra no vídeo sem você confirmar.</span></p>
+          {fase.e.aviso && <p className="mt-1.5 flex items-start gap-1.5 text-[13px] leading-5 text-atencao"><Info className="mt-[3px] h-3.5 w-3.5 shrink-0" aria-hidden /><span className="min-w-0 break-words">{fase.e.aviso}</span></p>}
           {aberto && <p className="mt-2 max-h-[140px] overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-linha bg-painel2 px-2.5 py-2 text-[13px] leading-5 text-texto2" data-rolagem tabIndex={0}>{envio || `Só o seu pedido ("${frase}") e as frases perto deste ponto do vídeo. Nenhuma imagem e nenhum som.`}</p>}
           <div className="mt-2 flex flex-wrap gap-1.5">
             <Botao tam="sm" variante="primario" icone={Sparkles} onClick={() => void pedir()}>Pedir</Botao>
@@ -84,7 +85,7 @@ export function PedidoIA({ frase, agulha, selecionado, fechar, acabou }: { frase
       {fase.f === 'fim' && <p className="text-[14px] leading-5 text-texto2">{fase.texto}</p>}
       {fase.f === 'erro' && (
         <div className="flex flex-wrap items-center gap-2"><p role="alert" className="min-w-0 flex-1 basis-[160px] text-[14px] leading-5 text-texto">{fase.texto}</p>
-          <Botao tam="sm" onClick={() => void estimar()}>Tentar de novo</Botao><Botao tam="sm" variante="fantasma" onClick={fechar}>Deixa pra lá</Botao></div>
+          <Botao tam="sm" onClick={() => void estimar()}>Tentar de novo</Botao><Botao tam="sm" variante="fantasma" onClick={fechar}>Desistir</Botao></div>
       )}
     </div>
   )

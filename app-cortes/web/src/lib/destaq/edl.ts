@@ -116,7 +116,7 @@ function montar(p: Projeto, pausas: PausaEdl[], fps: number): TrechoEmQuadros[] 
 }
 /** Põe o quadro parado do item (congelar que acrescenta, ou "to be continued") dentro do trecho dele. */
 function parar(trechos: TrechoEmQuadros[], i: Item, fps: number, minimo: number) {
-  if (!((i.tipo === 'congelar' && i.acrescenta === true) || (i.tipo === 'continua' && i.acrescenta !== false))) return
+  if (!poeParado(i)) return
   const d = i.fim > i.inicio ? i.fim - i.inicio : i.tipo === 'continua' ? 3 : 1, n = quadro(prender(d, PARADO_FAIXA), fps)
   const meus = trechos.filter((t) => t.video === i.video && (!i.trecho || i.trecho === t.id))
   for (const noFim of [false, true]) {          // primeiro quem contém o instante; senão, quem termina nele
@@ -264,10 +264,14 @@ export function finalParaMontado(e: Tempo, final: number): number {
 export function montadoParaOrigem(e: Tempo, montado: number): { video: string; s: number; trecho: string } | null {
   let a = 0, b = e.montagem.length - 1, r = 0
   while (a <= b) { const m = (a + b) >> 1; if (e.montagem[m].em <= montado + TOL) { r = m; a = m + 1 } else b = m - 1 }
+  // na emenda, a mesma conta do Python: o fim da peça é em + duração (arredondada), e não o `em` da seguinte
+  for (r = Math.max(0, r - 1); r < e.montagem.length - 1; r++) { const x = e.montagem[r]; if (montado < x.em + (x.parado || x.fim - x.ini) - TOL) break }
   const m = e.montagem[r]
   return m ? { video: m.video, s: rn(m.parado ? m.ini : Math.min(m.ini + Math.max(0, montado - m.em), m.fim), 6), trecho: m.trecho } : null
 }
-export const paraOrigem = (e: Tempo, final: number) => montadoParaOrigem(e, finalParaMontado(e, final))
+/** No quadro parado, o instante dele; no fim, o último instante; fora do vídeo, null. */
+export const paraOrigem = (e: Tempo, final: number) =>
+  (e.passadas.length && final >= -TOL && final <= e.total_final + TOL ? montadoParaOrigem(e, finalParaMontado(e, final)) : null)
 /** Origem → final. null = foi cortado. */
 export function paraFinal(e: Tempo, video: string, s: number, trecho?: string | null): number | null {
   const m = paraMontado(e, video, s, trecho)
@@ -289,8 +293,10 @@ export function finalMaisPerto(e: Tempo, video: string, s: number): number {
 
 /** Um lugar do projeto: item, música, pedaço ou intervalo. */
 export interface Lugar {
-  video?: string; inicio?: number; fim?: number; trecho?: string | null; video_fim?: string; inteiro?: boolean; linha?: number | null; dur?: number; tipo?: string
+  video?: string; inicio?: number; fim?: number; trecho?: string | null; video_fim?: string; inteiro?: boolean; linha?: number | null; dur?: number; tipo?: string; acrescenta?: boolean
 }
+/** Põe um quadro parado a mais no vídeo: congelar com `acrescenta`, ou "to be continued" sem `acrescenta: false`. */
+export const poeParado = (x: { tipo?: string; acrescenta?: boolean }) => (x.tipo === 'congelar' && x.acrescenta === true) || (x.tipo === 'continua' && x.acrescenta !== false)
 /** Preso a um intervalo de um vídeo só: dá para arrastar e aparar. "O vídeo todo", narração e música de um vídeo a outro não. */
 export const temLugar = <T extends Lugar>(x: T): x is T & { video: string; inicio: number; fim: number } =>
   !x.inteiro && (x.linha ?? null) === null && !x.video_fim && x.video !== undefined && x.inicio !== undefined && x.fim !== undefined
@@ -304,6 +310,10 @@ export function janelaMontada(e: Tempo, x: Lugar): Faixa | null {
   const { video, inicio, fim } = x
   if (video === undefined || inicio === undefined || fim === undefined) return null
   if (x.video_fim && x.video_fim !== video) return ateOutroVideo(e, video, inicio, x.video_fim, fim)
+  if (poeParado(x)) {        // o lugar dele é o quadro parado que ele pôs, não a cena que vem depois
+    const m = e.montagem.find((k) => k.parado && k.video === video && (!x.trecho || k.trecho === x.trecho) && Math.abs(k.ini - inicio) < 0.08)
+    return m ? [m.em, m.em + m.parado!] : null
+  }
   if (x.tipo === 'transicao' && x.trecho) {            // fica onde o pedaço começa, mesmo que ele tenha sido aparado depois
     const m = e.montagem.find((k) => k.trecho === x.trecho)
     return m ? [m.em, Math.min(m.em + fim - inicio, e.total_montado)] : null

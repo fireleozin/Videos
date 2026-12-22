@@ -1,12 +1,14 @@
 // O projeto aberto, fora do React: guarda o que o servidor confirmou, a fila do que ainda não chegou lá e mostra a soma dos
 // dois. Um pedido por vez. App fechado: a fila fica guardada (também no navegador) e entra quando ele abrir.
 import type {
-  AbrirProjeto, EstadoJanela, EstadoRender, Fala, Op, Preparo, PreparoVideo, Projeto, Protecao, QuemFez, RespostaChat, RespostaOps, RespostaPedido,
+  AbrirProjeto, ComVolta, EstadoJanela, EstadoProjeto, EstadoRender, Fala, Op, Preparo, PreparoVideo, Projeto, Protecao, QuemFez, RespostaChat, RespostaOps, RespostaPedido, Tempo,
 } from '../../api/tiposDestaq'
 import type { CorpoChat, CorpoOps } from '../../api/destaq'
 import { ErroApi } from '../../api/client'
 import { aplicar, casarIds, comTmp, trocarIds } from './ops'
 
+/** `esperando_app`: o app está fechado, ou ocupado (`ocupado` tem a frase), e a fila se repete sozinha. `erro`: a primeira
+ *  mudança da fila não entrou depois de várias tentativas; continua guardada até a pessoa tentar de novo ou desistir dela. */
 type EstadoSalvar = 'salvo' | 'salvando' | 'esperando_app' | 'erro'
 export interface Mensagem {
   id: string; de: 'eu' | 'app'; texto: string; resposta?: RespostaChat; pendencia?: string | null
@@ -27,13 +29,17 @@ export interface Retrato {
   /** a fala não abriu: a tela oferece tentar de novo (`buscarFala`); ele também tenta sozinho */
   falaErro: boolean
   salvar: EstadoSalvar
+  /** o app respondeu que está ocupado ou sem espaço: a frase para a tela (null = não é isso) */
+  ocupado: string | null
+  /** a conta do tempo feita pelo app para este `projeto`; null enquanto há mudança na fila (vale a da tela) */
+  tempo: Tempo | null
   /** quantas coisas (mudanças e pedidos) ainda não chegaram ao app */
   pendentes: number; conversa: Mensagem[]
   podeDesfazer: boolean; podeRefazer: boolean
 }
 export interface ApiProjeto {
   abrir(id: string): Promise<AbrirProjeto>
-  estado(id: string, rev: number): Promise<{ rev: number; projeto: Projeto | null; preparo: Preparo; render: EstadoRender | null; janela: EstadoJanela | null }>
+  estado(id: string, rev: number): Promise<EstadoProjeto>
   ops(id: string, c: CorpoOps): Promise<RespostaOps>
   desfazer(id: string, n: number | null, uid: string): Promise<RespostaOps>
   refazer(id: string, n: number | null, uid: string): Promise<RespostaOps>
@@ -54,17 +60,33 @@ type Acao =
   | ({ acao: 'acrescentar' } & MaisVideos)
 /** Tudo aqui é dado simples: a fila inteira cabe no navegador e continua depois de recarregar. O `uid` vai junto em todo
  *  pedido: se a resposta se perdeu no caminho, o app reconhece a repetição e não faz de novo. */
-type TarefaOps = { tipo: 'ops'; uid: string; ops: Op[]; por: QuemFez; grupo: string | null; /** já saiu uma vez: não junta mais nada nela */ enviada?: boolean }
-type TarefaPedido = { tipo: 'pedido'; uid: string } & Acao
+type Comum = { uid: string; /** quantas vezes o app deu erro nela */ falhas?: number }
+type TarefaOps = Comum & { tipo: 'ops'; ops: Op[]; por: QuemFez; grupo: string | null; /** já saiu uma vez: não junta mais nada nela */ enviada?: boolean }
+type TarefaPedido = Comum & { tipo: 'pedido' } & Acao
 type Tarefa = TarefaOps | TarefaPedido
-type Resposta = RespostaOps & RespostaPedido
+type Resposta = RespostaOps & RespostaPedido & ComVolta
 
 export const novoUid = (): string => {
   try { return `m-${crypto.randomUUID().slice(0, 13)}` } catch { return `m-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}` }
 }
 const ESPERAS = [500, 1000, 2000, 5000]
+const ESPERAS_OCUPADO = [500, 1000, 2000, 4000, 8000, 15000]
+/** erro inesperado do app (500): quantas vezes tenta antes de avisar */
+const TENTATIVAS = 4
 const MAX_CONVERSA = 200
 const semRede = (e: unknown) => e instanceof ErroApi && e.status === 0
+/** ocupado, disco cheio ou reiniciando: a mudança continua boa, só não é a hora dela */
+const semVez = (e: unknown) => e instanceof ErroApi && [408, 429, 502, 503, 504].includes(e.status)
+/** o app tropeçou (ou a resposta veio quebrada): não é culpa do pedido. Só o 4xx de verdade diz que ele não serve */
+const tropecou = (e: unknown) => !(e instanceof ErroApi) || e.status >= 500
+export const OCUPADO = 'O app está ocupado. Suas mudanças estão guardadas.'
+/** A frase do app só entra se diz algo que a pessoa pode resolver (disco cheio): "tente de novo" não serve, já é sozinho. */
+function fraseOcupado(e: unknown): string {
+  const f = e instanceof ErroApi && e.status === 503 ? e.message.trim() : ''
+  if (!/disco|espa[çc]o|cheio/i.test(f)) return OCUPADO
+  const dita = f.split(/(?<=[.!?])\s+/).filter((x) => !/tente de novo|tente outra vez/i.test(x)).join(' ')
+  return /guardad/i.test(dita) ? dita : `${dita.replace(/[.!\s]+$/, '')}. Suas mudanças estão guardadas.`
+}
 
 const LISTAS = ['videos', 'trechos', 'itens', 'riscos', 'volumes', 'musicas', 'desfoques', 'placas_ignoradas', 'regras', 'pedidos', 'pendencias', 'refazer'] as const
 /** Projeto antigo ou incompleto: o que falta entra vazio, num lugar só, e nenhuma parte da tela precisa desconfiar. */
@@ -115,6 +137,11 @@ export class ControleProjeto {
   private fila: Tarefa[] = []
   private andando = false
   private tentativa = 0
+  /** o tempo que veio com o projeto confirmado */
+  private tempo: Tempo | null = null
+  private relogioVolta: ReturnType<typeof setTimeout> | undefined
+  private voltaEm = 0
+  private vezAbrir = 0
   private vivo = true
   private ouvintes = new Set<() => void>()
   private ouvintesIds = new Set<(mapa: Record<string, string>) => void>()
@@ -130,7 +157,7 @@ export class ControleProjeto {
   private geracao = 0
   retrato: Retrato = {
     carregando: true, erro: null, erroCodigo: null, projeto: null, preparo: {}, protecoes: [], ia: { pode: false }, previaOriginal: true, render: null, janela: null,
-    fala: null, falaErro: false, salvar: 'salvo', pendentes: 0, conversa: [], podeDesfazer: false, podeRefazer: false,
+    fala: null, falaErro: false, salvar: 'salvo', ocupado: null, tempo: null, pendentes: 0, conversa: [], podeDesfazer: false, podeRefazer: false,
   }
 
   constructor(readonly id: string, private readonly api: ApiProjeto) {}
@@ -154,7 +181,8 @@ export class ControleProjeto {
       this.vivo = false
       this.geracao++
       this.andando = false
-      clearTimeout(this.relogio); clearTimeout(this.volta); clearTimeout(this.relogioFala)
+      clearTimeout(this.relogio); clearTimeout(this.volta); clearTimeout(this.relogioFala); clearTimeout(this.relogioVolta)
+      this.voltaEm = 0
       this.canal?.close()
       this.canal = null
       document.removeEventListener('visibilitychange', foco)
@@ -168,14 +196,18 @@ export class ControleProjeto {
   aoTrocarIds(f: (mapa: Record<string, string>) => void) { this.ouvintesIds.add(f); return () => { this.ouvintesIds.delete(f) } }
   aoAvisar(f: (texto: string, tipo: 'info' | 'erro') => void) { this.avisos.add(f); return () => { this.avisos.delete(f) } }
 
-  async abrir() {
+  /** `sozinho`: é o app ocupado sendo chamado outra vez, sem a pessoa pedir (a tela não pisca) */
+  async abrir(sozinho = false) {
     const g = this.geracao
-    this.mudar({ carregando: !this.confirmado, erro: null, erroCodigo: null })
+    clearTimeout(this.volta)
+    if (!sozinho) this.vezAbrir = 0
+    if (!sozinho || !this.retrato.erro) this.mudar({ carregando: !this.confirmado, erro: null, erroCodigo: null })
     try {
       const r = await this.api.abrir(this.id)
       if (g !== this.geracao) return
       this.confirmado = completo(r.projeto)
-      this.mudar({ carregando: false, preparo: preparoCompleto(r.preparo), protecoes: r.protecoes ?? [], ia: r.ia ?? { pode: false }, previaOriginal: r.previa_original !== false, conversa: this.retrato.conversa.length ? this.retrato.conversa : conversaDe(this.confirmado) })
+      this.tempo = r.tempo ?? null
+      this.mudar({ carregando: false, erro: null, erroCodigo: null, preparo: preparoCompleto(r.preparo), protecoes: r.protecoes ?? [], ia: r.ia ?? { pode: false }, previaOriginal: r.previa_original !== false, conversa: this.retrato.conversa.length ? this.retrato.conversa : conversaDe(this.confirmado) })
       this.recuperar()
       this.refazerTela()
       void this.buscarFala()
@@ -183,6 +215,13 @@ export class ControleProjeto {
       this.agendar()
     } catch (e) {
       if (g !== this.geracao) return
+      if (semVez(e)) {
+        // ocupado por um instante: continua "abrindo". Demorou, diz, e segue tentando
+        this.volta = setTimeout(() => void this.abrir(true), ESPERAS_OCUPADO[Math.min(this.vezAbrir++, ESPERAS_OCUPADO.length - 1)])
+        if (this.vezAbrir < 3) return
+        this.mudar({ carregando: false, erro: 'O app está ocupado. O projeto abre sozinho assim que der.', erroCodigo: (e as ErroApi).status })
+        return
+      }
       this.mudar({ carregando: false, erro: e instanceof Error ? e.message : String(e), erroCodigo: e instanceof ErroApi ? e.status : null })
     }
   }
@@ -214,7 +253,7 @@ export class ControleProjeto {
     const pilha = this.naFila()[acao === 'desfazer' ? 'valem' : 'tiradas'], da = n === null ? pilha[pilha.length - 1] : undefined
     if (n === null && !this.fila.length && !this.retrato[acao === 'desfazer' ? 'podeDesfazer' : 'podeRefazer']) { this.avisar(`Nada para ${acao}.`, 'info'); return }
     if (!da && this.tentativa) {
-      this.avisar(guardado(acao), 'info')
+      this.avisar(guardado(acao, !!this.retrato.ocupado), 'info')
       if (this.fila.some((t) => t.tipo === 'pedido' && t.acao === acao && !t.da && t.n === n)) return
     }
     this.enfileirar({ acao, n, ...(da ? { da } : {}) })
@@ -339,45 +378,79 @@ export class ControleProjeto {
     try {
       while (this.fila.length && g === this.geracao) {
         const t = this.fila[0]
-        this.mudar({ salvar: this.tentativa ? 'esperando_app' : 'salvando' })
+        if (!this.tentativa) this.mudar({ salvar: 'salvando', ocupado: null })
         try {
           const r = await this.chamar(t, this.confirmado.rev)
           if (g !== this.geracao) return
+          r.projeto = completo(r.projeto)
           this.tentativa = 0
           this.fila.shift()
           const antes = this.confirmado
-          r.projeto = completo(r.projeto)
           if (t.tipo === 'ops') { this.casar(antes, t, r as RespostaOps); this.ligarAoPedido(t.uid, (r as RespostaOps).pedido?.n) }
-          this.confirmar(r.projeto)
-          if (t.tipo === 'ops') this.contarRecusadas((r as RespostaOps).recusadas, antes.rev)
+          this.confirmar(r.projeto, r.tempo)
+          this.voltarEm(r.voltar_em_s)
+          if (t.tipo === 'ops') this.contarRecusadas((r as RespostaOps).recusadas ?? [], antes.rev)
           else this.pronto(t, r as Resposta)
           for (const x of new Set(((r as RespostaOps).avisos ?? []).map((a) => a.texto))) this.avisar(x, 'info')
           this.guardar()
           try { this.canal?.postMessage(this.confirmado.rev) } catch { /* canal fechado */ }
         } catch (e) {
           if (g !== this.geracao) return
+          // já tinha entrado: o defeito foi desta tela, e a próxima da fila não tem culpa
+          if (this.fila[0] !== t) { this.guardar(); continue }
           // apagado em outra janela: a mudança fica na fila, para o caso de a pessoa restaurar
           if (e instanceof ErroApi && e.status === 404 && await this.sumiu(g)) return
-          if (semRede(e)) {
-            if (!this.tentativa) for (const x of this.fila) if (x.tipo === 'pedido' && (x.acao === 'desfazer' || x.acao === 'refazer') && !x.da) this.avisar(guardado(x.acao), 'info')
-            const espera = ESPERAS[Math.min(this.tentativa++, ESPERAS.length - 1)]
-            this.volta = setTimeout(() => void this.andar(), espera)
-            this.mudar({ salvar: 'esperando_app' })
+          if (g !== this.geracao) return
+          const rede = semRede(e), erro = !rede && !semVez(e) && tropecou(e)
+          if (erro) t.falhas = (t.falhas ?? 0) + 1
+          if (rede || semVez(e) || (erro && t.falhas! % TENTATIVAS)) { this.esperar(e, rede); return }
+          this.tentativa = 0
+          if (erro && t.tipo === 'ops') {      // não some: a pessoa tenta de novo ou desiste dela
+            this.mudar({ salvar: 'erro', ocupado: null })
             this.guardar()
             return
           }
-          this.tentativa = 0
           this.fila.shift()
-          if (t.tipo === 'ops') this.avisar(texto(e), 'erro')
+          if (t.tipo === 'ops') { this.ligarAoPedido(t.uid, undefined); this.avisar(texto(e), 'erro') }
           else this.falhou(t, e)
           this.refazerTela()
           this.guardar()
         }
       }
-      if (g === this.geracao) this.mudar({ salvar: 'salvo' })
+      if (g === this.geracao) this.mudar({ salvar: 'salvo', ocupado: null })
     } finally {
       if (g === this.geracao) { this.andando = false; this.agendar() }
     }
+  }
+  /** Não entrou agora, e não é culpa da mudança: ela fica na fila (guardada) e vai de novo, cada vez com mais calma. */
+  private esperar(e: unknown, rede: boolean) {
+    const ocupado = rede ? null : fraseOcupado(e), l = rede ? ESPERAS : ESPERAS_OCUPADO
+    if (rede && (!this.tentativa || this.retrato.ocupado)) for (const x of this.fila) if (x.tipo === 'pedido' && (x.acao === 'desfazer' || x.acao === 'refazer') && !x.da) this.avisar(guardado(x.acao), 'info')
+    this.volta = setTimeout(() => void this.andar(), l[Math.min(this.tentativa++, l.length - 1)])
+    // ocupado uma vez só, por meio segundo: não vale um aviso que pisca
+    if (rede || this.tentativa > 1) this.mudar({ salvar: 'esperando_app', ocupado })
+    this.guardar()
+  }
+  /** "Tentar de novo" depois de um erro do app. */
+  tentarDeNovo() { this.tentativa = 0; void this.andar() }
+  /** Desiste da mudança que o app não conseguiu fazer; as outras seguem. */
+  desistirDaPrimeira() {
+    const t = this.fila[0]
+    if (this.andando || t?.tipo !== 'ops') return
+    this.fila.shift()
+    this.ligarAoPedido(t.uid, undefined)
+    this.refazerTela()
+    this.guardar()
+    this.mudar({ salvar: 'salvo' })
+    void this.andar()
+  }
+  /** O app ainda vai terminar algo sozinho (emenda, volume, lugar do meme): pergunta uma vez depois disso. */
+  private voltarEm(s?: number | null) {
+    const quando = Date.now() + Number(s) * 1000
+    if (!s || !(quando > this.voltaEm)) return
+    this.voltaEm = quando
+    clearTimeout(this.relogioVolta)
+    this.relogioVolta = setTimeout(() => { this.voltaEm = 0; void this.consultar() }, Number(s) * 1000)
   }
   /** Os itens que nasceram na tela ganham o id do servidor, também nas mudanças que ainda estão na fila (é o que mantém a
    *  seleção). Se não der para casar, a fila segue valendo: o servidor conhece o `tmp` de cada um. */
@@ -402,8 +475,8 @@ export class ControleProjeto {
     this.mudar({ projeto: null, erro: 'Este projeto não existe mais.', erroCodigo: 404 })
     return true
   }
-  private confirmar(p: Projeto) {
-    if (!this.confirmado || p.rev >= this.confirmado.rev) this.confirmado = p
+  private confirmar(p: Projeto, tempo?: Tempo | null) {
+    if (!this.confirmado || p.rev >= this.confirmado.rev) { this.confirmado = p; this.tempo = tempo ?? null }
     this.refazerTela()
   }
   private contarRecusadas(rs: { motivo: string }[], revAntes: number) {
@@ -431,6 +504,8 @@ export class ControleProjeto {
     const ps = this.confirmado.pedidos
     this.mudar({
       projeto: p, pendentes: contar(this.fila),
+      // com mudança ainda na fila, só a conta da tela sabe dela
+      tempo: vivos.size ? null : this.tempo,
       podeDesfazer: ps.some((x) => x.estado === 'aplicado') || valem.length > 0,
       // mudou alguma coisa depois de desfazer: não há mais o que refazer
       podeRefazer: tiradas.length > 0 || (!valem.length && !!this.confirmado.refazer?.length),
@@ -452,8 +527,9 @@ export class ControleProjeto {
       const r = await this.api.estado(this.id, this.confirmado.rev)
       if (g !== this.geracao) return
       this.mudar({ preparo: preparoCompleto(r.preparo), render: r.render, janela: r.janela })
-      if (r.projeto && r.projeto.rev > this.confirmado.rev && !this.andando) this.confirmar(completo(r.projeto))
-      const ate = JSON.stringify(Object.entries(this.retrato.preparo).map(([k, v]) => [k, v.fala.estado, v.fala.ate_s]))
+      if (r.projeto && r.projeto.rev > this.confirmado.rev && !this.andando) this.confirmar(completo(r.projeto), r.tempo)
+      else if (!r.projeto && r.tempo && r.rev === this.confirmado.rev) { this.tempo = r.tempo; this.refazerTela() }
+      const ate = ateOnde(this.retrato.preparo)
       if (ate !== this.falaAte) void this.buscarFala(ate)
       this.agendar()
     } catch (e) {
@@ -465,12 +541,15 @@ export class ControleProjeto {
   async buscarFala(ate?: string) {
     const g = this.geracao
     clearTimeout(this.relogioFala)
-    this.falaAte = ate ?? JSON.stringify(Object.entries(this.retrato.preparo).map(([k, v]) => [k, v.fala.estado, v.fala.ate_s]))
+    this.falaAte = ate ?? ateOnde(this.retrato.preparo)
     try {
       const fala = await this.api.fala(this.id)
       if (g !== this.geracao) return
       this.falaVez = 0
-      this.mudar({ fala, falaErro: false })
+      // ouviu mais um pedaço depois da conta do app: as pausas novas só entram na conta da tela
+      const antes = this.retrato.fala, sabe = (f: Fala) => JSON.stringify(Object.entries(f).map(([k, v]) => [k, v.estado, v.ate_s]))
+      if (antes && this.tempo && sabe(antes) !== sabe(fala)) this.tempo = null
+      this.mudar({ fala, falaErro: false, ...(this.tempo ? {} : { tempo: null }) })
     } catch {
       if (g !== this.geracao) return
       this.falaAte = ''
@@ -510,6 +589,7 @@ export class ControleProjeto {
         for (const t of Array.isArray(l) ? l : []) {
           if (!t?.uid || tem.has(t.uid) || (t.tipo === 'ops' ? !Array.isArray(t.ops) : t.tipo !== 'pedido')) continue
           tem.add(t.uid)
+          delete t.falhas
           if (t.tipo === 'ops') { t.ops = reapontar(p, t.ops); p = this.naTela(p, t) }
           this.fila.push(t)
           if (t.tipo === 'pedido') this.reporNaConversa(t)
@@ -532,7 +612,9 @@ export class ControleProjeto {
   private mudar(m: Partial<Retrato>) { this.retrato = { ...this.retrato, ...m }; this.ouvintes.forEach((f) => f()) }
 }
 
-const guardado = (acao: 'desfazer' | 'refazer') => `${acao === 'desfazer' ? 'Desfazer' : 'Refazer'} guardado. Vale quando o app abrir.`
+const guardado = (acao: 'desfazer' | 'refazer', ocupado = false) => `${acao === 'desfazer' ? 'Desfazer' : 'Refazer'} guardado. Vale quando o app ${ocupado ? 'desocupar' : 'abrir'}.`
+/** até onde a fala de cada vídeo já foi ouvida */
+const ateOnde = (p: Preparo) => JSON.stringify(Object.entries(p).map(([k, v]) => [k, v.fala.estado, v.fala.ate_s]))
 const texto = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 /** Ao abrir, a conversa mostra os últimos pedidos feitos no chat. */

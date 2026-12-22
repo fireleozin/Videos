@@ -1,8 +1,8 @@
 // Contas da lista "O que eu pedi" e dos cartões do chat: onde o pedido está no vídeo, como ele se chama, o que ele ligou.
-import type { Item, MusicaProj, Pedido, Projeto, Risco } from '../../../api/tiposDestaq'
+import type { Item, MusicaProj, Op, Pedido, Projeto, Risco } from '../../../api/tiposDestaq'
 import { finalMaisPerto, janelaFinal } from '../../../lib/destaq/edl.ts'
 import type { Edl } from '../../../lib/destaq/edl.ts'
-import { nomeItem } from '../nomes'
+import { mmssCurto, nomeItem, plural } from '../nomes'
 
 export type Alvo = Item | MusicaProj | Risco
 export const GRUPO_LIGAR = 'ligar-', GRUPO_CORTES = 'nos-cortes-'
@@ -45,4 +45,27 @@ export function pontoDo(p: Pedido, projeto: Projeto, edl: Edl): Ponto | null {
   })
   if (pontos.length) return pontos.sort((x, y) => x.final - y.final)[0]
   return p.ponto ? { ...p.ponto, final: finalMaisPerto(edl, p.ponto.video, p.ponto.s), fora: false } : null
+}
+
+const VALE_TUDO = /^(regra|pausas|formato|enquadramento)\./
+const HORA = /\d:\d\d/
+/** O que entrou no vídeo e quando, só o que a frase do app não disse ("Pronto." e "Coloquei em 4 lugares." não dizem). */
+export function oQueEntrou(p: Pedido, projeto: Projeto, edl: Edl, dito: string, ops: Op[] = []): string[] {
+  const f = dito.toLowerCase(), disse = (nome: string) => f.includes(nome.toLowerCase())
+  const grupos = new Map<string, { nome: string; horas: string[]; tudo: boolean }>()
+  for (const x of alvosDo(p, projeto)) {
+    const [curto, nome] = 'tipo' in x ? [nomeItem(x), nomeCompleto(x)] : 'faixa' in x ? [x.nome, `Música "${x.nome}"`] : [x.texto, `Tirei "${x.texto}"`]
+    const g = grupos.get(nome) ?? { nome: curto, horas: [], tudo: false }
+    const j = (x as Item).inteiro || !x.video ? null : janelaFinal(edl, x)
+    if (j) g.horas.push(mmssCurto(j[0])); else if ((x as Item).inteiro) g.tudo = true
+    grupos.set(nome, g)
+  }
+  if (grupos.size) {
+    const gs = [...grupos.entries()], semHora = gs.every(([, g]) => !g.horas.length && !g.tudo)
+    if (gs.every(([, g]) => disse(g.nome)) && (HORA.test(dito) || semHora) && gs.every(([, g]) => g.horas.length < 2)) return []
+    const linhas = gs.slice(0, 3).map(([nome, { horas, tudo }]) => `${nome}${horas.length ? ` em ${[...new Set(horas)].slice(0, 4).join(', ')}${new Set(horas).size > 4 ? ` e mais ${new Set(horas).size - 4}` : ''}` : tudo ? ', no vídeo todo' : ''}`)
+    return gs.length > 3 ? [...linhas, `e mais ${plural(gs.length - 3, 'coisa', 'coisas')}`] : linhas
+  }
+  if (p.ponto) return HORA.test(dito) ? [] : [`Em ${mmssCurto(finalMaisPerto(edl, p.ponto.video, p.ponto.s))}`]
+  return ops.length && ops.every((o) => VALE_TUDO.test(o.op)) && !/todo|toda|inteir/.test(f) ? ['Vale no vídeo todo'] : []
 }

@@ -547,7 +547,7 @@ export class PlayerBase {
     // andando (o da frente) o tempo já passou do alvo; o arquivo também pode acabar antes do que o projeto diz
     if (v.paused && Math.abs(v.currentTime - c.alvo.s) > 0.05 && !(c.alvo.s > v.duration - 0.05)) return
     if (i !== this.a) {
-      if (!this.saltando) { this.pronto = this.k + 1; return }
+      if (!this.saltando) { if (this.k + 1 < this.ps.length) this.pronto = this.k + 1; return }
       this.saltando = false
       this.a = i
       this.antes = 0
@@ -611,12 +611,13 @@ export class PlayerBase {
       if (!this.segurando) { this.juntarSom(c, p, s); this.nivelar(s) }
     }
     const prox = this.ps[this.k + 1], co = this.canais[this.outro]
-    if (falta < ADIANTA + this.demora && this.pronto === this.k + 1 && prox.som && !somSegue(p, prox) && co.som?.paused && !prox.parado && prox.velocidade <= VEL_COM_SOM && co.som.readyState > 1) co.som.play().catch(() => undefined)
+    if (falta < ADIANTA + this.demora && this.pronto === this.k + 1 && prox?.som && !somSegue(p, prox) && co.som?.paused && !prox.parado && prox.velocidade <= VEL_COM_SOM && co.som.readyState > 1) co.som.play().catch(() => undefined)
     // de uma parte da base para a outra não há nada cortado entre as duas: o tempo é o de mostrar o último quadro de uma e o
     // primeiro da outra
     const emendada = !!prox && !!p.url && !!prox.url && this.pronto === this.k + 1 && somSegue(p, prox)
     // a troca só aparece na tela uma a duas atualizações depois: pede um pouco antes, para não mostrar o que foi cortado
-    if (falta > this.ritmo * (emendada ? 1.9 : 1.5)) return
+    // (já segurando, não refaz a conta: com o vídeo parado a página acelera, a folga encolhe e ele esperaria para sempre)
+    if (!this.segurando && falta > this.ritmo * (emendada ? 1.9 : 1.5)) return
     if (!prox) {
       this.pausar()
       this.t = this.duracao

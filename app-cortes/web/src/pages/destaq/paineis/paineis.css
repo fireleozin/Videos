@@ -44,6 +44,8 @@
 .dc-cena-raiva > i { animation: dc-tremor .7s linear infinite; }
 .dc-cena-raiva > b { background: rgb(var(--erro)); mix-blend-mode: multiply; animation: dc-raiva 1.4s ease-in-out infinite; }
 @keyframes dc-raiva { 0%, 100% { opacity: .45 } 50% { opacity: .95 } }
+.dc-cena-borrar > b { opacity: 1; }
+.dc-cena-borrar > b::before { content: ''; position: absolute; left: 30%; top: 16%; width: 40%; height: 50%; border-radius: 5px; border: 1px dashed rgb(var(--texto)); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
 .dc-cena-continua > i { filter: sepia(1); animation: dc-anda 3s linear infinite; }
 .dc-cena-continua > b { align-items: flex-end; justify-content: flex-start; padding: 3px; animation: dc-pisca-meio 3s linear infinite; }
 .dc-cena-continua > b::before { content: ''; width: 58%; height: 9px; background: rgb(var(--texto)); clip-path: polygon(0 50%, 22% 0, 22% 25%, 100% 25%, 100% 75%, 22% 75%, 22% 100%); }

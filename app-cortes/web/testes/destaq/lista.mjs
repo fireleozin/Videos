@@ -104,6 +104,13 @@ const blocos = [
     await p.getByRole('button', { name: 'Projetos', exact: true }).click(); await p.getByText('O app está fechado.').first().waitFor(); await t.foto(p, 'lista-fechado')
     await api(p, { offline: false }); await fecharJanelas(p); await p.getByRole('button', { name: 'Tentar de novo' }).last().click(); await p.waitForSelector('ul[aria-label="Projetos"]'); t.conferir('lista volta', true); await p.context().close()
   },
+  ...[[1366, 688], [390, 844], [360, 640], [844, 390]].map(([largura, altura]) => async () => {      // app ocupado: diz, guarda e a mudança entra sozinha
+    const dedo = largura < 900, p = await t.editor({ largura, altura, dedo })
+    await p.evaluate(async () => { const { apiDestaq: a } = await import('/src/api/destaq.ts'), { ErroApi } = await import('/src/api/client.ts'), f = a.ops; let n = 0; a.ops = (...x) => (n++ < 4 ? Promise.reject(new ErroApi(503, 'O projeto está ocupado agora. Tente de novo em alguns segundos.')) : f(...x)) })
+    await p.evaluate(() => document.activeElement?.blur()); await p.keyboard.press('Shift+ArrowRight'); await p.keyboard.press('s')
+    const f = p.locator('[data-faixa="ocupado"]'); await f.waitFor(); t.conferir(`ocupado ${largura}: a faixa conta`, (await f.textContent()).includes('O app está ocupado. Suas mudanças estão guardadas.')); await semVazar(p, `ocupado ${largura}`); await t.foto(p, `ocupado-${largura}`)
+    await f.waitFor({ state: 'detached', timeout: 15000 }); await p.waitForTimeout(400); const n = await p.evaluate(() => import('/src/api/destaq.ts').then((m) => m.apiDestaq.abrir('exemplo')).then((r) => r.projeto.trechos.length)); t.conferir(`ocupado ${largura}: entrou sozinha`, n === 5, n); await p.context().close()
+  }),
   async () => {      // vídeo sumido, erro na prévia, projeto que não existe
     let p = await t.editor({ rota: '/destaq-cut/exemplo?cenario=destaq-sumiu', altura: 534, largura: 1093 })
     await p.locator('[data-faixa="sumiu"]').waitFor(); await semVazar(p, 'sumiu 1093'); await t.foto(p, 'sumiu')
@@ -156,7 +163,8 @@ const blocos = [
     await gerar(p).click(); await painel(p).getByText('Você mudou coisas depois de mandar gerar').waitFor(); t.conferir('avisa que mudou depois', /Gerando \d+%/.test(await gerar(p).textContent()), await gerar(p).textContent()); await t.foto(p, 'gerando')
     await p.locator('[data-gerar="antigo"]').waitFor({ timeout: 25000 }); t.conferir('pronto e antigo: gerar de novo', await painel(p).getByText('de antes das últimas mudanças').isVisible()); await t.foto(p, 'antigo')
     await painel(p).getByRole('button', { name: 'Gerar de novo' }).click(); await p.locator('[data-gerar="pronto"]').waitFor({ timeout: 25000 }); await t.foto(p, 'pronto')
-    await painel(p).getByRole('button', { name: 'Publicar' }).click(); await p.waitForURL(/publicar\?lote=exemplo/); t.conferir('leva a Publicar', true); await p.context().close()
+    await painel(p).getByRole('button', { name: 'Ver o vídeo' }).click(); await p.waitForURL(/\/lotes\/exemplo$/); t.conferir('Ver o vídeo leva ao vídeo pronto', true); await p.goBack(); await p.waitForSelector('[data-gerar="pronto"]'); await p.waitForTimeout(500); await gerar(p).click()
+    await painel(p).getByRole('button', { name: 'Publicar' }).click(); await p.waitForURL(/publicar\?lote=exemplo&item=E1/); t.conferir('leva a Publicar', true); await p.context().close()
   },
   async () => {
     const p = await t.editor({ largura: 1366, altura: 688, tema: 'painel' }); await api(p, { falharGerar: true })
@@ -220,7 +228,7 @@ const blocos = [
       // como no núcleo: o vídeo e o que foi posto nele continuam guardados, só não aparecem
       t.conferir('desfazer fora de ordem: só os pedaços dos vídeos saem', r[0] === 0 && r[1].includes('FICA') && r[2] === 4, JSON.stringify(r)) }
     // recusa do app: fica na janela, com a escolha
-    await p.getByRole('button', { name: 'Colocar', exact: true }).click(); await p.getByRole('menuitem', { name: /^Mais vídeos/ }).click(); await p.evaluate(() => import('/src/api/destaq.ts').then((m) => { m.apiDestaq.acrescentarVideos = () => Promise.reject(new Error('Este arquivo não é um vídeo.')) }))
+    await p.getByRole('button', { name: 'Colocar', exact: true }).click(); await p.getByRole('menuitem', { name: /^Mais vídeos/ }).click(); await p.evaluate(async () => { const { apiDestaq } = await import('/src/api/destaq.ts'), { ErroApi } = await import('/src/api/client.ts'); apiDestaq.acrescentarVideos = () => Promise.reject(new ErroApi(400, 'Este arquivo não é um vídeo.')) })
     await j.getByRole('button', { name: 'Escolher vídeos' }).click(); await j.getByRole('button', { name: /^Pôr 3/ }).click(); await j.getByText('Este arquivo não é um vídeo.').waitFor(); t.conferir('erro aparece na janela e a escolha fica', await j.getByRole('button', { name: /^Pôr 3/ }).isEnabled()); await t.foto(p, 'mais-erro')
     await p.keyboard.press('Escape'); await j.waitFor({ state: 'detached' }); await p.context().close()
   },

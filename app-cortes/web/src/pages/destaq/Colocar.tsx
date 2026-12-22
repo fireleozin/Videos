@@ -11,7 +11,7 @@ import { pedirMaisVideos } from './AcrescentarVideos'
 import { useEditor } from './editor'
 import { ListaAcervo, ListaMusicas } from './paineis/Acervo'
 import { naAgulha, porEEscolher, semFoco } from './paineis/comum'
-import { Cena, EFEITOS, emendaPerto, opDoEfeito } from './paineis/Efeitos'
+import { BORRAR, Cena, EFEITOS, emendaPerto, opDoEfeito, pedirArea } from './paineis/Efeitos'
 import { DoMeuPc } from './paineis/DoMeuPc'
 import { Flutuante } from './paineis/Flutuante'
 import { BotaoNome } from './linha/BotaoNome'
@@ -21,7 +21,7 @@ import { mmssCurto } from './nomes'
 type Tela = 'menu' | 'efeito' | 'meme' | 'som' | 'narracao' | 'musica'
 const OPCOES: { id: Tela | 'texto' | 'video'; nome: string; dica: string; icone: LucideIcon; cor: string }[] = [
   { id: 'texto', nome: 'Texto', dica: 'Escreva na tela', icone: Type, cor: 'text-tl-texto' },
-  { id: 'efeito', nome: 'Efeito', dica: 'Zoom, tremor, câmera lenta', icone: Sparkles, cor: 'text-tl-efeito' },
+  { id: 'efeito', nome: 'Efeito', dica: 'Zoom, câmera lenta, borrar', icone: Sparkles, cor: 'text-tl-efeito' },
   { id: 'meme', nome: 'Meme', dica: 'Risada, susto, figuras', icone: Smile, cor: 'text-tl-meme' },
   { id: 'som', nome: 'Som', dica: 'Moeda, sino, risada', icone: Volume2, cor: 'text-tl-meme' },
   { id: 'narracao', nome: 'Narração', dica: 'A sua voz por cima do vídeo', icone: Mic, cor: 'text-texto2' },
@@ -40,7 +40,8 @@ export function Colocar({ barra }: { barra?: boolean }) {
   const celular = largura === 'celular'
   // o chat abre direto na lista certa ("bota uma música" → Escolher)
   useEffect(() => {
-    const abrir = (e: Event) => { relogio.pausar(); setTela((e as CustomEvent<Tela>).detail) }
+    // o que está escondido (celular deitado tem mais de um botão destes na página) não abre
+    const abrir = (e: Event) => { if (!ref.current?.querySelector('button')?.getClientRects().length) return; relogio.pausar(); setTela((e as CustomEvent<Tela>).detail) }
     window.addEventListener('destaq:colocar', abrir)
     return () => window.removeEventListener('destaq:colocar', abrir)
   }, [relogio])
@@ -105,6 +106,11 @@ export function Colocar({ barra }: { barra?: boolean }) {
                   </button>
                 )
               })}
+              <button type="button" role="menuitem" data-seta onClick={() => { setTela(null); pedirArea() }}
+                className="flex items-center gap-2.5 rounded-[10px] border border-linha bg-painel2 p-1.5 text-left transition-colors hover:border-linha2 hover:bg-painel3">
+                <Cena id={BORRAR.id} className="h-11 w-14" />
+                <span className="min-w-0"><span className="block text-[13px] font-medium leading-[18px] text-texto">{BORRAR.nome}</span><span className="block text-[12px] leading-4 text-texto2">{BORRAR.dica}</span></span>
+              </button>
             </div>
           )}
           {(tela === 'meme' || tela === 'som' || tela === 'narracao') && (

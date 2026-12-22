@@ -23,10 +23,10 @@ type X = Record<string, any>
 class Recusa extends Error {}
 const recusar = (m: string): never => { throw new Recusa(m) }
 
-const MIN_PEDACO = 0.1, MAX_ITENS = 400, MAX_LISTA = 400, PERTO = 0.002, MENOR_NARRACAO = 0.2, MAX_DADO = 15
+const MIN_PEDACO = 0.1, MAX_ITENS = 400, MAX_LISTA = 400, PERTO = 0.002, MENOR_NARRACAO = 0.2, MAX_DADO = 15, MENOR_ENQUADRE = 0.5
 interface DefEfeito { nome: string; dur: number; min: number; max: number; campos: string[] }
 const EFEITOS: Record<string, DefEfeito> = {
-  zoom: { nome: 'Zoom', dur: 1.7, min: 0.3, max: 4, campos: ['intensidade', 'fica'] },
+  zoom: { nome: 'Zoom', dur: 1.7, min: 0.3, max: 4, campos: ['intensidade', 'fica', 'x_pct', 'y_pct'] },
   tremor: { nome: 'Tremor', dur: 0.6, min: 0.2, max: 3, campos: ['intensidade'] },
   congelar: { nome: 'Imagem parada', dur: 1, min: 0.3, max: 5, campos: ['zoom_lento', 'acrescenta'] },
   velocidade: { nome: 'Velocidade', dur: 3, min: 0.4, max: 7200, campos: ['velocidade', 'rampa'] },
@@ -55,6 +55,7 @@ const TEXTO = {
 const EFEITO: Record<string, Spec> = {
   intensidade: opcao('suave', 'leve', 'media', 'forte'), fica: BOOL, zoom_lento: BOOL, acrescenta: BOOL, velocidade: numero(0.25, 16), vezes: { t: 'int', min: 1, max: 4 }, rampa: BOOL,
   estilo: opcao('flash', 'preto', 'zoom', 'desfoque', 'glitch'), texto: txt(40, 2),
+  x_pct: numero(0, 100), y_pct: numero(0, 100),        // zoom mirado: % do quadro do projeto
 }
 const MIDIA = {
   origem: opcao('meme', 'som', 'pronto', 'animacao', 'emoji', 'arquivo'), ref: REF, midia: opcao('video', 'imagem', 'som'), nome: txt(80), pos: POS,
@@ -86,7 +87,7 @@ const OPS: Record<string, [campos: Record<string, Spec>, exige: string[]]> = {
   'trecho.copiar': [{ trecho: NO_TRECHO, ...TEMPO, antes_de: ANTES_DE, tmp: TMP }, []],
   'fala.riscar': [{ ...TEMPO, texto: txt(600) }, DOIS],
   'fala.devolver': [{ id: idDe('riscos'), ...TEMPO }, []],
-  'pausas.definir': [{ jeito: JEITO, velocidade: numero(1.5, 8), minimo_s: numero(0.3, 10) }, ['jeito']],
+  'pausas.definir': [{ jeito: JEITO, velocidade: numero(1.5, 8), minimo_s: numero(0.4, 10) }, ['jeito']],
   'pausa.mudar': [{ ...TEMPO, jeito: JEITO }, [...DOIS, 'jeito']],
   'volume.definir': [{ ...TEMPO, ganho_db: numero(-60, 12) }, [...DOIS, 'ganho_db']],
   'musica.inserir': [{ ...MUSICA, tmp: TMP }, ['faixa']],
@@ -96,11 +97,11 @@ const OPS: Record<string, [campos: Record<string, Spec>, exige: string[]]> = {
   'legenda.esconder': [{ ...TEMPO, ligado: BOOL }, DOIS],
   'regra.definir': [{ chave: { t: 'regra' }, valor: { t: 'valor_regra', nulo: true }, frase: txt(200), nos_cortes: BOOL }, ['chave', 'valor']],
   'regra.apagar': [{ chave: { t: 'regra' } }, ['chave']],
-  'desfoque.inserir': [{ ...TEMPO, ...AREA, tmp: TMP, quadro: { t: 'params' }, motivo: opcao('rosto', 'placa', 'tela', 'documento', 'outro') }, ['video', 'x', 'y', 'w', 'h']],
+  'desfoque.inserir': [{ ...TEMPO, ...AREA, tmp: TMP, s: SEG, segue: BOOL, motivo: opcao('rosto', 'placa', 'tela', 'documento', 'outro') }, ['video', 'x', 'y', 'w', 'h']],
   'desfoque.apagar': [{ id: idDe('desfoques') }, ['id']],
   'placa.ignorar': [{ ...TEMPO, ...AREA }, [...DOIS, 'x', 'y', 'w', 'h']],
   'dado.ignorar': [{ ...TEMPO }, DOIS],
-  'enquadramento.definir': [{ video: VIDEO, modo: opcao('auto', 'rosto', 'duplo', 'cinema') }, ['video', 'modo']],
+  'enquadramento.definir': [{ ...TEMPO, modo: opcao('auto', 'rosto', 'duplo', 'cinema', 'livre'), x_pct: numero(0, 100), y_pct: numero(0, 100), escala: numero(1, 4) }, ['video', 'modo']],
   'formato.definir': [{ formato: opcao('vertical', 'horizontal') }, ['formato']],
   'projeto.renomear': [{ nome: txt(80) }, ['nome']],
 }
@@ -240,9 +241,13 @@ const LISTAS: [nome: string, letra: string][] = [
 ]
 const COM_TRECHOS: [string, string][] = [['trechos', 't'], ...LISTAS]
 function lista(p: X, nome: string): X[] {
-  const [a, b] = nome.split('.')
-  return (b ? p[a]?.[b] : p[a]) ?? []
+  let x: X | undefined = p
+  for (const k of nome.split('.')) x = x?.[k]
+  return (x as X[] | undefined) ?? []
 }
+/** Os pedaços de enquadramento de um vídeo também são uma lista com id (letra "q"). */
+const partesDe = (video: string) => `enquadramento.${video}.partes`
+const partesDosVideos = (...ps: X[]) => [...new Set(ps.flatMap((p) => Object.keys(p.enquadramento ?? {})))].map(partesDe)
 const acha = (l: X[], id: unknown): X | undefined => l.find((o) => o.id === id)
 function onde(n: Obra, id: string, listas: string): X | undefined {
   for (const nome of listas.split('|')) { const o = acha(lista(n.p, nome), id); if (o) return o }
@@ -463,14 +468,20 @@ function conferirArea(x: X, n: Obra) {
   x.w = rn(Math.min(x.w, 1 - x.x), 4)
   x.h = rn(Math.min(x.h, 1 - x.y), 4)
   if (x.w <= 0.004 || x.h <= 0.004) recusar('A área ficou pequena demais.')
+  if (x.op === 'desfoque.inserir') conferirSegue(x, n)
   if (nada(x.inicio)) x.inicio = 0
   if (nada(x.fim)) x.fim = r3(durDe(n, x.video))
   conferirFaixa(x, n)
-  if (x.op !== 'desfoque.inserir') return
-  padroes(x, { motivo: 'outro' })
-  const q = x.quadro, LADOS = ['x', 'y', 'w', 'h']
-  delete x.quadro
-  if (q && LADOS.every((k) => typeof q[k] === 'number' && q[k] >= 0 && q[k] <= 1)) x.quadro = pega(q, ...LADOS)
+  if (x.op === 'desfoque.inserir') padroes(x, { motivo: 'outro' })
+}
+/** Borrão que anda com o alvo: começa parado em volta do instante marcado, e o app estica para os dois lados. */
+function conferirSegue(x: X, n: Obra) {
+  if (!x.segue) { delete x.segue; delete x.s; return }
+  const d = durDe(n, x.video)
+  if (nada(x.s)) x.s = x.inicio || 0
+  if (d && x.s >= d) recusar(`Esse vídeo só vai até ${relogio(d)}.`)
+  padroes(x, { inicio: x.s })
+  if (nada(x.fim)) x.fim = r3(Math.min(x.s + 3, d || x.s + 3))
 }
 
 const CONFERIR: Record<string, (x: X, n: Obra) => void> = {
@@ -495,6 +506,7 @@ const CONFERIR: Record<string, (x: X, n: Obra) => void> = {
       else x.dividir = (T.find((q) => q.video === x.video && q.inicio + 0.3 <= x.inicio && x.inicio <= q.fim - 0.3) ?? recusar('Não achei uma emenda perto daí.')).id
       return
     }
+    if ('x_pct' in x || 'y_pct' in x) padroes(x, { x_pct: 50, y_pct: 40 })        // sem mira, cresce em volta de 50, 40
     if (tipo === 'velocidade' || tipo === 'replay') {
       padroes(x, { velocidade: tipo === 'velocidade' ? 0.5 : 0.7 })
       if (tipo === 'replay') x.velocidade = prender(x.velocidade, 0.5, 1)
@@ -658,6 +670,16 @@ const CONFERIR: Record<string, (x: X, n: Obra) => void> = {
   'dado.ignorar'(x, n) {
     intervaloEm('dados_ignorados')(x, n)
     if (x.fim - x.inicio > MAX_DADO) recusar('Escolha só o pedaço da fala que não é dado pessoal.')
+  },
+  'enquadramento.definir'(x, n) {
+    if (x.modo === 'livre') padroes(x, { x_pct: 50, y_pct: 50, escala: 1 })
+    else for (const k of ['x_pct', 'y_pct', 'escala']) delete x[k]
+    if (x.modo !== 'livre' && nada(x.inicio) && nada(x.fim)) return
+    x.inicio = x.inicio || 0
+    if (nada(x.fim)) x.fim = r3(durDe(n, x.video))
+    conferirFaixa(x, n)
+    if (x.fim - x.inicio < MENOR_ENQUADRE - PERTO) recusar('Escolha um pedaço de pelo menos meio segundo.')
+    cabe(n, partesDe(x.video))
   },
   'formato.definir'(x, n) { if (n.p.formato === x.formato) recusar(`O vídeo já está ${x.formato === 'vertical' ? 'em pé.' : 'deitado.'}`) },
 }
@@ -880,11 +902,17 @@ const APLICAR: Record<string, (x: X, n: Obra) => void> = {
     for (const k of ['frase', 'nos_cortes']) if (k in x) r[k] = x[k]
   },
   'regra.apagar'(x, n) { n.p.regras = (n.p.regras as X[]).filter((r) => r.chave !== x.chave) },
-  'desfoque.inserir'(x, n) { criar(n, n.p.desfoques, { id: n.novoId('d', x.tmp), ...pega(x, ...DOIS, 'x', 'y', 'w', 'h', 'motivo'), ...(x.quadro ? { quadro: x.quadro } : {}) }) },
+  'desfoque.inserir'(x, n) { criar(n, n.p.desfoques, { id: n.novoId('d', x.tmp), ...pega(x, ...DOIS, 'x', 'y', 'w', 'h', 'motivo', 's', 'segue'), ...(x.segue ? { estado: 'seguindo' } : {}) }) },
   'desfoque.apagar': apagarDe('desfoques'),
   'placa.ignorar'(x, n) { criar(n, n.p.placas_ignoradas, { id: n.novoId('p'), ...pega(x, ...DOIS, 'x', 'y', 'w', 'h') }) },
   'dado.ignorar'(x, n) { criar(n, n.p.dados_ignorados, { id: n.novoId('b'), ...pega(x, ...DOIS) }) },
-  'enquadramento.definir'(x, n) { n.p.enquadramento[x.video] = { ...n.p.enquadramento[x.video], modo: x.modo } },
+  'enquadramento.definir'(x, n) {
+    const E = n.p.enquadramento
+    if (!('inicio' in x)) { E[x.video] = { modo: x.modo }; return }        // o vídeo todo: os pedaços de antes saem
+    E[x.video] = { ...E[x.video], partes: [...lista(n.p, partesDe(x.video))] }
+    abrir(n, partesDe(x.video), 'q', x, MENOR_ENQUADRE)
+    criar(n, E[x.video].partes, { id: n.novoId('q'), ...pega(x, ...DOIS, 'modo', 'x_pct', 'y_pct', 'escala') })
+  },
   'formato.definir'(x, n) { n.p.formato = x.formato },
   'projeto.renomear'(x, n) { n.p.nome = x.nome },
 }
@@ -906,7 +934,8 @@ function comecar(antes: Projeto, por: QuemFez, o: OpcoesAplicar): Obra {
   /** sobe sempre: id apagado não volta a ser usado por outra coisa */
   const deVerdade = (letra: string) => {
     let maior = (p.prox[letra] || 1) - 1
-    for (const x of lista(p, COM_TRECHOS.find((l) => l[1] === letra)![0])) {
+    const nome = COM_TRECHOS.find((l) => l[1] === letra)?.[0]        // "q" fica em várias listas: vale só o `prox`
+    for (const x of nome ? lista(p, nome) : []) {
       const v = String(x.id).startsWith(letra) ? Number(String(x.id).slice(1)) : NaN
       if (v > maior) maior = v
     }
@@ -933,9 +962,17 @@ function igual(a: unknown, b: unknown, fora = ''): boolean {
 /** Devolve ao projeto novo as listas que não mudaram e diz o que mudou: ids novos, apagados e mexidos. */
 function fechar(a: X, p: X): string[] {
   const alvos = new Set<string>(), trechos: string[] = []
-  for (const [nome] of COM_TRECHOS) {
-    const [pai, filho] = nome.split('.'), x = lista(a, nome), y = lista(p, nome)
-    if (mesmaLista(x, y)) { if (filho ? a[pai]?.[filho] : a[pai]) { if (filho) p[pai][filho] = x; else p[pai] = x } continue }
+  for (const [v, e] of Object.entries(p.enquadramento as X)) {
+    const { partes, ...resto } = e
+    if (!partes?.length) { if (!Object.keys(resto).length) delete p.enquadramento[v]; else if ('partes' in e) p.enquadramento[v] = resto }
+  }
+  for (const nome of [...COM_TRECHOS.map((l) => l[0]), ...partesDosVideos(a, p)]) {
+    const [pai, filho, neto] = nome.split('.'), x = lista(a, nome), y = lista(p, nome)
+    if (mesmaLista(x, y)) {
+      if (neto) continue
+      if (filho ? a[pai]?.[filho] : a[pai]) { if (filho) p[pai][filho] = x; else p[pai] = x }
+      continue
+    }
     const antes = new Map(x.map((o) => [o.id, o])), depois = new Map(y.map((o) => [o.id, o]))
     const mudou = (o: X) => { const d = depois.get(o.id); return !!d && !igual(o, d, nome === 'itens' && o.tipo !== 'transicao' ? 'trecho' : '') }
     if (nome === 'trechos') { for (const o of y) if (!igual(antes.get(o.id), o)) trechos.push(o.id); continue }
@@ -979,7 +1016,7 @@ export const aplicarNaTela = (p: Projeto, ops: Op[], por: QuemFez = 'mao') => ap
  *  dois lados, então a ordem nas listas também é. `alvos` (do pedido) deixa de fora o que outra janela criou no meio. */
 export function casarIds(antes: Projeto, naTela: Projeto, doServidor: Projeto, alvos?: string[]): Record<string, string> {
   const out: Record<string, string> = {}
-  for (const [nome] of COM_TRECHOS) {
+  for (const nome of [...COM_TRECHOS.map((l) => l[0]), ...partesDosVideos(naTela as unknown as X)]) {
     const ids = (p: Projeto) => lista(p as unknown as X, nome).map((x) => x.id as string)
     const tinha = new Set(ids(antes))
     const daTela = ids(naTela).filter((x) => x?.startsWith('tmp-') && !tinha.has(x))

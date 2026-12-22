@@ -25,7 +25,8 @@ function valorDito(ws: string[], k: number): { dito: string; valor: number } | n
 }
 
 export function exemplosDaFala(fala: Fala | null): string[] {
-  const semFala = ['escreve OLHA ISSO aqui', 'dá um zoom aqui', 'bota uma risada aqui']
+  // os mais curtos primeiro: numa olhada a pessoa entende que é só falar
+  const curtos = ['bota uma risada aqui', 'dá um zoom aqui'], semFala = [...curtos, 'escreve OLHA ISSO aqui']
   const palavras = Object.values(fala ?? {}).flatMap((v) => v.frases.flatMap((f) => f.palavras)).slice(0, 6000)
   if (palavras.length < 12) return semFala
   const ws = palavras.map((p) => limpa(p[2]))
@@ -41,5 +42,5 @@ export function exemplosDaFala(fala: Fala | null): string[] {
     .sort((a, b) => Math.min(b.w.length, 9) - Math.min(a.w.length, 9) || a.k - b.k).slice(0, 2)
   if (forte[0]) out.push(`quando eu falar ${forte[0].w}, dá um zoom`)
   if (forte[1] && out.length < 2) out.push(`quando eu falar ${forte[1].w}, escreve ${forte[1].w.toUpperCase()}`)
-  return [...out, 'bota uma risada aqui', ...semFala].slice(0, 3)
+  return [...curtos, ...out, ...semFala.slice(2)].slice(0, 3)
 }

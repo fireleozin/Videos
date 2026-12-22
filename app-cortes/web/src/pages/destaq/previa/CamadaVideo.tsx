@@ -1,6 +1,8 @@
 // A imagem: os dois <video>, a miniatura quando ainda não há vídeo, e os efeitos aproximados por cima.
 import { memo, useEffect, useMemo, useRef } from 'react'
 import { useEditor } from '../editor'
+import { ANCORA_Y, CONTINUA } from '../../../lib/destaq/efeitosNumeros.ts'
+import { CamadaDesfoque } from './CamadaDesfoque'
 import { efeitosDoProjeto, quadroEm } from './efeitos.ts'
 import type { PlayerEditor } from './usePlayer'
 
@@ -15,20 +17,31 @@ export const CamadaVideo = memo(function CamadaVideo({ p, continuaNoAss }: { p: 
 
   const pintar = useRef((_t: number, _m: number) => {})
   useEffect(() => {
-    let segura: string | null = null, transformado = '', filtrado = '', luzAntes = 0, raivaAntes = 0, tiraAntes = '', semImagem = true, contAntes = false
+    let segura: string | null = null, transformado = '', filtrado = '', luzAntes = 0, raivaAntes = 0, tiraAntes = '', semImagem = true, contAntes = '', ancoraAntes = ANCORA_Y
     const quadro = (_t: number, m: number) => {
       const pl = player.current, cam = camera.current
       if (!pl || !cam) return
       const e = quadroEm(x.current.efeitos, m)
-      const tr = e.escala === 1 && !e.x && !e.y ? '' : `translate(${e.x.toFixed(2)}cqw, ${e.y.toFixed(2)}cqw) scale(${e.escala.toFixed(4)})`
+      const tr = e.escala === 1 && !e.x && !e.y ? '' : `translate(${e.x.toFixed(2)}cqmin, ${e.y.toFixed(2)}cqmin) scale(${e.escala.toFixed(4)})`
       if (tr !== transformado) { transformado = tr; cam.style.transform = tr }
+      if (e.ancora !== ancoraAntes) { ancoraAntes = e.ancora; cam.style.transformOrigin = `50% ${e.ancora * 100}%` }
       if (e.filtro !== filtrado) { filtrado = e.filtro; cam.style.filter = e.filtro }
       const claro = Math.round(e.clarao * 100) / 100
       if (claro !== luzAntes) { luzAntes = claro; const s = luz.current!.style; s.background = claro > 0 ? '#fff' : '#000'; s.opacity = String(Math.abs(claro)) }
       const v = Math.round(e.vermelho * 100) / 100
       if (v !== raivaAntes) { raivaAntes = v; raiva.current!.style.opacity = String(v) }
-      const cont = e.continua && !x.current.continuaNoAss
-      if (cont !== contAntes) { contAntes = cont; continua.current!.style.display = cont ? '' : 'none' }
+      const cont = e.continua && !x.current.continuaNoAss ? e.continua : null, chaveCont = cont ? `${cont.texto}|${cont.falta.toFixed(3)}` : ''
+      if (chaveCont !== contAntes) {
+        contAntes = chaveCont
+        const el = continua.current!, s = el.style, l = CONTINUA[x.current.vertical ? 'vertical' : 'horizontal']
+        s.display = cont ? '' : 'none'
+        if (cont) {
+          if (el.textContent !== cont.texto) el.textContent = cont.texto
+          s.top = `${l.y * 100}%`; s.width = `${l.larg * 100}%`
+          s.left = `${(l.x + (1 - l.x) * cont.falta) * 100}%`
+          s.fontSize = `${Math.min(l.larg * 14, (l.larg * 175) / cont.texto.length).toFixed(2)}cqw`
+        }
+      }
       // congelar sem pôr tempo a mais: o vídeo (e o som) seguem por baixo e uma foto do quadro fica por cima
       const c = congelada.current!
       if (e.segura !== segura) {
@@ -79,10 +92,11 @@ export const CamadaVideo = memo(function CamadaVideo({ p, continuaNoAss }: { p: 
         <video ref={p.refB} playsInline tabIndex={-1} aria-hidden />
         <div ref={tira} className="dc-tira"><div /></div>
         <canvas ref={congelada} className="dc-camada z-[4] h-full w-full" style={{ display: 'none' }} />
+        <CamadaDesfoque p={p} />
       </div>
-      <div ref={raiva} className="dc-camada z-[1]" style={{ opacity: 0, background: 'radial-gradient(circle, rgb(230 20 10 / .45), rgb(190 0 0 / .95))' }} />
+      <div ref={raiva} className="dc-camada z-[1]" style={{ opacity: 0, mixBlendMode: 'multiply', background: 'radial-gradient(circle, rgb(255 76 98) 45%, rgb(130 25 38))' }} />
       <div ref={luz} className="dc-camada z-[1]" style={{ opacity: 0 }} />
-      <div ref={continua} className="dc-camada z-[1]" style={{ display: 'none' }}><span className="dc-continua">To be continued</span></div>
+      <div className="dc-camada z-[1]"><div ref={continua} className="dc-continua" style={{ display: 'none' }}>To be continued</div></div>
     </>
   )
 })

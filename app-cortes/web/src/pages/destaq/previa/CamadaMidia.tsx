@@ -5,17 +5,18 @@ import { janelaDoItem } from '../../../lib/destaq/edl.ts'
 import type { Item } from '../../../api/tiposDestaq'
 import { useEditor } from '../editor'
 import type { ArquivoItem } from './acervoPrevia'
-import { lugarDaMidia } from './lugar.ts'
+import { lugarDaMidia, misturaDe } from './lugar.ts'
 import type { PlayerEditor } from './usePlayer'
 
 interface Marcada { i: Item; de: number; ate: number; url: string | null }
 const ANTES = 2      // s: já abre o arquivo
 
 export const CamadaMidia = memo(function CamadaMidia({ p, arquivos }: { p: PlayerEditor; arquivos: Map<string, ArquivoItem> }) {
-  const { edl, projeto } = useEditor()
+  const { edl, projeto, largura } = useEditor()
   const vertical = projeto.formato === 'vertical'
   const lista = useMemo(() => projeto.itens.flatMap((i): Marcada[] => {
-    if (i.tipo !== 'midia' || i.midia === 'som' || !i.ligado) return []
+    // a animação do app (seta, contador) já vem desenhada junto com a legenda
+    if (i.tipo !== 'midia' || i.midia === 'som' || i.origem === 'animacao' || !i.ligado) return []
     const j = janelaDoItem(edl, i)
     return j ? [{ i, de: j[0], ate: j[1], url: arquivos.get(i.id)?.url ?? null }] : []
   }), [edl, projeto.itens, arquivos])
@@ -49,12 +50,17 @@ export const CamadaMidia = memo(function CamadaMidia({ p, arquivos }: { p: Playe
 
   const ids = perto.split('|')
   return (
-    <div className="dc-camada z-[2]">
+    <div className="dc-camada">
       {lista.filter((m) => ids.includes(m.i.id)).map((m) => {
-        const l = lugarDaMidia(m.i, vertical)
+        const l = lugarDaMidia(m.i, vertical), mistura = misturaDe(m.i), cheia = !!m.i.tela_cheia && !!m.url
+        if (m.url && mistura === null) return (
+          <div key={m.i.id} data-midia={m.i.id} className="dc-midia" data-cheia style={{ visibility: 'hidden' }} ref={(el) => { if (el) dentro.current.set(m.i.id, el); else dentro.current.delete(m.i.id) }}>
+            <span className="dc-so-no-pronto">{m.i.nome || 'Efeito'}: veja em "{largura === 'celular' ? 'Conferir' : 'Ver este momento'}"</span>
+          </div>
+        )
         return (
-          <div key={m.i.id} data-midia={m.i.id} className="dc-midia" ref={(el) => { if (el) dentro.current.set(m.i.id, el); else dentro.current.delete(m.i.id) }}
-            style={{ left: `${l.x}%`, top: `${l.y}%`, width: `${l.larg}%`, visibility: 'hidden' }}>
+          <div key={m.i.id} data-midia={m.i.id} className="dc-midia" data-cheia={cheia || undefined} ref={(el) => { if (el) dentro.current.set(m.i.id, el); else dentro.current.delete(m.i.id) }}
+            style={{ ...(cheia ? {} : { left: `${l.x}%`, top: `${l.y}%`, width: m.url ? `${l.larg}%` : `${Math.min(l.larg, 40)}%` }), mixBlendMode: m.url ? mistura! : 'normal', visibility: 'hidden' }}>
             {!m.url
               ? <div className="flex aspect-square w-full flex-col items-center justify-center gap-[2cqw] rounded-lg border border-dashed border-white/70 bg-black/55 text-center text-[max(10px,3.4cqw)] leading-tight text-white"><Download className="h-[18%] w-[18%]" aria-hidden />{m.i.estado === 'esperando' ? 'Baixando' : m.i.estado === 'erro' ? 'Não baixou' : m.i.nome || 'Meme'}</div>
               : m.i.midia === 'video' ? <video src={m.url} muted playsInline preload="auto" tabIndex={-1} aria-hidden /> : <img src={m.url} alt="" draggable={false} />}

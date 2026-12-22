@@ -234,7 +234,7 @@ const volumes = async () => {      // o volume de cada som é o que o app manda:
       no.start = (q, de, dur) => { window.__nos.push({ ganho: g.v, vel: no.playbackRate.value, t: window.__previa.tempo + q - x.ctx.currentTime, de, dur, canais: no.buffer.numberOfChannels }); return start(q, de, dur) }
       return no }
     const som = (id, inicio, m) => ({ id, faixa: 'midia', tipo: 'midia', midia: 'som', origem: 'meme', ref: 'risada1', nome: 'Risada', video: 'V1', inicio, fim: inicio + 0.6, comeco: 0, ligado: true, por: 'mao', estado: 'pronto', ...m })
-    apiDestaq.estado = async (id) => { const e = await certo(id, 0); e.rev = e.projeto.rev = 900; e.projeto.itens = [
+    apiDestaq.estado = async (id) => { const e = await certo(id, 0); e.tempo = null; e.rev = e.projeto.rev = 900; e.projeto.itens = [
       som('a', 0.5, { ganho_db: -4, volume_db: -3 }), som('b', 1.5, { ganho_db: null, volume_db: 0 }), som('c', 2.5, { volume_db: 2 }), som('d', 3.5, { ganho_db: 12, volume_db: -60 }),
       { id: 'v', faixa: 'efeito', tipo: 'velocidade', video: 'V1', inicio: 5, fim: 9, velocidade: 2, ligado: true, por: 'mao' },
       som('n', 0, { papel: 'narracao', linha: 6, dur: 1.2, comeco: 0.2, ganho_db: -2, volume_db: 0, abaixar_original_db: -14 }) ]; return e }
@@ -272,6 +272,34 @@ const sozinho = async () => {      // o app muda o projeto sozinho: o meme que b
   const q = await t.editor({ rota: '/destaq-cut/exemplo?cenario=destaq-longo' }); await q.waitForFunction(() => window.__previa?.atual); await ir(q, 150)
   const m = await q.evaluate(() => { const x = window.__previa, d = document.querySelector('.dc-tira > div').style, r = d.backgroundPosition.split(' ').map(parseFloat); return { i: Math.floor(x.origem / 2), v: x.atual.origem, tam: d.backgroundSize, i2: Math.round(r[0] * 0.39) + 40 * Math.round((r[1] / 100) * 3) } })
   t.conferir('miniatura certa na tira de várias fileiras', m.tam === '4000% 400%' && m.i === m.i2 && m.i > 40, JSON.stringify(m)); await fechar(q)
+}
+
+const picotado = async () => {      // PC fraco: o próximo pedaço demora e a página pesa enquanto toca. Espera por ele e segue; não trava na emenda
+  const p = await t.editor({ rota: ROTA + '&base=video&cenario=destaq-limpo' })
+  await comImagem(p)
+  await p.evaluate(() => {
+    const x = window.__previa, { url, origem, som } = x.pedacos[0], certo = x.chegou.bind(x)
+    x.definir(Array.from({ length: 12 }, (_, k) => ({ url, origem, som, inicio: 0.1 + k * 0.6, fim: 0.4 + k * 0.6 })), true)
+    x.chegou = (i) => { if (i !== x.a && x.tocando) setTimeout(() => certo(i), 260); else certo(i) }
+    // pesa só tocando: parada na emenda, a página volta a andar depressa (era aí que travava)
+    const pesar = () => { const t0 = performance.now(); while (x.tocando && !x.segurando && performance.now() - t0 < 38); window.__pesa = requestAnimationFrame(pesar) }
+    pesar(); x.ir(0); x.tocar()
+  })
+  await p.waitForFunction(() => !window.__previa.tocando, null, { timeout: 25000 }).catch(() => undefined)
+  const e = await eu(p)
+  t.conferir('PC fraco: 12 pedaços de 0,3 s chegam ao fim', !e.tocando && Math.abs(e.t - 3.6) < 0.05, `${e.t.toFixed(2)} de 3.60 s; esperas ${JSON.stringify(e.emendas)} ms`)
+  // pular para o último pedaço com o vídeo de trás ainda a caminho do que vinha depois: tem de parar no fim, sem mostrar o cortado
+  await p.evaluate(() => {
+    cancelAnimationFrame(window.__pesa)
+    const x = window.__previa, { url, origem } = x.pedacos[0], som = '/teste-midia/V1.m4a'
+    delete x.chegou; x.pausar()
+    x.definir([[0, 1], [5, 6], [10, 11]].map(([inicio, fim]) => ({ url, origem, som, inicio, fim })), true)
+    x.ir(0); x.tocar(); x.ir(1.2); x.ir(2.1)
+  })
+  await p.waitForFunction(() => !window.__previa.tocando, null, { timeout: 6000 }).catch(() => undefined)
+  const f = await eu(p)
+  t.conferir('pulou para o último pedaço: para no fim', !f.tocando && Math.abs(f.t - 3) < 0.05, `${f.tocando ? 'seguiu tocando' : 'parou'} em ${f.t.toFixed(2)} de 3.00 s, no segundo ${f.o.toFixed(1)} da gravação (11.0)`)
+  await fechar(p)
 }
 
 const velocidade = async () => {      // 8x sem som, congelar que põe tempo a mais
@@ -476,11 +504,108 @@ const efeitos = async () => {      // zoom, raiva, "To be continued", meme com s
   const maior = (a, b) => Math.max(0, ...l.filter((x) => x[0] >= a && x[0] < b).map((x) => x[1]))
   t.conferir('a risada toca na hora dela', maior(0.5, 0.95) < 0.005 && maior(1.1, 2) > 0.05 && maior(2.8, 3.2) < 0.005, `antes ${maior(0.5, 0.95).toFixed(3)}, durante ${maior(1.1, 2).toFixed(3)}, depois ${maior(2.8, 3.2).toFixed(3)}; música de exemplo: ${faixa ?? 'nenhuma'}`)
   if (faixa) {
-    await mudar(p, [{ op: 'musica.inserir', faixa, nome: 'x', video: 'V1', inicio: 20, fim: 40, comeco: 0, volume: 'alto', ajuste: 0 }]); await ir(p, 21); await p.keyboard.press('k'); await p.waitForTimeout(1500)
+    await mudar(p, [{ op: 'musica.inserir', faixa, nome: 'x', video: 'V1', inicio: 20, fim: 40, comeco: 0, volume: 'alto', ajuste: 0 }]); await ir(p, 24.5);        // o "To be continued" pôs 3 s
+    await p.keyboard.press('k'); await p.waitForTimeout(1500)
     const n = await p.evaluate(() => window.__nivel()); await p.keyboard.press('k'); t.conferir('a música toca', n > 0.002, n.toFixed(4))
   }
   await fechar(p)
 }
+
+const numeros = async () => {      // os efeitos usam os números do motor: zoom, entrada, tremor, imagem parada e o letreiro
+  const p = await t.editor({ rota: '/destaq-cut/exemplo?cenario=destaq-limpo' })
+  const r = await p.evaluate(async () => {
+    const { quadroEm, efeitosDoProjeto } = await import('/src/pages/destaq/previa/efeitos.ts'), { montarEdl } = await import('/src/lib/destaq/edl.ts'), { apiDestaq } = await import('/src/api/destaq.ts')
+    const e = (tipo, o = {}) => ({ id: 'x', tipo, de: 10, ate: 12, forca: 'media', estilo: 'flash', fica: false, lento: true, parou: false, texto: 'T', ...o }), em = (x, m) => quadroEm([x], m), r3 = (v) => Math.round(v * 1000) / 1000
+    const proj = (await apiDestaq.abrir('exemplo')).projeto, item = { id: 'c', faixa: 'efeito', tipo: 'continua', video: 'V1', inicio: 5, fim: 8, ligado: true }, com = { ...proj, itens: [item, { ...item, id: 'g', tipo: 'congelar', acrescenta: true, inicio: 2, fim: 3 }] }
+    return {
+      suave: r3(em(e('zoom', { forca: 'suave', ate: 20 }), 15).escala), forte: r3(em(e('zoom', { forca: 'forte', ate: 20 }), 15).escala),
+      entrada: [r3(em(e('zoom', { forca: 'suave', ate: 20 }), 10.35).escala), r3(em(e('zoom', { fica: true, ate: 20 }), 10.175).escala)], fica: r3(em(e('zoom', { fica: true }), 11.99).escala), volta: r3(em(e('zoom'), 11.85).escala),
+      tremor: [r3(em(e('tremor', { forca: 'forte' }), 10).escala), r3(em(e('tremor', { forca: 'forte' }), 10).y), r3(em(e('tremor', { forca: 'forte' }), 11).x - 0), em(e('tremor'), 11).ancora, em(e('zoom'), 11).ancora],
+      parada: [r3(em(e('congelar'), 11).escala), r3(em(e('congelar'), 10).clarao)], letreiro: [em(e('continua'), 10).continua.falta, r3(em(e('continua'), 10.175).continua.falta), em(e('continua'), 11).continua.falta],
+      vivos: efeitosDoProjeto(montarEdl(com), com.itens).map((x) => [x.tipo, x.de, x.ate, x.parou]),
+    }
+  })
+  const certo = { suave: 1.07, forte: 1.35, entrada: [1.053, 1.165], fica: 1.22, volta: 1.11, tremor: [1.06, -2.222, 0, 0.5, 0.4], parada: [1.03, 0.45], letreiro: [1, 0.125, 0], vivos: [['continua', 6, 9, true]] }
+  for (const k of Object.keys(certo)) t.conferir(`números do motor: ${k}`, JSON.stringify(r[k]) === JSON.stringify(certo[k]), JSON.stringify(r[k]))
+  await fechar(p)
+}
+
+const misturas = async () => {      // meme no lugar que o app achou; fumaça no quadro inteiro, somada ao vídeo; fundo verde só no de verdade; animação não se desenha
+  const p = await t.editor({ rota: ROTA + '&base=video&cenario=destaq-limpo' }); await comImagem(p)
+  await p.evaluate(async () => {
+    const { apiDestaq } = await import('/src/api/destaq.ts'), certo = apiDestaq.estado, base = { faixa: 'midia', tipo: 'midia', video: 'V1', comeco: 0, volume_db: 0, ligado: true, por: 'mao', estado: 'pronto', midia: 'imagem', origem: 'meme', ref: 'risada3', nome: 'Meme' }
+    let rev = 900
+    window.__itens = (l) => { apiDestaq.estado = async (id) => { const e = await certo(id, 0); e.rev = e.projeto.rev = ++rev; delete e.tempo; e.projeto.itens = l.map((x) => ({ ...base, ...x })); apiDestaq.estado = certo; return e }; window.dispatchEvent(new Event('focus')) }
+  })
+  const por = async (l) => { await p.evaluate((l) => window.__itens(l), l); await p.waitForTimeout(500) }
+  await por([{ id: 'a', inicio: 1, fim: 3, pos: { modo: 'auto', x_pct: 30, y_pct: 70, larg_pct: 48 } }, { id: 'b', inicio: 4, fim: 6, modo: 'screen', tela_cheia: true }, { id: 'c', inicio: 7, fim: 9, modo: 'colorkey', tela_cheia: true, nome: 'Fogo' },
+    { id: 'd', inicio: 10, fim: 12, origem: 'animacao', ref: 'seta', tela_cheia: true, modo: 'alfa' }, { id: 'e', inicio: 13, fim: 15, modo: 'multiply', tela_cheia: true }])
+  const ver = (id) => p.evaluate((id) => { const q = document.querySelector('.dc-palco').getBoundingClientRect(), el = document.querySelector(`[data-midia="${id}"]`), r = el?.getBoundingClientRect(); return el && { x: Math.round(((r.left + r.width / 2 - q.left) / q.width) * 100), y: Math.round(((r.top + r.height / 2 - q.top) / q.height) * 100), l: Math.round((r.width / q.width) * 100), a: Math.round((r.height / q.height) * 100), mistura: getComputedStyle(el).mixBlendMode, img: !!el.querySelector('img'), diz: el.textContent, vis: el.style.visibility } }, id)
+  await ir(p, 2); const a = await ver('a'); t.conferir('meme em "auto": no lugar que o app achou', a?.x === 30 && a.y === 70 && a.l === 48, JSON.stringify(a))
+  // a imagem do exemplo é clara: somada (screen), o vídeo debaixo só clareia; por cima do quadro inteiro
+  await ir(p, 3.5); const pixel = async () => { const r = await p.locator('.dc-quadro').boundingBox(), png = (await p.screenshot({ clip: r })).toString('base64'); return p.evaluate(async (png) => { const im = await createImageBitmap(await (await fetch('data:image/png;base64,' + png)).blob()), c = new OffscreenCanvas(im.width, im.height).getContext('2d'); c.drawImage(im, 0, 0); return [...c.getImageData(Math.round(im.width * 0.06), Math.round(im.height * 0.35), 1, 1).data].slice(0, 3) }, png) }
+  const antes = await pixel(); await ir(p, 5); const b = await ver('b'), depois = await pixel(); await t.foto(p, 'previa-fumaca')
+  t.conferir('fumaça: quadro inteiro, misturada', b?.l === 100 && b.a === 100 && b.mistura === 'screen' && b.img, JSON.stringify(b)); t.conferir('fumaça: soma com o vídeo, não tampa', depois.every((v, k) => v >= antes[k] - 3) && depois[1] > antes[1] + 40 && depois[2] < 200, `${antes} -> ${depois}`)
+  t.conferir('fumaça: não toma o clique do vídeo', !(await p.locator('[data-alvo="b"]').count()))
+  await ir(p, 8); const c = await ver('c'); await t.foto(p, 'previa-fundo-verde'); t.conferir('fundo verde: não tampa a cena e diz onde ver', c && !c.img && /Fogo: veja em "Ver este momento"/.test(c.diz) && c.vis === 'visible', JSON.stringify(c))
+  await ir(p, 11); t.conferir('animação do app: a tela não desenha outra', !(await ver('d'))); await ir(p, 14); t.conferir('multiply', (await ver('e'))?.mistura === 'multiply'); await fechar(p)
+}
+
+const pedirArea = (p, com) => p.evaluate((com) => { window.__area = null; window.dispatchEvent(com ? new CustomEvent('destaq:marcar-area', { detail: { pronto: (a) => { window.__area = a } } }) : new Event('destaq:marcar-area')) }, com)
+const marca = (p) => p.evaluate(() => { const q = document.querySelector('.dc-quadro').getBoundingClientRect(), r = document.querySelector('.dc-marca')?.getBoundingClientRect(); return r && { x: (r.left - q.left) / q.width, y: (r.top - q.top) / q.height, w: r.width / q.width, h: r.height / q.height, q: [q.left, q.top, q.width, q.height] } })
+const desfoques = (p) => p.evaluate(async () => (await (await import('/src/api/destaq.ts')).apiDestaq.abrir('exemplo')).projeto.desfoques)
+const perto = (a, b, f = 0.02) => ['x', 'y', 'w', 'h'].every((k) => Math.abs(a[k] - b[k]) <= f)
+
+const marcar = async () => {      // borrar à mão: arrastar a caixa, os cantos, desenhar outra, teclado, desistir
+  const p = await t.editor({ rota: ROTA + '&base=video&cenario=destaq-limpo' }); await comImagem(p); await ir(p, 2)
+  await mudar(p, [{ op: 'efeito.inserir', tipo: 'zoom', video: 'V1', inicio: 1, fim: 4, intensidade: 'forte' }]); await ir(p, 2)
+  await pedirArea(p, true); await p.locator('.dc-marca').waitFor(); const m0 = await marca(p), [X, Y, W, H] = m0.q
+  t.conferir('marcar: abre com a caixa no meio e o vídeo parado', m0.w > 0.2 && !(await eu(p)).tocando && await p.evaluate(() => document.activeElement.classList.contains('dc-marca'))); t.conferir('marcar: a imagem fica inteira, sem o zoom do efeito', await p.evaluate(() => getComputedStyle(document.querySelector('.dc-camera')).transform === 'none'))
+  await t.foto(p, 'marcar')
+  const puxar = async (de, ate) => { await p.mouse.move(X + de[0] * W, Y + de[1] * H); await p.mouse.down(); await p.mouse.move(X + ate[0] * W, Y + ate[1] * H, { steps: 6 }); await p.mouse.up() }
+  await puxar([m0.x + m0.w / 2, m0.y + m0.h / 2], [m0.x + m0.w / 2 + 0.1, m0.y + m0.h / 2 - 0.2]); const m1 = await marca(p); t.conferir('marcar: arrastar leva a caixa', perto(m1, { ...m0, x: m0.x + 0.1, y: m0.y - 0.2 }), JSON.stringify(m1))
+  await puxar([m1.x + m1.w, m1.y + m1.h], [m1.x + m1.w + 0.1, m1.y + m1.h + 0.1]); const m2 = await marca(p); t.conferir('marcar: o canto muda o tamanho', perto(m2, { ...m1, w: m1.w + 0.1, h: m1.h + 0.1 }), JSON.stringify(m2))
+  await puxar([m2.x, m2.y], [m2.x + 0.05, m2.y + 0.05]); const m3 = await marca(p); t.conferir('marcar: o canto do alto também', perto(m3, { x: m2.x + 0.05, y: m2.y + 0.05, w: m2.w - 0.05, h: m2.h - 0.05 }), JSON.stringify(m3))
+  await puxar([0.1, 0.7], [0.35, 0.9]); const m4 = await marca(p); t.conferir('marcar: arrastar fora desenha outra', perto(m4, { x: 0.1, y: 0.7, w: 0.25, h: 0.2 }), JSON.stringify(m4))
+  await puxar([0.2, 0.8], [-0.6, 2]); const m5 = await marca(p); t.conferir('marcar: não sai do quadro', m5.x > -0.001 && m5.y + m5.h < 1.001 && Math.abs(m5.w - m4.w) < 0.01, JSON.stringify(m5))
+  for (const k of ['ArrowRight', 'Shift+ArrowRight', 'ArrowUp', '+']) await p.keyboard.press(k)
+  const m6 = await marca(p); t.conferir('marcar: setas movem e + aumenta', m6.x > m5.x + 0.03 && m6.w > m5.w * 1.05, JSON.stringify(m6))
+  await p.keyboard.press('s'); await p.keyboard.press(' '); await p.keyboard.press('Delete'); await p.waitForTimeout(200); t.conferir('marcar: as teclas do editor não agem por baixo', !(await eu(p)).tocando && await p.locator('.dc-linha [data-chave^="trecho:"]').count() === 3)
+  await p.keyboard.press('Enter'); await p.waitForTimeout(200); const a = await p.evaluate(() => window.__area); t.conferir('marcar: Enter devolve a área a quem pediu', a && perto(a, m6) && !(await p.locator('.dc-marca').count()) && !(await desfoques(p)).length, JSON.stringify(a))
+  await pedirArea(p, true); await p.locator('.dc-marca').waitFor(); await p.keyboard.press('Escape'); await p.waitForTimeout(150); t.conferir('marcar: Esc desiste, sem área', !(await p.locator('.dc-marca').count()) && await p.evaluate(() => window.__area) === null)
+  await fechar(p)
+}
+
+const borrao = async () => {      // sem ninguém esperando a área: o borrão entra no projeto, aparece no tempo dele, escolhe e apaga
+  const p = await t.editor({ rota: ROTA + '&base=video&cenario=destaq-limpo' }); await comImagem(p); await ir(p, 2)
+  await pedirArea(p, false); await p.locator('.dc-marca').waitFor(); await p.keyboard.press('ArrowDown'); const m = await marca(p); await p.getByRole('button', { name: 'Borrar aqui' }).click()
+  const b = p.locator('.dc-borrao'); await b.waitFor({ timeout: 5000 }); await p.waitForTimeout(300); const [d] = await desfoques(p)
+  t.conferir('borrão: entra por 3 s a partir da agulha', d && Math.abs(d.inicio - 2) < 0.04 && Math.abs(d.fim - 5) < 0.04 && perto(d.quadro, m), JSON.stringify(d)); t.conferir('borrão: já aparece escolhido', await b.getAttribute('data-escolhido') !== null); await t.foto(p, 'borrao')
+  const liso = async () => { const r = await b.boundingBox(), png = (await p.screenshot({ clip: { x: r.x + r.width * 0.25, y: r.y + r.height * 0.25, width: r.width / 2, height: r.height / 2 } })).toString('base64'); return p.evaluate(async (png) => { const im = await createImageBitmap(await (await fetch('data:image/png;base64,' + png)).blob()), c = new OffscreenCanvas(im.width, im.height).getContext('2d'); c.drawImage(im, 0, 0); const q = c.getImageData(0, 0, im.width, im.height).data; let s = 0; for (let y = 0; y < im.height; y++) for (let x = 1; x < im.width; x++) { const k = (y * im.width + x) * 4; s = Math.max(s, Math.abs(q[k + 1] - q[k - 3])) } return s }, png) }
+  const com = await liso(); await p.evaluate(() => { document.querySelector('.dc-borrao').style.backdropFilter = 'none' }); const sem = await liso(); await p.evaluate(() => { document.querySelector('.dc-borrao').style.backdropFilter = '' }); t.conferir('borrão: a imagem embaixo fica borrada', sem > 100 && com < 40, `maior degrau entre dois pontos: ${sem} -> ${com}`)
+  const visto = async (s) => { await ir(p, s); return b.isVisible() }; t.conferir('borrão: só no tempo dele', !(await visto(1.8)) && await visto(2.5) && await visto(4.9) && !(await visto(5.1)))
+  // o zoom leva o borrão junto com a imagem
+  await ir(p, 3); const antes = await b.boundingBox(); await mudar(p, [{ op: 'efeito.inserir', tipo: 'zoom', video: 'V1', inicio: 2, fim: 4.5, intensidade: 'forte' }]); await ir(p, 3); const depois = await b.boundingBox(); t.conferir('borrão: cresce junto com o zoom', Math.abs(depois.width / antes.width - 1.35) < 0.02, (depois.width / antes.width).toFixed(2))
+  await p.keyboard.press('Escape'); await p.waitForTimeout(150); t.conferir('borrão: Esc solta', await b.getAttribute('data-escolhido') === null); await b.click({ position: { x: 20, y: 20 } }); t.conferir('borrão: clicar escolhe, sem tocar', await b.getAttribute('data-escolhido') !== null && !(await eu(p)).tocando)
+  await b.focus(); await p.keyboard.press('Delete'); await p.waitForTimeout(500); t.conferir('borrão: Delete apaga', !(await b.count()) && !(await desfoques(p)).length); await p.keyboard.press('Control+z'); await p.waitForTimeout(600); t.conferir('borrão: Ctrl+Z devolve', await b.count() === 1)
+  await fechar(p)
+}
+
+const marcarTelas = [[1366, 688], [1093, 534], [390, 844], [360, 640], [844, 390]].map(([largura, altura]) => async () => {
+  const dedo = largura < 900, p = await t.editor({ largura, altura, dedo, rota: ROTA + '&base=video&cenario=destaq-limpo' }), nome = `${largura}x${altura}`; await comImagem(p); await ir(p, 2)
+  await pedirArea(p, false); await p.locator('.dc-marca').waitFor(); await p.waitForTimeout(200); await t.foto(p, `marcar-${largura}`)
+  const m = await marca(p), v = await vazando(p), bs = await p.locator('[data-barra-marcar] button').evaluateAll((l) => l.map((b) => { const r = b.getBoundingClientRect(); return [Math.round(r.height), Math.round(r.bottom), Math.round(r.right)] }))
+  t.conferir(`${nome}: marcar cabe`, !v.length && bs.length === 2 && bs.every(([h, b, d]) => b <= altura && d <= largura && (!dedo || h >= 44)) && m.q[1] >= 0 && m.q[1] + m.q[3] <= altura && (largura !== 390 || m.q[3] > 500), `vídeo ${m.q.slice(2).map(Math.round)} botões ${JSON.stringify(bs)} ${v.join(' ')}`)
+  if (dedo) {
+    const [X, Y, W, H] = m.q, cdp = await p.context().newCDPSession(p), toque = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] }), x = X + (m.x + m.w / 2) * W, y = Y + (m.y + m.h / 2) * H
+    await toque('touchStart', x, y); for (let k = 1; k <= 6; k++) await toque('touchMove', x + (k / 6) * 0.1 * W, y + (k / 6) * 0.1 * H); await toque('touchEnd'); await p.waitForTimeout(150); const n = await marca(p)
+    t.conferir(`${nome}: o dedo leva a caixa`, perto(n, { ...m, x: m.x + 0.1, y: m.y + 0.1 }), JSON.stringify(n))
+    const cx = X + (n.x + n.w) * W, cy = Y + (n.y + n.h) * H; await toque('touchStart', cx + 6, cy + 6); for (let k = 1; k <= 6; k++) await toque('touchMove', cx + 6 - (k / 6) * 0.1 * W, cy + 6 - (k / 6) * 0.05 * H); await toque('touchEnd'); await p.waitForTimeout(150); const q = await marca(p)
+    t.conferir(`${nome}: o dedo puxa o canto`, perto(q, { ...n, w: n.w - 0.1, h: n.h - 0.05 }, 0.03), JSON.stringify(q))
+  }
+  await p.getByRole('button', { name: 'Borrar aqui' }).click(); await p.locator('.dc-borrao').waitFor({ timeout: 5000 }); await p.waitForTimeout(400); await t.foto(p, `borrao-${largura}`)
+  t.conferir(`${nome}: voltou ao editor com o borrão`, !(await p.locator('[data-barra-marcar]').count()) && !(await vazando(p)).length); await fechar(p)
+})
 
 const falhou = async () => {      // o som que não abriu uma vez toca na próxima
   const p = await t.editor()
@@ -540,13 +665,13 @@ const gasto = async () => {
 }
 
 const so = (process.env.SO || '').split(',').filter(Boolean)
-const blocos = { cortes, som, partes, partesChegando, velocidade, volumes, sozinho, troca, arrastar, cancelar, ateOFim, apontar, dedo, momento, ruim, efeitos, falhou, fontes }
+const blocos = { cortes, som, partes, partesChegando, velocidade, picotado, volumes, sozinho, troca, arrastar, cancelar, ateOFim, apontar, dedo, momento, ruim, efeitos, numeros, misturas, marcar, borrao, falhou, fontes, marcarTelas: () => emParalelo(marcarTelas, 2) }
 // o que mede tempo roda sozinho; o resto, dois a dois
 if (process.env.FOTOS) await emParalelo(telas, 2)
 else if (so.length) for (const x of so) await (x === 'gasto' ? gasto : blocos[x])()
 else {
-  await cortes(); await som(); await partes(); await partesChegando(); await velocidade(); await volumes()
-  await emParalelo([sozinho, troca, arrastar, cancelar, ateOFim, apontar, dedo, momento, ruim, efeitos, falhou, fontes, ...telas], 3)
+  await cortes(); await som(); await partes(); await partesChegando(); await velocidade(); await picotado(); await volumes()
+  await emParalelo([sozinho, troca, arrastar, cancelar, ateOFim, apontar, dedo, momento, ruim, efeitos, numeros, misturas, marcar, borrao, falhou, fontes, ...marcarTelas, ...telas], 3)
   if (process.env.MEDIR) await gasto()
 }
 if (!process.env.MIDIA_TESTE) fs.rmSync(pasta, { recursive: true, force: true })

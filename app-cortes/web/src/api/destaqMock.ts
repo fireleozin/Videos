@@ -239,6 +239,8 @@ function desfazer(g: Guardado, n: number | null): RespostaOps {
     novo.regras = novo.regras.filter((i) => !alvo.alvos.includes(i.id))
     if (alvo.ops?.some((o) => o.op === 'video.inserir')) novo.trechos = novo.trechos.filter((t) => !alvo.alvos.includes(t.id))
     novo.desfoques = novo.desfoques.filter((i) => !alvo.alvos.includes(i.id))
+    novo.placas_ignoradas = novo.placas_ignoradas.filter((i) => !alvo.alvos.includes(i.id))
+    novo.dados_ignorados = novo.dados_ignorados?.filter((i) => !alvo.alvos.includes(i.id))
     // "mais vídeos": saem os vídeos e tudo o que estava neles
     const fora = new Set(alvo.alvos.filter((id) => novo.videos.some((v) => v.id === id)))
     if (fora.size) {
@@ -469,6 +471,8 @@ function aplicarResposta(g: Guardado, r: RespostaChat, frase: string, por: QuemF
   }
   if (r.tipo === 'aplicado' && r.ops?.length) {
     const s = mudar(g, r.ops, por, frase, r.resumo)
+    // "sempre": o app de verdade guarda a regra no canal e a manda marcada
+    if (r.regra) g.projeto = { ...g.projeto, regras: g.projeto.regras.map((x) => (x.chave === r.regra!.chave ? { ...x, sempre: true } : x)) }
     return { resposta: s.pedido ? { ...r, pedido: s.pedido.n } : { tipo: 'nao_da', resumo: s.recusadas[0].motivo }, pendencia: null }
   }
   if (PERGUNTAS.has(r.tipo)) {
@@ -593,7 +597,9 @@ function tiraDe(v: VideoProj, k: number): TiraMiniaturas {
 const tiras = new Map<string, TiraMiniaturas>()
 function preparoDe(g: Guardado): Preparo {
   const passou = (Date.now() - g.criado) / 1000
-  return Object.fromEntries(g.projeto.videos.map((v, k) => {
+  // a narração gravada vem com o id do item: só ela diz quando acabou de ser ouvida
+  const vozes = Object.entries(falaDasNarracoes(g)).map(([id, f]): [string, PreparoVideo] => [id, { arquivo: 'ok', fala: { estado: f.estado === 'ouvindo' ? 'fazendo' : f.estado, ate_s: f.ate_s }, base: { estado: 'ok', url: null } }])
+  return { ...Object.fromEntries(vozes), ...Object.fromEntries(g.projeto.videos.map((v, k) => {
     const chave = `${g.projeto.id}:${v.id}`
     if (!tiras.has(chave)) tiras.set(chave, tiraDe(v, k))
     const base = { arquivo: v.sumiu ? 'sumiu' as const : 'ok' as const, onda: 'ok' as const, original: { url: MIDIA ? `${MIDIA}${v.id}.mp4` : null }, ...(BASE !== 'video' && MIDIA ? { som: { url: `${MIDIA}${v.id}.m4a` } } : {}), tira: tiras.get(chave) }
@@ -607,7 +613,7 @@ function preparoDe(g: Guardado): Preparo {
     }
     const semFala = g.fala[v.id]?.estado === 'sem_fala'
     return [v.id, { ...base, fala: { estado: semFala ? 'sem_fala' as const : 'ok' as const }, placas: { estado: 'ok' as const }, base: { estado: 'ok' as const, ...baseAte(v, v.dur, g.versoes) } }]
-  }))
+  })) }
 }
 /** A narração gravada também é ouvida (1 s aqui): entra com o id do item, em segundos da própria gravação. */
 function falaDasNarracoes(g: Guardado): Fala {

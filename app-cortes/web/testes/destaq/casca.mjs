@@ -15,7 +15,91 @@ const perder = (p, nome) => p.evaluate(async (nome) => {
 }, nome)
 const sairEVoltar = async (p, meio) => { await p.getByRole('button', { name: 'Projetos' }).click(); await p.waitForTimeout(400); await meio?.(); await p.goBack(); await p.waitForTimeout(700) }
 
+/** as próximas `vezes` respostas de apiDestaq[nome] são um erro (o pedido nem chega ao app) */
+const responderErro = (p, nome, status, vezes, frase = '') => p.evaluate(async ([nome, status, vezes, frase]) => {
+  const { apiDestaq } = await import('/src/api/destaq.ts'), { ErroApi } = await import('/src/api/client.ts'), certo = (window.__certo ??= {})[nome] ??= apiDestaq[nome]
+  let n = vezes; window.__pedidos = 0
+  apiDestaq[nome] = async (...a) => { window.__pedidos++; if (n-- > 0) throw new ErroApi(status, frase); return certo(...a) }
+}, [nome, status, vezes, frase])
+const OCUPADO = 'O app está ocupado. Suas mudanças estão guardadas.'
+const faixa = (p, chave) => p.locator(`[data-faixa="${chave}"]`)
+const salvou = (p) => p.locator('.dc-topo').getByText('Salvo', { exact: true }).waitFor({ state: 'attached', timeout: 15000 }).then(() => true, () => false)
+const dividir = async (p) => { await p.evaluate(() => document.activeElement.blur()); await p.keyboard.press('Shift+ArrowRight'); await p.keyboard.press('s') }
+const ocupados = [
+async () => {        // o app ocupado três vezes: a mudança não some, a tela diz, e entra uma vez só
+  const p = await t.editor(), n = async () => (await projeto(p)).trechos.length, antes = await n()
+  await p.evaluate(() => { window.__destaq.ocupado = 0 }); await responderErro(p, 'ops', 503, 3, 'O projeto está ocupado agora. Tente de novo em alguns segundos.')
+  await dividir(p); await faixa(p, 'ocupado').waitFor({ timeout: 5000 })
+  t.conferir('ocupado (503): a tela diz que está guardado', await faixa(p, 'ocupado').getByText(OCUPADO).isVisible() && await p.locator('.dc-topo').getByText('1 guardada').isVisible()); await t.foto(p, 'ocupado')
+  t.conferir('ocupado 3 vezes: entra sozinha, uma vez só', await salvou(p) && await n() === antes + 1 && !(await faixa(p, 'ocupado').count()), `${antes} -> ${await n()}, ${await p.evaluate(() => window.__pedidos)} idas`)
+  // o cenário do exemplo (três pedidos quaisquer respondem ocupado)
+  await p.evaluate(() => { window.__destaq.ocupado = 3 }); await dividir(p); await p.waitForTimeout(300); t.conferir('ocupado = 3 no exemplo: a mudança entra', await salvou(p) && await n() === antes + 2, await n())
+  // 502 e 504 (o app reiniciando) valem igual; disco cheio leva a frase do app
+  for (const s of [502, 504]) { const x = await n(); await responderErro(p, 'ops', s, 2); await dividir(p); await p.waitForTimeout(300); t.conferir(`${s}: a mudança não se perde`, await salvou(p) && await n() === x + 1) }
+  await responderErro(p, 'ops', 503, 3, 'O disco D: está cheio. Libere espaço e tente de novo.'); await dividir(p); await faixa(p, 'ocupado').waitFor({ timeout: 5000 })
+  t.conferir('disco cheio: a frase do app e a garantia', /disco D: está cheio.*Suas mudanças estão guardadas\./.test(await faixa(p, 'ocupado').textContent()), await faixa(p, 'ocupado').textContent()); await salvou(p)
+  await p.context().close()
+},
+async () => {        // o mesmo para o chat, o cartão, o Desfazer e o Refazer
+  const p = await t.editor({ rota: EX + '?cenario=destaq-limpo' }), conversa = p.getByRole('log', { name: 'Conversa' }), textos = async () => (await projeto(p)).itens.map((i) => i.texto).join()
+  await responderErro(p, 'chat', 503, 3); await pedir(p, 'escreve UM aqui'); await conversa.getByText('O app está ocupado agora').waitFor({ timeout: 5000 }); await t.foto(p, 'ocupado-chat')
+  t.conferir('ocupado: o pedido do chat espera e entra', await salvou(p) && await textos() === 'UM' && !(await conversa.getByText('Não foi.').count()), await textos())
+  await responderErro(p, 'desfazer', 503, 3); await p.getByRole('button', { name: 'Desfazer (Ctrl+Z)' }).click(); await p.waitForTimeout(300); t.conferir('ocupado: o Desfazer espera e vale', await salvou(p) && await textos() === '')
+  await responderErro(p, 'refazer', 503, 3); await p.getByRole('button', { name: 'Refazer (Ctrl+Y)' }).click(); await p.waitForTimeout(300); t.conferir('ocupado: o Refazer espera e vale', await salvou(p) && await textos() === 'UM')
+  await pedir(p, 'corta de 0:10 a 0:40'); await p.waitForTimeout(600); await responderErro(p, 'responder', 503, 3); await conversa.getByRole('button', { name: 'Aplicar', exact: true }).click(); await p.waitForTimeout(300)
+  t.conferir('ocupado: o cartão espera e vale', await salvou(p) && await conversa.getByText('Cortei de 0:10 a 0:40').count() === 1); await p.context().close()
+},
+async () => {        // recarregar com o app ocupado: a fila volta e entra
+  const p = await t.editor({ rota: G }), antes = (await projeto(p)).trechos.length
+  await responderErro(p, 'ops', 503, 99); await responderErro(p, 'chat', 503, 99); await dividir(p); await pedir(p, 'escreve GUARDEI aqui'); await faixa(p, 'ocupado').waitFor({ timeout: 5000 })
+  t.conferir('ocupado: mudança e pedido ficam no navegador', await fila(p) === 2, await fila(p))
+  await p.reload(); await p.waitForSelector('.dc-grade'); const foi = await chegou(p), x = await projeto(p)
+  t.conferir('recarregou no meio do ocupado: entra tudo, uma vez só', foi && x.trechos.length === antes + 1 && x.itens.filter((i) => i.texto === 'GUARDEI').length === 1, `${antes} -> ${x.trechos.length}`); await p.context().close()
+},
+async () => {        // ocupado na hora de abrir: abre sozinho
+  const p = await t.pagina({ rota: '/destaq-cut' }); await p.getByText('Vídeo de sexta').first().waitFor(); await p.waitForTimeout(500); await fecharJanelas(p)
+  await responderErro(p, 'abrir', 503, 5, 'O projeto está ocupado agora.'); await p.getByText('Vídeo de sexta').first().click(); await p.waitForTimeout(900)
+  t.conferir('ocupado ao abrir: ainda "abrindo", sem tela de erro', await p.getByRole('status', { name: 'Abrindo o projeto' }).count() === 1 && !(await p.getByText('Não consegui abrir este projeto').count()))
+  await p.getByText('O projeto abre sozinho assim que der').waitFor({ timeout: 9000 }); t.conferir('demorou: diz, e abre sozinho', await p.waitForSelector('.dc-grade', { timeout: 9000 }).then(() => true, () => false)); await p.context().close()
+},
+async () => {        // 500: tenta algumas vezes; depois avisa, guarda, e a pessoa decide. 4xx de verdade sai da fila com aviso
+  const p = await t.editor({ rota: G }), n = async () => (await projeto(p)).trechos.length, antes = await n()
+  await responderErro(p, 'ops', 500, 2, 'Algo deu errado aqui.'); await dividir(p); await p.waitForTimeout(300); t.conferir('500 duas vezes: entra sozinha', await salvou(p) && await n() === antes + 1)
+  await responderErro(p, 'ops', 500, 99, 'Algo deu errado aqui.'); await dividir(p); await faixa(p, 'naoentrou').waitFor({ timeout: 12000 })
+  const idas = await p.evaluate(() => window.__pedidos); await p.waitForTimeout(1500)
+  t.conferir('500 sempre: para de tentar, avisa e não perde', idas === 4 && await p.evaluate(() => window.__pedidos) === 4 && await fila(p) === 1 && !(await p.locator('.dc-topo').getByText('Salvo', { exact: true }).count()), `${idas} idas, ${await fila(p)} guardada`); await t.foto(p, 'nao-entrou')
+  await responderErro(p, 'ops', 500, 0); await faixa(p, 'naoentrou').getByRole('button', { name: 'Tentar de novo' }).click(); t.conferir('500: "Tentar de novo" guarda', await salvou(p) && await n() === antes + 2 && await fila(p) === 0, `${antes} -> ${await n()}`)
+  await responderErro(p, 'ops', 500, 99); await dividir(p); await faixa(p, 'naoentrou').waitFor({ timeout: 12000 }); await responderErro(p, 'ops', 500, 0); await faixa(p, 'naoentrou').getByRole('button', { name: 'Desistir dela' }).click(); await p.waitForTimeout(500)
+  t.conferir('500: "Desistir dela" destrava o resto', await salvou(p) && await n() === antes + 2 && await fila(p) === 0)
+  await responderErro(p, 'ops', 409, 1, 'O vídeo mudou de lugar.'); await dividir(p); await p.getByText('O vídeo mudou de lugar.').waitFor({ timeout: 5000 }); t.conferir('409: sai da fila, com o aviso', await salvou(p) && await fila(p) === 0 && await n() === antes + 2)
+  await responderErro(p, 'chat', 500, 99, 'Algo deu errado aqui.'); await pedir(p, 'escreve NOVO aqui'); await p.getByText('Não foi.').waitFor({ timeout: 12000 }); await responderErro(p, 'chat', 500, 0); await p.getByRole('log').getByRole('button', { name: 'Tentar de novo' }).click(); await p.waitForTimeout(700)
+  t.conferir('500 no chat: diz que não foi e tenta de novo', (await projeto(p)).itens.some((i) => i.texto === 'NOVO')); await p.context().close()
+},
+...[[1093, 534], [390, 844], [360, 640], [844, 390]].map(([largura, altura]) => async () => {        // os dois avisos cabem em toda tela
+  const p = await t.editor({ largura, altura, dedo: largura < 900 }); await responderErro(p, 'ops', 503, 3); await dividir(p); await faixa(p, 'ocupado').waitFor({ timeout: 5000 }); await t.foto(p, `ocupado-${largura}`); const a = await vazando(p); await salvou(p)
+  await responderErro(p, 'ops', 500, 99); await dividir(p); await faixa(p, 'naoentrou').waitFor({ timeout: 12000 }); await t.foto(p, `nao-entrou-${largura}`)
+  const b = await vazando(p), alt = await faixa(p, 'naoentrou').locator('button').evaluateAll((l) => l.map((x) => Math.round(x.getBoundingClientRect().height)))
+  t.conferir(`${largura}x${altura}: ocupado e "não entrou" cabem`, !a.length && !b.length && (largura > 900 || alt.every((x) => x >= 44)), [...a, ...b, ...alt].join(' ')); await p.context().close()
+}),
+async () => {        // a conta do tempo é a do app quando não há nada a caminho; a agulha não pula; o app avisa quando volta
+  const p = await t.editor({ rota: EX + '?cenario=destaq-limpo' })
+  await p.evaluate(async () => {        // um app que conta 0,5 s a mais: dá para ver de quem é a conta
+    const { apiDestaq } = await import('/src/api/destaq.ts'); window.__estados = 0; window.__mais = 0.5
+    for (const k of ['ops', 'estado', 'chat']) { const certo = apiDestaq[k]; apiDestaq[k] = async (...a) => { if (k === 'estado') window.__estados++; const r = await certo(...a); if (r.tempo && window.__mais) { const u = r.tempo.passadas.at(-1), m = r.tempo.montagem.at(-1); m.fim += window.__mais; u.ate += window.__mais; r.tempo.total_montado += window.__mais; r.tempo.total_final += window.__mais } return r } }
+  })
+  const total = () => p.evaluate(() => window.__previa.duracao), agulha = () => p.evaluate(() => [window.__previa.tempo, window.__previa.origem].join()), t0 = await total()
+  await p.evaluate(() => { document.activeElement.blur(); window.__previa.ir(7) }); await p.waitForTimeout(200); const a0 = await agulha()
+  await p.evaluate(() => { window.__destaq.atraso = 900 }); await p.keyboard.press('s'); await p.waitForTimeout(350); const meio = await total(); await salvou(p); await p.waitForTimeout(150); const fim = await total()
+  t.conferir('tempo: a conta da tela com mudança a caminho, a do app depois', Math.abs(meio - t0) < 0.01 && Math.abs(fim - t0 - 0.5) < 0.01, `${t0} ${meio} ${fim}`); t.conferir('trocar a conta não mexe na agulha', await agulha() === a0, `${a0} | ${await agulha()}`)
+  await p.evaluate(() => { window.__destaq.atraso = null; window.__mais = 0; window.__estados = 0 })
+  await p.evaluate(async () => { const { apiDestaq } = await import('/src/api/destaq.ts'); const r = apiDestaq.ops; apiDestaq.ops = async (...a) => ({ ...await r(...a), voltar_em_s: 1 }) })
+  await dividir(p); await salvou(p); await p.waitForTimeout(500); const cedo = await p.evaluate(() => window.__estados); await p.waitForTimeout(3000)
+  const e = await p.evaluate(() => window.__estados); t.conferir('voltar_em_s: pergunta uma vez, depois desse tempo', cedo === 0 && e === 1, `${cedo} e ${e}`); await p.context().close()
+},
+]
+if (process.env.SO === 'ocupado') { await emParalelo(ocupados, 3); await t.fim() }
 await emParalelo([
+...ocupados,
 ...[[1366, 688], [1920, 1000], [1093, 534], [390, 844], [360, 640]].map(([largura, altura]) => async () => {
   const p = await t.editor({ largura, altura, dedo: largura < 500 })
   const v = await vazando(p)

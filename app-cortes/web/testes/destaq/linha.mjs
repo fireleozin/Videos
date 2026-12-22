@@ -305,6 +305,17 @@ const blocos = {
       const peca = p.getByRole('group', { name: 'Narração, 1 narração' }).locator('[data-chave]'); await peca.waitFor(); await p.waitForTimeout(1500)
       t.conferir('gravação de mais de 15 min: barra lisa, sem abrir o som', !(await peca.locator('[data-onda]').count()) && await p.evaluate(() => window.__abriu) === 0, await p.evaluate(() => window.__abriu)); await p.context().close() }
   },
+  async borrao() {      // o borrão posto à mão, na faixa dos efeitos: arrastar, aparar, teclas, copiar não, apagar e desfazer
+    const p = await t.editor({ rota: '/destaq-cut/exemplo?cenario=destaq-limpo' }), ler = () => p.evaluate(async () => (await (await import('/src/api/destaq.ts')).apiDestaq.abrir('exemplo')).projeto.desfoques)
+    await p.evaluate(async () => { const { apiDestaq: a } = await import('/src/api/destaq.ts'); await a.ops('exemplo', { uid: 'b1', rev_base: 0, por: 'mao', grupo: null, ops: [{ op: 'desfoque.inserir', video: 'V1', inicio: 10, fim: 20, motivo: 'rosto', area_no_quadro: { x: 0.3, y: 0.3, w: 0.3, h: 0.2 } }] }); window.dispatchEvent(new Event('focus')) })
+    const peca = p.getByRole('group', { name: 'Efeitos, 1 efeito' }).locator('[data-chave^="desfoque:"]'); await peca.waitFor(); t.conferir('borrão na faixa dos efeitos, com nome', /^Borrão no rosto, de 0:10,0 a 0:20,0$/.test(await peca.getAttribute('aria-label')), await peca.getAttribute('aria-label'))
+    const a = (await ler())[0]; let c = await peca.boundingBox(); const z = c.width / 10; await puxar(p, c.x + c.width / 2, c.y + 10, 80); await p.waitForTimeout(400); let l = await ler()
+    t.conferir('arrastar leva o borrão inteiro, com a mesma área', l.length === 1 && l[0].inicio > 10 + 40 / z && Math.abs(l[0].fim - l[0].inicio - 10) < 0.02 && l[0].x === a.x && l[0].h === a.h && l[0].motivo === 'rosto', JSON.stringify(l)); t.conferir('continua escolhido depois de mudar', await peca.getAttribute('aria-pressed') === 'true')
+    const b = l[0]; c = await peca.boundingBox(); await puxar(p, c.x + c.width - 4, c.y + 10, -30); await p.waitForTimeout(400); l = await ler(); t.conferir('aparar o fim muda só a duração', l[0].inicio === b.inicio && l[0].fim < b.fim - 15 / z, JSON.stringify(l)); await t.foto(p, 'borrao')
+    const d = l[0]; await p.keyboard.press('.'); await p.keyboard.press('.'); await p.waitForTimeout(500); l = await ler(); t.conferir('tecla . empurra', l.length === 1 && Math.abs(l[0].inicio - d.inicio - 0.2) < 0.02 && await peca.getAttribute('aria-pressed') === 'true', JSON.stringify(l))
+    t.conferir('Copiar apagado, Apagar ligado', await p.getByRole('toolbar', { name: 'Linha do tempo' }).getByRole('button', { name: 'Copiar' }).isDisabled() && await p.getByRole('toolbar', { name: 'Linha do tempo' }).getByRole('button', { name: 'Apagar' }).isEnabled())
+    await p.keyboard.press('Delete'); await p.waitForTimeout(400); t.conferir('Delete apaga o borrão', !(await ler()).length && !(await peca.count())); await p.keyboard.press('Control+z'); await p.waitForTimeout(400); t.conferir('Ctrl+Z devolve', (await ler()).length === 1); await p.context().close()
+  },
   async desempenho() {
     const p = await t.editor({ rota: '/destaq-cut/exemplo?cenario=destaq-longo' })
     await p.waitForTimeout(1200); await t.foto(p, 'longo')

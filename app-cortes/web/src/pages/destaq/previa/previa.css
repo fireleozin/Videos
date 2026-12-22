@@ -5,8 +5,28 @@
 .dc-camada { position: absolute; inset: 0; pointer-events: none; }
 .dc-tira { position: absolute; inset: 0; z-index: 3; overflow: hidden; background: rgb(var(--painel3)); }
 .dc-tira > div { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background-repeat: no-repeat; }
-.dc-continua { position: absolute; left: 6cqw; bottom: 8cqh; padding: 1.6cqw 3.4cqw; background: #e9dfc6; color: #1c1509; font: italic 700 6cqw/1.1 'Instrument Serif', Georgia, serif; transform: skewX(-8deg); }
-.dc-midia { position: absolute; transform: translate(-50%, -50%); }
+.dc-continua { position: absolute; box-sizing: border-box; padding: .28em .5em; overflow: hidden; white-space: nowrap; text-align: center; background: #e9dfc6; color: #1c1509; font: italic 700 6cqw/1.1 'Instrument Serif', Georgia, serif; transform: translateY(-50%) skewX(-8deg); }
+/* cada um com a própria altura na pilha, e a camada sem nenhuma: é o que deixa a fumaça se misturar com o vídeo de baixo */
+.dc-midia { position: absolute; z-index: 2; transform: translate(-50%, -50%); }
+.dc-midia[data-cheia] { inset: 0; width: 100%; height: 100%; transform: none; }
+.dc-midia[data-cheia] > img, .dc-palco .dc-midia[data-cheia] > video { width: 100%; height: 100%; object-fit: cover; }
+.dc-so-no-pronto { position: absolute; left: 50%; bottom: 4%; max-width: 92%; transform: translateX(-50%); padding: 3px 8px; border-radius: 8px; background: rgb(0 0 0 / .72); color: #fff; font-size: max(10px, 1.5cqw); line-height: 1.3; text-align: center; }
+/* borrões à mão: dentro da câmera, para o zoom levar junto */
+.dc-borrao { position: absolute; z-index: 5; border-radius: 4px; -webkit-backdrop-filter: blur(4.5cqmin); backdrop-filter: blur(4.5cqmin); cursor: pointer; outline: 1.5px solid transparent; }
+.dc-borrao:hover { outline-color: rgb(255 255 255 / .75); }
+.dc-borrao:focus-visible { outline: 2px solid rgb(var(--foco)); }
+.dc-borrao[data-escolhido] { outline: 2px solid rgb(var(--primario-borda)); box-shadow: 0 0 0 3px rgb(0 0 0 / .45); }
+.dc-borrao::after { content: ''; position: absolute; top: 50%; left: 50%; width: 100%; height: 100%; min-width: 24px; min-height: 24px; transform: translate(-50%, -50%); }
+@media (pointer: coarse) { .dc-borrao::after { min-width: 44px; min-height: 44px; } }
+/* marcar o que borrar: a imagem fica inteira (sem o zoom do efeito) enquanto a pessoa marca */
+.dc-palco[data-marcando] .dc-camera { transform: none !important; }
+.dc-marcar { position: absolute; inset: 0; z-index: 30; overflow: hidden; cursor: crosshair; touch-action: none; border-radius: inherit; }
+.dc-marca { position: absolute; cursor: move; touch-action: none; border-radius: 4px; outline: 2px solid rgb(var(--primario-borda)); box-shadow: 0 0 0 200vmax rgb(0 0 0 / .5); -webkit-backdrop-filter: blur(4.5cqmin); backdrop-filter: blur(4.5cqmin); }
+.dc-marca:focus-visible { outline: 3px solid rgb(var(--foco)); }
+.dc-canto { position: absolute; width: 18px; height: 18px; border-radius: 999px; touch-action: none; background: rgb(var(--primario-borda)); border: 2px solid rgb(0 0 0 / .7); transform: translate(-50%, -50%); }
+.dc-canto:focus-visible { outline: 3px solid rgb(var(--foco)); }
+.dc-canto::after { content: ''; position: absolute; inset: -10px; }
+@media (pointer: coarse) { .dc-canto { width: 24px; height: 24px; } .dc-canto::after { inset: -12px; } }
 .dc-midia > img, .dc-palco .dc-midia > video { position: static; display: block; width: 100%; height: auto; object-fit: contain; }
 /* caixa em volta de um texto ou meme: some até passar o mouse; o escolhido fica marcado */
 .dc-alvo { position: absolute; z-index: 5; cursor: grab; touch-action: none; border-radius: 6px; outline: 1.5px solid transparent; outline-offset: 0; }
@@ -28,5 +48,6 @@
 [data-formato='horizontal'] .dc-recados { width: auto; max-width: min(340px, 86cqw); left: calc((100cqw - min(100cqw, 100cqh * var(--dc-arn))) / 2 + 8px); top: 8px; }
 .dc-previa { display: flex; min-height: 0; flex: 1 1 0; flex-direction: column; }
 .dc-grade[data-largura='celular'] .dc-previa { flex: none; }
-.dc-previa[data-cheia] { position: fixed; inset: 0; z-index: 35; background: rgb(var(--fundo)); }
-.dc-previa[data-cheia] .dc-tela { height: auto !important; flex: 1 1 0; padding: 12px; }
+/* na janela baixa e no celular a prévia é pequena para marcar: ocupa a tela toda enquanto isso */
+.dc-previa:is([data-cheia], [data-marcando='grande']) { position: fixed; inset: 0; z-index: 35; background: rgb(var(--fundo)); }
+.dc-previa:is([data-cheia], [data-marcando='grande']) .dc-tela { height: auto !important; flex: 1 1 0; padding: 12px; }

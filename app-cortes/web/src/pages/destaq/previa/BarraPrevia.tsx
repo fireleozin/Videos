@@ -7,7 +7,9 @@ import { Botao, BotaoIcone, Deslizante, Interruptor } from '../../../components/
 import { cx, mmss } from '../../../lib/formato'
 import { Balao } from '../Balao'
 import { useEditor } from '../editor'
+import { Colocar } from '../Colocar'
 import { SeloProtecoes } from '../EstadosEditor'
+import { BotaoNome } from '../linha/BotaoNome'
 import { mmssd } from '../nomes'
 
 export const semRoubarFoco = (e: React.MouseEvent) => e.preventDefault()
@@ -57,16 +59,19 @@ export function BarraPrevia({ volume, setVolume, zonas, setZonas, cheia, setChei
   const barraVolume = <Deslizante rotulo="Volume da prévia" valor={volume} min={0} max={100} passo={5} mudar={setVolume} />
   const Som = volume === 0 ? VolumeX : volume < 50 ? Volume1 : Volume2
   const Tocar = <BotaoTocar tocando={tocando} rotulo={tocando ? 'Pausar (Espaço)' : 'Tocar (Espaço)'} desligado={vazio} aoTocar={() => relogio.alternar()} />
-  const Tempo = <span className="num mx-1 whitespace-nowrap text-[13px] text-texto2"><span ref={tempo} className="inline-block min-w-[44px] font-medium text-texto" />{celular ? <span data-total> / {mmss(edl.total_final)}</span> : <> / {mmssd(edl.total_final)}</>}</span>
+  const Tempo = <span className={cx('num mx-1 whitespace-nowrap text-[13px] text-texto2', curto && 'min-w-0 shrink overflow-hidden')}><span ref={tempo} className="inline-block min-w-[44px] font-medium text-texto" />{celular ? <span data-total> / {mmss(edl.total_final)}</span> : <> / {mmssd(edl.total_final)}</>}</span>
+  const conferir = { disabled: vazio, onClick: verMomento, title: 'Mostra 10 segundos com tudo pronto, igual ao vídeo final', 'aria-label': 'Conferir este momento' }
   const tiktok = vertical && <Interruptor rotulo="Mostrar o que os botões do TikTok cobrem" ligado={zonas} mudar={setZonas} />
   if (celular) return (
     <div className="flex h-[52px] shrink-0 items-center gap-1.5 border-t border-linha bg-painel px-2" data-barra-previa>
       {Tocar}{Tempo}
       <span className="flex-1" />
       {!linhaAberta && <span className="dc-so-em-pe"><SeloProtecoes /></span>}
-      <Botao tam="sm" icone={Eye} className="!h-11" disabled={vazio} onClick={verMomento} title="Mostra 10 segundos com tudo pronto, igual ao vídeo final" aria-label="Conferir este momento"><span className="dc-nome">Conferir</span></Botao>
+      <span className="dc-so-em-pe"><Botao tam="sm" icone={Eye} className="!h-11" {...conferir}>Conferir</Botao></span>
+      <span className="dc-so-deitado"><BotaoNome icone={Eye} nome="Conferir" className={linhaAberta ? undefined : 'dc-so-com-lugar'} {...conferir} /></span>
       <BotaoBalao icone={MoreHorizontal} rotulo="Mais opções da prévia" classe={quad} largura={320}>
         <div className="space-y-4">
+          {!linhaAberta && <div className="dc-so-apertado"><Botao tam="lg" icone={Eye} className="w-full" disabled={vazio} onClick={verMomento}>Conferir este momento</Botao></div>}
           {barraVolume}
           {tiktok}
           <Botao tam="lg" icone={cheia ? Minimize : Maximize} className="w-full" onClick={() => setCheia(!cheia)}>{cheia ? 'Sair da tela cheia' : 'Ver em tela cheia'}</Botao>
@@ -74,7 +79,7 @@ export function BarraPrevia({ volume, setVolume, zonas, setZonas, cheia, setChei
         </div>
       </BotaoBalao>
       {linhaAberta ? <BotaoIcone icone={ChevronDown} rotulo="Fechar a linha do tempo" aria-expanded className={quad} onClick={() => abrirLinha(false)} />
-        : <span className="dc-so-deitado"><Botao tam="sm" icone={GanttChart} className="!h-11" aria-label="Abrir a linha do tempo" aria-expanded={false} onClick={() => abrirLinha(true)}><span className="dc-nome">Editar</span></Botao></span>}
+        : <span className="dc-so-deitado"><Colocar /><BotaoNome icone={GanttChart} nome="Editar" aria-label="Editar: abrir a linha do tempo" aria-expanded={false} onClick={() => abrirLinha(true)} /></span>}
     </div>
   )
   return (

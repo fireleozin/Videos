@@ -2,19 +2,19 @@
 // data-alca), então uma peça só é redesenhada quando ela mesma muda.
 import { memo, useLayoutEffect, useRef } from 'react'
 import {
-  Clapperboard, CloudOff, EyeOff, FastForward, Flame, Gauge, Hourglass, Image, Laugh, Mic, Music, Repeat, Scissors, Shuffle, Snowflake, Type, Vibrate, Volume2, ZoomIn,
+  Clapperboard, CloudOff, Droplets, EyeOff, FastForward, Flame, Gauge, Hourglass, Image, Laugh, Mic, Music, Repeat, Scissors, Shuffle, Snowflake, Type, Vibrate, Volume2, ZoomIn,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { Item } from '../../../api/tiposDestaq'
 import { cx } from '../../../lib/formato'
-import { duracao, ehNarracao, plural } from '../nomes'
+import { duracao, ehNarracao, fraseNaoBaixou, plural } from '../nomes'
 import { desenharOnda, pincel } from './desenho'
 import type { CorDoTema } from './desenho'
 
 export type FaixaPeca = 'narracao' | 'texto' | 'efeito' | 'midia' | 'musica'
 export const ICONE_ITEM: Record<string, LucideIcon> = {
   texto: Type, zoom: ZoomIn, tremor: Vibrate, congelar: Snowflake, velocidade: Gauge, acelerado: FastForward, replay: Repeat, transicao: Shuffle, raiva: Flame,
-  continua: Clapperboard, video: Laugh, imagem: Image, som: Volume2, musica: Music, narracao: Mic,
+  continua: Clapperboard, video: Laugh, imagem: Image, som: Volume2, musica: Music, narracao: Mic, desfoque: Droplets,
 }
 export const iconeDe = (i: Item) => (ehNarracao(i) ? 'narracao' : i.tipo === 'midia' ? i.midia ?? 'video' : i.tipo === 'velocidade' && (i.velocidade ?? 0.5) > 1 ? 'acelerado' : i.tipo)
 const COR: Record<FaixaPeca, string> = {
@@ -60,7 +60,7 @@ export const Peca = memo(function Peca({ chave, faixa, icone, nome, aria, x, w, 
   const Icone = desligado ? EyeOff : ICONE_ITEM[icone] ?? Type
   const fora = w < (dedo ? 76 : 32)
   return (
-    <div role="button" data-chave={chave} tabIndex={tab ? 0 : -1} aria-pressed={escolhido} aria-label={aria} title={dedo ? undefined : esperando ? `${nome} (esperando o arquivo)` : falhou ? `${nome} (não baixou)` : nome}
+    <div role="button" data-chave={chave} tabIndex={tab ? 0 : -1} aria-pressed={escolhido} aria-label={aria} title={dedo ? undefined : esperando ? `${nome} (esperando o arquivo)` : falhou ? fraseNaoBaixou(nome) : nome}
       className={cx('group absolute flex cursor-grab select-none items-center rounded-md border text-[12px] font-medium leading-none text-texto', COR[faixa],
         escolhido ? 'z-[6] !border-primario-borda shadow-[0_0_0_1px_rgb(var(--primario-borda))]' : 'hover:brightness-110',
         desligado && 'border-dashed opacity-60', esperando && 'border-dashed !border-atencao', falhou && 'border-dashed !border-erro')}

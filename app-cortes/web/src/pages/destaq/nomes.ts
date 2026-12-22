@@ -1,5 +1,5 @@
 // Nomes que a pessoa lê, num lugar só.
-import type { Item, TipoItem } from '../../api/tiposDestaq'
+import type { Desfoque, Item, TipoItem } from '../../api/tiposDestaq'
 
 export const NOME_TIPO: Record<TipoItem, string> = {
   texto: 'Texto', midia: 'Meme', zoom: 'Zoom', tremor: 'Tremor', congelar: 'Congelar', velocidade: 'Velocidade', replay: 'Replay', transicao: 'Transição', raiva: 'Raiva', continua: 'To be continued',
@@ -13,6 +13,8 @@ export function nomeItem(i: Item): string {
   if (i.tipo === 'velocidade') return (i.velocidade ?? 0.5) < 1 ? `Câmera lenta ${vel(i.velocidade)}` : `Acelerado ${vel(i.velocidade)}`
   return NOME_TIPO[i.tipo] ?? 'Item'
 }
+/** borrão posto à mão */
+export const nomeDesfoque = (d: Pick<Desfoque, 'motivo'>) => ({ rosto: 'Borrão no rosto', placa: 'Borrão na placa', tela: 'Borrão na tela', documento: 'Borrão no documento' } as Record<string, string>)[d.motivo] ?? 'Borrão'
 /** 83.42 → "1:23,4" (com `h` quando passa de uma hora) */
 export function mmssd(s: number): string {
   const d = Math.max(0, Math.round(s * 10)), t = Math.floor(d / 10), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60)
@@ -29,3 +31,4 @@ export function duracao(s: number): string {
   return t < 60 ? `${t} s` : t % 60 ? `${Math.floor(t / 60)} min ${t % 60} s` : `${t / 60} min`
 }
 export const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`
+export const fraseNaoBaixou = (nome: string) => `Não consegui baixar "${nome}". O vídeo sai sem ele.`

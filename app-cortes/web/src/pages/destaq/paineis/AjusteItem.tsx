@@ -1,15 +1,16 @@
 // Ajustes de texto, efeito e meme.
 import { useEffect, useRef, useState } from 'react'
-import { Gauge, Mic, Move, Music, Repeat, RotateCcw, Smile, Snowflake, Sparkles, Type, Vibrate, ZoomIn } from 'lucide-react'
+import { Gauge, Mic, Move, Music, Repeat, Smile, Snowflake, Sparkles, Type, Vibrate, ZoomIn } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { Item, OpcaoAcervo, Pos } from '../../../api/tiposDestaq'
 import { Aviso, Botao, Deslizante, Ficha, Interruptor, Modal, Segmentado } from '../../../components/ui'
 import { cx } from '../../../lib/formato'
 import { setasRadio } from '../../../lib/teclado'
 import { useEditor } from '../editor'
-import { NOME_TIPO, duracao, ehNarracao, nomeItem } from '../nomes'
+import { NOME_TIPO, duracao, ehNarracao, fraseNaoBaixou, nomeItem } from '../nomes'
 import { ListaAcervo } from './Acervo'
 import { DoMeuPc } from './DoMeuPc'
+import { AVISO_TROCAR, BotoesNaoBaixou, pegarTroca } from './NaoBaixou'
 import { Cores, DeslizanteOp, Linha, Secao, paraEscrever, porEEscolher, useGrupo, useLegendaDoCanal, useLento } from './comum'
 import { Moldura, TempoNarracao, Tempos, r3 } from './Moldura'
 import { temLugar } from '../../../lib/destaq/edl.ts'
@@ -221,6 +222,13 @@ const volume = (db: number) => `${Math.round(10 ** (db / 20) * 100)}%`
 function AjusteMidia({ item, mudar }: P) {
   const [trocar, setTrocar] = useState(false)
   const { largura } = useEditor()
+  // "Trocar" pedido na linha do tempo ou em Gerar
+  useEffect(() => {
+    const f = () => { if (pegarTroca(item.id)) setTrocar(true) }
+    f()
+    window.addEventListener(AVISO_TROCAR, f)
+    return () => window.removeEventListener(AVISO_TROCAR, f)
+  }, [item.id])
   const narracao = ehNarracao(item), visual = item.midia !== 'som', som = item.midia !== 'imagem'
   const comeco = item.comeco ?? 0
   const usar = (x: OpcaoAcervo, baixar: boolean) => { setTrocar(false); mudar({ origem: x.origem, ref: x.ref, nome: x.nome, midia: x.midia, comeco: 0, estado: baixar ? 'esperando' : 'pronto', ...(x.dur && temLugar(item) ? { fim: item.inicio + Math.max(0.2, x.dur) } : {}) }) }
@@ -229,9 +237,9 @@ function AjusteMidia({ item, mudar }: P) {
       <Secao>
         {item.estado === 'esperando' && <Aviso titulo="Baixando">Entra no vídeo assim que chegar. Se você gerar antes, o vídeo sai sem ele.</Aviso>}
         {item.estado === 'erro' && (
-          <Aviso tipo="erro" titulo="Não baixou">
-            O arquivo não chegou. Se você gerar assim, o vídeo sai sem ele.
-            <Botao tam="sm" className="mt-2 w-full" icone={RotateCcw} onClick={() => mudar({ ref: item.ref, estado: 'esperando' })}>Tentar de novo</Botao>
+          <Aviso tipo="erro">
+            {fraseNaoBaixou(nomeItem(item))}
+            <span className="mt-2 flex flex-wrap gap-1.5"><BotoesNaoBaixou item={item} /></span>
           </Aviso>
         )}
         {visual && <Posicao item={item} mudar={mudar} auto />}
@@ -240,7 +248,7 @@ function AjusteMidia({ item, mudar }: P) {
         {som && !item.mudo && <DeslizanteOp rotulo="Volume" valor={item.volume_db ?? 0} min={-24} max={12} mostrar={volume} mudar={(volume_db) => mudar({ volume_db })} />}
         {narracao && <DeslizanteOp rotulo="Som do vídeo enquanto ela toca" valor={item.abaixar_original_db ?? 0} min={-40} max={0} mostrar={(v) => (v <= -40 ? 'sem som' : v === 0 ? 'normal' : volume(v))} mudar={(v) => mudar({ abaixar_original_db: v <= -40 ? -60 : v })} />}
         {som && <DeslizanteOp rotulo="Pula o começo" valor={comeco} min={0} max={Math.max(10, Math.ceil(comeco))} passo={0.1} mostrar={(v) => (v ? duracao(v) : 'não')} mudar={(v) => mudar({ comeco: v })} />}
-        {!narracao && <Botao tam="sm" className="w-full" onClick={() => setTrocar(true)}>Trocar por outro</Botao>}
+        {!narracao && item.estado !== 'erro' && <Botao tam="sm" className="w-full" onClick={() => setTrocar(true)}>Trocar por outro</Botao>}
       </Secao>
       <Modal aberto={trocar} fechar={() => setTrocar(false)} titulo={visual ? 'Trocar por outro meme' : 'Trocar por outro som'} semPadding>
         <div className="flex h-[min(60dvh,480px)] flex-col pt-3">

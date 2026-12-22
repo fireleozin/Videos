@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { LocateFixed, MicOff } from 'lucide-react'
 import { Botao, ErroCarregar, Esqueleto, Vazio } from '../../components/ui'
-import { apiDestaq } from '../../api/destaq'
 import { useEditor } from './editor'
 import { paraOrigem } from '../../lib/destaq/edl.ts'
 import { semFoco } from './paineis/comum'
@@ -202,24 +201,16 @@ export function PainelFala() {
   )
 }
 
-/** O app avisa quando a fala de um vídeo cresce, mas não a de uma gravação: com a Fala aberta, pergunta de tempos em tempos,
- *  cada vez mais devagar, e só refaz o texto quando alguma terminou. */
+/** Cada narração vem no `preparo` com o andamento dela, igual a um vídeo: quem pergunta é só o /estado, enquanto ela é ouvida.
+ *  Aqui, uma vez por gravação que apareceu sem fala: serve para o app começar a contar dela. */
 function useNarracaoOuvida() {
-  const { projeto, fala, controle } = useEditor()
-  const falta = (f: typeof fala, id: string) => !f?.[id] || f[id].estado === 'ouvindo'
-  const lista = fala ? narracoesDe(projeto).filter((i) => !i.id.startsWith('tmp-') && falta(fala, i.id)).map((i) => i.id).join() : ''
+  const { projeto, fala, preparo, controle } = useEditor()
+  const vistas = useRef(new Set<string>())
+  const novas = fala ? narracoesDe(projeto).filter((i) => !i.id.startsWith('tmp-') && !preparo[i.id] && (fala[i.id]?.estado ?? 'ouvindo') === 'ouvindo').map((i) => i.id).join() : ''
   useEffect(() => {
-    if (!lista) return
-    let t: ReturnType<typeof setTimeout>, espera = 1500, vivo = true
-    const ver = async () => {
-      const f = await apiDestaq.fala(projeto.id).catch(() => null)
-      if (!vivo) return
-      if (f && lista.split(',').some((id) => !falta(f, id))) { void controle.buscarFala(); return }
-      espera = Math.min(15000, espera * 1.5)
-      t = setTimeout(() => void ver(), espera)
-    }
-    t = setTimeout(() => void ver(), espera)
-    return () => { vivo = false; clearTimeout(t) }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lista, projeto.id, controle])
+    const l = novas ? novas.split(',').filter((id) => !vistas.current.has(id)) : []
+    if (!l.length) return
+    l.forEach((id) => vistas.current.add(id))
+    void controle.consultar()
+  }, [novas, controle])
 }
