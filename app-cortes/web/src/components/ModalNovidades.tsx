@@ -13,7 +13,7 @@ import { cx } from '../lib/formato'
 import { IconeAntigo, IconeDestaq, LogoDestaq, SLOGAN } from './LogoDestaq'
 
 /** Versões com novidades, em ordem. A janela abre sozinha quando o app passa para uma versão mais nova que a última vista. */
-export const VERSOES_NOVIDADES = ['1.4.0', '1.4.1', '1.5.0', '1.6.0', '1.6.1', '1.6.2', '1.6.3', '1.7.0', '1.7.1', '1.7.2', '1.7.3', '1.7.4'] as const
+export const VERSOES_NOVIDADES = ['1.4.0', '1.4.1', '1.5.0', '1.6.0', '1.6.1', '1.6.2', '1.6.3', '1.7.0', '1.7.1', '1.7.2', '1.7.3', '1.7.4', '1.7.5'] as const
 type VersaoNovidade = (typeof VERSOES_NOVIDADES)[number]
 /** A versão mais nova com novidades. */
 export const VERSAO_NOVIDADES: VersaoNovidade = VERSOES_NOVIDADES[VERSOES_NOVIDADES.length - 1]
@@ -79,6 +79,11 @@ const DESTAQUES: Novidade[] = [
 const VERSAO_NOME_NOVO: VersaoNovidade = '1.7.0'
 
 export const NOVIDADES: Novidade[] = [
+  // 1.7.5 — a revisão começa pelos cortes e o menu ficou curto
+  { versao: '1.7.5', icone: Scissors, titulo: 'A revisão abre direto nos cortes', onde: 'revisao',
+    texto: 'Música, busca na fala, pedido, selo e corte à mão ficam no botão “Opções do lote”, em cima dos cortes.' },
+  { versao: '1.7.5', icone: Layers, titulo: 'Menu mais curto', onde: '/',
+    texto: 'Memes, Música, Efeitos prontos, Clonar voz e Referências ficam em “Extras”, no fim do menu. Nada foi removido.' },
   // 1.7.4 — canal novo começa simples (decisão da dona, 21/12); vídeo longo sem IA com título da própria fala
   { versao: '1.7.4', icone: ShieldCheck, titulo: 'Canal novo começa simples', onde: '/configuracoes?aba=canal#privacidade',
     texto: 'Só o nome de outras pessoas já sai com bipe. Placas, bipe no palavrão e rostos: ligue o que quiser em Privacidade.',

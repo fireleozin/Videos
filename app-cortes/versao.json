@@ -1,11 +1,10 @@
 {
-  "versao": "1.7.4",
-  "commit": "0986eae0b0edf3ab8b2d3da6d6c35d0d363d8c68",
+  "versao": "1.7.5",
+  "commit": "",
   "data": "2026-12-22",
   "novidades": [
-    "Destaq (antes \"Estúdio de Cortes\"): canal novo começa simples. Só o nome de outras pessoas já sai com bipe; placas, bipe no palavrão e rostos você liga em Privacidade.",
-    "Vídeo longo sem IA: nos canais novos, os títulos e a descrição saem do que foi dito no vídeo.",
-    "Vale também nos canais já criados: o bipe fica em cima do palavrão até o fim, mesmo em vídeo longo com centenas de cortes; placa bem perto da câmera sai borrada para quem baixou o detector de placas melhor; borrão do rosto mais suave e bipe no celular falado com o 9 separado (“11 9 8765…”).",
-    "A primeira geração de cada lote depois de atualizar pode demorar um pouco mais (o app procura as placas de novo)."
+    "Destaq mais simples de revisar: a tela abre direto nos cortes. Música, busca na fala, pedido e corte à mão ficam no botão \"Opções do lote\".",
+    "Menu mais curto: Memes, Música, Efeitos prontos, Clonar voz e Referências ficam em \"Extras\". Nada foi removido.",
+    "A descrição do post aparece resumida em cada corte; clique nela para mudar."
   ]
 }
