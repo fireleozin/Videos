@@ -1390,7 +1390,7 @@ def _sem_prova(le: Leitura) -> list:
                 "aspas" for t in le.t) and re.search(
                 r" nao$|^(o|a|os|as) \w+ (\w+ )?d[aeo]s? ", V.norma_sp(txt)):
             falta("Pode ser que o texto não seja bem esse", f)
-        if f.novo and f.b - f.a > 10 and re.search(r" ate ", n) and not re.search(
+        if f.novo and None not in (f.a, f.b) and f.b - f.a > 10 and re.search(r" ate ", n) and not re.search(
                 r" (de|do|da|desde|aqui|daqui|entre|a partir|comeco|inicio) .*ate ", n) and f.nome != "texto.inserir":
             falta("Não sei de onde começa", f)
         if f.nome == "regra.definir" and re.search(r" (so|somente|apenas) (aqui|ali|ness[ea]|no|na|quando) ", n):
@@ -1821,7 +1821,85 @@ def freio(frase: str, r: dict, ctx: dict) -> dict:
     if falta:
         r = {**r, "partes": [_so_cartao(x, ctx, falta) for x in r["partes"]]} if r["partes"] else _so_cartao(r, ctx,
                 falta)
-    return _descrito(frase, n, r, ctx)
+    return _descrito(frase, n, _no_que_existe(frase, n, r, ctx), ctx)
+
+
+_CRIA_MAIS = re.compile(
+        r" (outr[oa]s?|mais um|mais uma|de "
+                r"novo|novamente|tambem|novo|nova|copia|copiar|duplica\w*|repet\w+|igual|escrev\w+|escrito) ")
+_E_JEITO = re.compile(
+    r"(?i)(de |em |com )?(a |uma |o |um "
+            r")?(letras?|cor|cores|fonte|tamanho|mais|menos|maior|menor|grande|pequen\w+|gigante|cima|baixo|embaixo|"
+    r"meio|centro|canto|lado|topo|esquerda|direita|tr[aá]s|frente|antes|depois|negrito|fundo|\d+:\d\d|\d+ "
+            r"seg\w+|" + "|".join(V.CORES) + r")\b.*")
+
+
+def apontados(frase: str, ctx: dict) -> list:
+    """[(item, pedaço da frase)] do que JÁ EXISTE e a frase aponta: o texto dele, "o zoom do 1:40", "esse texto"."""
+    achou, itens = [], [x for x in ctx["projeto"].get("itens") or [] if x.get("inicio") is not None]
+    for x in itens:
+        nome = str((x.get("texto") if x.get("tipo") == "texto" else x.get("nome")) or "")
+        ws = [re.escape(w) for w in nome.split()]
+        m = re.search(r"(?i)(?<!\w)(?:(?:o|a|os|as|ess[ea]|aquel[ea]) )?(?:(?:texto|t[ií]tulo|som|meme|emoji) "
+                r")?[\"“]?" + r"\s+".join(
+            ws) + r"[\"”]?(?!\w)", frase) if len(nome) > 1 else None
+        cria = m and not re.match(r"(?i)(o|a|os|as|ess[ea]|aquel[ea]) ", m.group(0)) and re.search(
+            # "bota palmas no final": é mais uma
+            r"(?i)\b(bot\w+|coloc\w+|p[oõ]e|ponha|inser\w+|adicion\w+|tac\w+|met\w+)\b", frase)
+        cria = cria or m and m.start() == 0 and re.match(
+            r"(?i)(texto|t[ií]tulo|som|meme|emoji) ", m.group(0)) and re.match(
+            r"(?i) (no|na|em|quando|aqui|aos?)\b", frase[m.end():])                    # "título dia 12 no começo"
+        gruda = m and re.match(r" (?=[A-ZÀ-Ú]{2})", frase[m.end():])                       # "FAROFA NÃO" é outro texto
+        if m and not cria and not gruda and frase[:m.start()].count('"') % 2 == 0 and not re.search(
+                r"(?i)\b(no|na|em|quando|fal\w+|dig\w+|diss\w+|por|pra|para)\s*$", frase[:m.start()]):
+            achou.append((x, m.group(0)))
+    tipo = r"(zoom|texto|t[ií]tulo|tremida|tremor|som|meme|efeito|emoji|risada|replay)"
+    for m in re.finditer(
+                r"(?i)\b(?:[oa]|ess[ea]) " + tipo + r" (?:d[eoa]s?|que (?:t[aá]|est[aá]) (?:em|n[oa]s?|aos?)) "
+                        r"(?:minuto )?(\d+):(\d\d)", frase):
+        t, tipos = int(m.group(2)) * 60 + int(m.group(3)), _tipos([V.norma(m.group(1))]) or {"midia"}
+        if V.norma(m.group(1)) == "efeito":
+            tipos = set(O.EFEITOS)
+        achou += [(x, m.group(0)) for x in itens if x["tipo"] in tipos and abs((A.para_final(
+            ctx, x["video"], _n(x["inicio"])) or -9.0) - t) < 2.1]
+    m = re.search(r"(?i)\b(?:(?:ess[ea]|est[ea]) " + tipo + r"(?: d[eo] antes)?|[oa] d[eo] antes)(?!\w)", frase)
+    if m and not achou:
+        tipos = _tipos([V.norma(m.group(1))]) or {"midia"} if m.group(1) else None
+        x = next((x for i in (ctx.get("selecionado"), ctx.get("ultimo")) for x in itens if x["id"] == i and (
+            not tipos or x["tipo"] in tipos)), None)
+        unico = [x for x in itens if tipos and x["tipo"] in tipos]
+        x = x or (unico[0] if len(unico) == 1 else None)
+        achou += [(x, m.group(0))] if x else []
+    return achou
+
+
+def _no_que_existe(frase: str, n: str, r: dict, ctx: dict) -> dict:
+    """A frase aponta um item que já existe: direto, só operação com o `id` dele. Criar outro é cartão,
+    com a proposta de mover o que existe. Texto novo que é cor, tamanho, lugar ou tempo nunca vira o texto."""
+    for x in r["partes"] or [r]:
+        for o in x["ops"] if x["tipo"] in ("aplicado", "confirmar") else ():
+            if o["op"] == "texto.mudar" and _E_JEITO.fullmatch(str(o.get("texto") or "")) and not str(o[
+                        "texto"]).isupper():
+                item = A.item(ctx, o["id"]) or {}
+                x.update({**_qual_e(f"O que muda no texto “{item.get(
+                        'texto')}”? Diga a cor, o tamanho, o lugar ou o tempo.",
+                                    f"deixa o texto {item.get('texto')} …", ctx), "resumo": "", "ir_para": None})
+                return r
+    xs = [x for x, _p in apontados(frase, ctx)]
+    diretas = [o for x in r["partes"] or [r] if x["tipo"] == "aplicado" for o in x["ops"]]
+    ids = {x["id"] for x in xs}
+    if not xs or not diretas or _CRIA_MAIS.search(n) or any(o.get("id") in ids for o in diretas) or re.search(
+            r" (legenda|musica|video|voz|volume) ", n):
+        return r
+    novo = next((o for o in diretas if str(o["op"]).endswith(".inserir") and o.get("inicio") is not None), None)
+    if novo and len(ids) == 1:
+        x = xs[0]
+        op = {"op": "item.mover", "id": x["id"], **A.janela(ctx, novo["video"], _n(novo["inicio"]), _n(x["fim"]) - _n(
+                x["inicio"]))}
+        return _cartao(f"Entendi: {descrever(op, ctx)}. Se é para criar mais um, diga “outro”. Faço assim?", [op])
+    falta = _dizer([y for y in _coisas(ctx) if y[0] in ids], ctx)
+    return {**r, "partes": [_so_cartao(x, ctx, falta) for x in r["partes"]]} if r["partes"] else _so_cartao(r, ctx,
+                falta)
 
 
 def _so_cartao(x: dict, ctx: dict, falta: str = "") -> dict:
@@ -1896,8 +1974,10 @@ def conferir(frase, resposta, ctx):
     """A resposta do intérprete, ou uma pergunta no lugar dela quando a frase não diz isso. Nunca quebra."""
     try:
         return _conferir(frase, resposta, ctx)
-    except Exception:  # noqa: BLE001  (nunca derruba o chat; os testes chamam `_conferir` e veem o erro)
-        return resposta
+    except Exception:  # noqa: BLE001  (não derruba o chat, e sem conferir nada sai direto; os testes veem o erro)
+        return {**resposta, "tipo": "confirmar", "resumo": f"{resposta['resumo'].rstrip(
+                '.')}: faço isso?"} if isinstance(
+            resposta, dict) and resposta.get("tipo") == "aplicado" else resposta
 
 
 def _conferir(frase, resposta, ctx):

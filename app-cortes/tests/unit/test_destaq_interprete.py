@@ -2675,7 +2675,7 @@ def test_cartao_com_uma_opcao_para_baixar_e_cartao_torto():
 
 def test_o_segundo_leitor_da_a_ultima_palavra(monkeypatch, com_conferencia):
     vistos, falso = [], type(sys)("cortes_app.destaq.conferencia")
-    falso.freio = lambda frase, r, ctx: r
+    falso.freio, falso.apontados = lambda frase, r, ctx: r, lambda *_a: []
     falso.conferir = lambda frase, r, ctx: vistos.append(frase) or {**r, "resumo": "conferido"}
     monkeypatch.setitem(sys.modules, falso.__name__, falso)
     monkeypatch.setattr(sys.modules["cortes_app.destaq"], "conferencia", falso, raising=False)
@@ -3277,3 +3277,187 @@ def test_todo_cartao_que_fala_de_um_lugar_leva_ate_la(com_conferencia):
             elif any(A.item(CTX[ctx], o.get("id")) for o in x["ops"]):
                 assert x["ir_para"], f
     assert n > 100
+
+
+# ------------------------------------------------------------------ desfazer citado, corrigir no meio, vídeo sem a palavra "vídeo"
+@pytest.mark.parametrize("cita, qual", [
+    ("a cor", "legenda verde"), ("o verde", "legenda verde"), ("o tamanho", "legenda maior"), ("a legenda verde", "legenda verde"),
+    ("a legenda", None), ("o zoom", None), ("a música", None), ("o texto", None), ("a risada", None)])
+@pytest.mark.parametrize("verbo", ["desfaz", "cancela", "desfaça"])
+def test_desfazer_o_que_foi_citado(verbo, cita, qual, com_conferencia):
+    r, c = _conversa("reforma", "legenda verde", "legenda maior")
+    r = I.interpretar(f"{verbo} {cita}", c)
+    frase = {x["n"]: x["frase"] for x in c["projeto"]["pedidos"]}
+    agora = [b for b in r["botoes"] if b.get("agora")]
+    assert r["tipo"] == "controle" and all(b["id"] == "desfazer" for b in r["botoes"])
+    if qual:
+        assert [frase[b["n"]] for b in r["botoes"]] == [qual]
+    else:
+        assert not agora and len(r["botoes"]) == 2 and all(b["rotulo"].startswith("Desfazer: Legenda") for b in r["botoes"])
+
+
+@pytest.mark.parametrize("liga", [", não, ", ", quer dizer, ", ", aliás, ", ", digo, ", ", ou melhor, ", " quer dizer ", ". Não, "])
+def test_corrigir_no_meio_vale_o_que_vem_depois(liga, com_conferencia):
+    for a, b, quer in (("legenda amarela", "azul", {"valor": "#3FA9FF"}), ("bota um zoom em 1:00", "em 2:00", {"inicio": 120.0}),
+                       ("escreve OI", "OLÁ", {"texto": "OLÁ"}), ("tira o zoom", "a risada", {"id": "i3"}),
+                       ("corta de 1:00 a 1:10", "de 1:00 a 1:05", {"fim": 65.0}), ("legenda verde", "legenda maior", {"valor": 120})):
+        r = I.interpretar(a + liga + b, CTX["motorista"])
+        assert len(r["ops"]) == 1 and quer.items() <= r["ops"][0].items(), (a + liga + b, r["ops"])
+
+
+@pytest.mark.parametrize("frase, videos", [
+    ("coloca um zoom no início do primeiro e do terceiro", ["V1", "V3"]), ("tira o som do primeiro e do segundo", ["V1", "V2"]),
+    ("acelera o segundo", ["V2"]), ("zoom no final do segundo", ["V2"]), ("zoom no início do último", ["V3"]),
+    ("bota risada no início do último", ["V3"]), ("escreve OI no início do segundo", ["V2"])])
+def test_ordinal_sem_a_palavra_video(frase, videos, com_conferencia):
+    r = I.interpretar(frase, CTX["motorista"])
+    ops = r["ops"] or r["opcoes"][0]["ops"]
+    assert [o["video"] for o in ops] == videos and (len(videos) == 1 or r["tipo"] == "confirmar")
+
+
+@pytest.mark.parametrize("verbo", ["escreve", "coloca", "coloca na tela", "bota", "mostra"])
+def test_escrever_quanto_qual_quando_onde_pergunta(verbo, com_conferencia):
+    for x in ("quantos acordes são", "quantas semanas eu levei", "quanto eu gastei", "quanta gente veio", "qual é o carro",
+              "quais são as regras", "onde foi", "quando começou"):
+        r = I.interpretar(f"{verbo} {x}", CTX["festa"])
+        assert r["tipo"] == "completar" and not r["ops"], (verbo, x, r)
+    assert _diretos(I.interpretar("escreve QUANTO CUSTA", CTX["festa"]))
+
+
+def test_terminar_num_tempo_e_cortar_e_recusa_fecha(com_conferencia):
+    for f in ("termina o vídeo em 4:00", "finaliza o vídeo no minuto 4", "encerra o vídeo em 4:00"):
+        r = I.interpretar(f, CTX["motorista"])
+        assert r["tipo"] == "confirmar" and r["ops"][0] == {"op": "trecho.cortar", "video": "V1", "inicio": 240.0, "fim": 508.2}, f
+    assert K.responder_pendencia(_q("tira os textos"), "não, deixa os textos") == {"opcao": "nao"}
+
+
+# ------------------------------------------------------------------ freio 6: apontou o que existe, só mexe nele
+_ITEM = (("motorista", "o META BATIDA", "i4"), ("motorista", "o texto dia 12", "i1"), ("motorista", "o zoom do 2:38", "i2"),
+         ("jogos", "o VITÓRIA", "i3"), ("gato", "a PAÇOCA", "i2"), ("reforma", "o ANTES", "i1"), ("curso", "o 5 ERROS", "i1"),
+         ("festa", "o 6 ANOS", "i1"), ("treino", "o DIA 30", "i1"), ("pesca", "o zoom do 3:00", "i2"))
+_MOVE = ("põe {} três segundos mais tarde", "bota {} 2 segundos antes", "coloca {} um segundo pra frente", "passa {} para 1:50",
+         "move {} pra 0:50", "leva {} para 1:10", "joga {} 5 segundos depois", "empurra {} dois segundos pra frente",
+         "puxa {} 1 segundo pra trás", "atrasa {} 2 segundos", "adianta {} um segundo", "muda {} pra 0:40", "coloca {} em 0:45",
+         "deixa {} 3 segundos mais cedo", "põe {} no minuto 1:05")
+_MUDA = ("muda {} pra letra branca", "muda {} pra verde", "troca {} por letra azul", "deixa {} maior", "muda {} pra maior",
+         "muda {} pra cima", "passa {} pra letra menor", "deixa {} em amarelo", "muda {} pra cor rosa", "altera {} para vermelho",
+         "coloca {} mais pra baixo", "muda {} pra mais embaixo")
+
+
+def test_freio_6_so_mexe_no_item_apontado(com_conferencia):
+    n = certos = 0
+    for ctx, nome, quem in _ITEM:
+        for f in _MOVE + (_MUDA if "zoom" not in nome else ()):
+            f = f.format(nome)
+            r = I.interpretar(f, CTX[ctx])
+            n += 1
+            ops = [o for x in _diretos(r) for o in x["ops"]]
+            assert all(o.get("id") == quem and o["op"] in ("item.mover", "texto.mudar") for o in ops), (f, ops)
+            assert not any("texto" in o for x in r["partes"] or [r] for o in x["ops"]), (f, r["ops"])
+            certos += bool(ops) or any(o.get("id") == quem for o in r["ops"])
+    assert n == 246 and certos >= 0.9 * n, certos
+
+
+@pytest.mark.parametrize("ctx, frase, op", [
+    ("motorista", "escreve META BATIDA de novo no final", "texto.inserir"), ("receita", "bota palmas no final", "midia.inserir"),
+    ("motorista", "bota um zoom em 5:00", "efeito.inserir"), ("motorista", "bota zoom quando eu falar bati a meta", "efeito.inserir"),
+    ("gato", "coloca PAÇOCA quando eu falar da irmã", "texto.inserir"), ("motorista", "muda o dia 12 pra dia 13", "texto.mudar"),
+    ("motorista", "troca meta batida por meta feita", "texto.mudar")])
+def test_pedido_novo_de_verdade_continua_direto(ctx, frase, op, com_conferencia):
+    r = I.interpretar(frase, CTX[ctx])
+    assert r["tipo"] == "aplicado" and [o["op"] for o in r["ops"]] == [op], r
+
+
+def test_criar_no_lugar_do_que_existe_vira_cartao_de_mover(com_conferencia):
+    falso = {**N_VAZIO, "tipo": "aplicado", "ops": [{"op": "texto.inserir", "video": "V1", "inicio": 60.0, "fim": 62.0, "texto": "OI"}]}
+    r = C.freio("ajeita o META BATIDA lá", falso, A.limpo(CTX["motorista"]))
+    assert r["tipo"] == "confirmar" and r["ops"][0]["op"] == "item.mover" and r["ops"][0]["id"] == "i4"
+
+
+N_VAZIO = {"resumo": "", "ops": [], "ir_para": None, "opcoes": [], "todas": False, "pergunta": "", "guardado": None, "botoes": [],
+           "regra": None, "partes": []}
+
+
+def test_conferencia_com_defeito_nao_deixa_sair_direto(monkeypatch, com_conferencia):
+    monkeypatch.setattr(C, "duvidas", lambda *_a: 1 / 0)
+    assert I.interpretar("legenda amarela", CTX["motorista"])["tipo"] == "confirmar"
+
+
+# ------------------------------------------------------------------ TODAS as frases graves de todas as rodadas
+# contexto | conversa (a última é a grave; ">" separa) | o que cada operação direta tem de ter ("-" = nunca sai direto)
+GRAVES = """
+gato | muda o vídeo da paçoca pra antes | -
+festa | bota PARABÉNS LAURINHA quando eu falar parabéns pra você > usa letra maior | id=i90
+festa | bota PARABÉNS LAURINHA quando eu falar parabéns pra você > agora um som de palmas ali também | video=V2 inicio=4.0
+gato | bota outro igual quando ela só dorme > e escreve PREGUIÇA nessa parte | -
+doce | tira a música > ai, volta a música > e abaixa ela | op=musica.mudar
+game | tira esse mano da legenda | op=legenda.esconder
+loja | Remova todos os textos e efeitos | -
+treino | o texto tá feio | -
+treino | esse texto tá atrapalhando | -
+treino | o texto podia ser maior | -
+treino | coloca o texto mais pro lado | -
+treino | o título tá sem graça | -
+reforma | bota uma risada em cada vídeo | -
+reforma | abaixa o som do vídeo mas não a música | -
+reforma | tira o ANTES e corta a parte do barulho | -
+gato | apaga o tremor e tira a parte do carteiro | -
+reforma | bota música > não precisa | -
+reforma | bota música > nem precisa | -
+reforma | bota música > não precisa de música não | -
+reforma | escreve > não precisa de texto | -
+reforma | escreve > melhor sem | -
+reforma | escreve > deixa sem texto | -
+curso | escreve meu nome | -
+curso | bota meu contato na tela | -
+curso | escreve meu telefone | -
+curso | escreve meu endereço embaixo | -
+curso | coloca meu @ no fim | -
+reforma | abaixa o som do vídeo da cozinha | video=V2
+reforma | acelera o segundo vídeo | video=V2
+loja | tira todos os textos menos o do preço | -
+loja | tira todos os textos, só deixa o preço | -
+reforma | tira os dois textos mas não o ANTES | -
+motorista | apaga a legenda e tudo mais | -
+motorista | tira a música e tudo | -
+motorista | aumenta a voz do segundo vídeo e a do primeiro | -
+motorista | tira a legenda do segundo vídeo e a do primeiro | -
+motorista | escreve um texto com quantos acordes são | -
+motorista | coloca um texto com o dia da semana | -
+motorista | bota um texto igual | -
+motorista | tira a música só desse vídeo | -
+motorista | tira a música neste vídeo | -
+motorista | legenda verde > legenda maior > desfaz a cor | -
+motorista | legenda amarela, não, azul | valor=#3FA9FF
+motorista | coloca um zoom no início do primeiro e do terceiro | -
+motorista | escreve quantos acordes são | -
+motorista | escreve quantas semanas eu levei | -
+motorista | termina o vídeo em 4:00 | -
+motorista | põe o META BATIDA três segundos mais tarde | id=i4 op=item.mover
+motorista | passa o zoom do 2:38 para 2:50 | id=i2 op=item.mover
+motorista | muda o META BATIDA pra letra branca | id=i4 cor=#FFFFFF
+pesca | escreve o peso do dourado | -
+reforma | Coloque ANTES em todo o primeiro vídeo | video=V1
+reforma | Aumente o som quando o pedreiro fala | -
+reforma | Mude ANTES para o canto esquerdo | id=i1 op=texto.mudar
+curso | bota a frase inteira na tela quando eu falo do pé da letra | -
+festa | escreve o nome dela | -
+festa | bota texto em tudo | -
+entrega | some com o texto depois de 2 segundos | op=item.mover
+gato | bota PAÇOCA maior que FAROFA | id=i2
+pesca | posso tirar o grilo depois? | -
+""".strip().split("\n")
+
+
+@pytest.mark.parametrize("linha", GRAVES)
+def test_nenhuma_frase_grave_volta(linha, com_conferencia):
+    ctx, fala, quer = (x.strip() for x in linha.split("|"))
+    r, _c = _conversa(ctx, *[x.strip() for x in fala.split(">")])
+    ops = [o for x in _diretos(r) for o in x["ops"]]
+    if quer == "-":
+        assert not ops, (r["resumo"], ops)
+    for par in quer.split() if ops and quer != "-" else ():
+        campo, valor = par.split("=")
+        assert all(str(o.get(campo)) == valor for o in ops), (campo, ops)
+    if "desfaz" in fala:
+        assert [b["n"] for b in r["botoes"] if b.get("agora")] in ([], [90])

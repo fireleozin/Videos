@@ -109,7 +109,8 @@ _LARGA = re.compile(r"(ah |entao |melhor |nao |pode |ta |nem )*(deixa\w*|esquece
 
 _RECUSA = re.compile(r"(ah |entao |melhor |prefiro |acho que |nao |hum )*((nao|n|nem) (quero|precisa|preciso)\b.*|"
                      r"(deixa |fica |melhor |prefiro |quero |pode ser |pode deixar )*sem( .*)?|"
-                     r"deixa (pra la|quieto|assim|isso|como).*|esquece.*|melhor nao.*|precisa nao.*|quero nao.*)")
+                     r"deixa (pra la|quieto|assim|isso|como).*|esquece.*|nao (deixa|mantem|pode deixar|fica com) "
+                             ".*|melhor nao.*|precisa nao.*|quero nao.*)")
 
 
 def recusa(texto: str) -> bool:
@@ -226,6 +227,22 @@ def achar_pedido(proj: dict, objs: list, soltas: list, so_apagou: bool = False) 
         if _fala_de(ped, objs, soltas, itens):
             return ped
     return None
+
+
+def pedidos_de(proj: dict, objs: list, soltas: list) -> list:
+    """Todos os pedidos valendo que falam de TUDO o que a pessoa citou, do mais novo ao mais velho."""
+    itens = {x.get("id"): x.get("tipo") for x in proj.get("itens") or [] if isinstance(x, dict)}
+    out = []
+    for ped in reversed(valendo(proj)):
+        ditas = set(V.norma_frase(f"{ped.get('frase') or ''} {ped.get('resumo') or ''}"))
+        ops = [o for o in ped.get("ops") or [] if isinstance(o, dict)]
+        chaves = " ".join(str(o.get("chave") or "") for o in ops)
+        ditas |= {n for n, t in (("cor", r"\.cor$|dinheiro"), ("tamanho", "tamanho"), ("altura", "altura"), (
+            "lugar", "altura")) if re.search(t, chaves)} | {c for o in ops for c in ("cor", "tamanho") if o.get(c)}
+        if all(o in ditas or o != "cor" and _fala_de(ped, [o], [], itens) for o in objs) and all(
+                any(w[:5] == d[:5] for d in ditas) for w in soltas):
+            out.append(ped)
+    return out
 
 
 def quantos(frase: str) -> int:
