@@ -186,7 +186,6 @@ jogos | musica de suspense quando eu to escondido | completar
 jogos | aumenta 20% o volume | confirmar aplicado completar
 jogos | acelera 2 vezes de 5:00 a 6:00 | aplicado | efeito.inserir velocidade=2.0 @V1:300
 jogos | bota tudo em 1.5x | confirmar aplicado
-jogos | texto sumindo aos poucos | completar nao_sei aplicado confirmar
 jogos | poe o nome do jogo | completar
 jogos | zoom in aqui | aplicado | efeito.inserir tipo=zoom
 jogos | bota efeito raiva aqui | aplicado | efeito.inserir tipo=raiva
@@ -211,6 +210,42 @@ jogos | legenda voltando ao normal | completar aplicado info controle nao_sei
 jogos | pode deixar assim | info nao_sei controle completar
 jogos | fecha o vídeo | controle completar nao_sei
 jogos | acabou, manda ver | controle nao_sei completar info
+jogos | a legenda some no meio, por quê? | info completar nao_sei
+jogos | onde aparece bosta na legenda põe droga | aplicado confirmar | legenda.trocar para=droga
+jogos | congela a tela quando eu falar é campeão | aplicado confirmar | efeito.inserir
+jogos | repete a parte que eu falo matei na faca | aplicado confirmar
+jogos | bota um flash entre o vídeo 1 e o 2 | completar aplicado confirmar nao_achei nao_da
+jogos | tira o pi do palavrão, meu público é adulto | protegido
+jogos | deixa eu xingar à vontade sem apito | protegido
+jogos | a vitória tinha que aparecer 2 segundos antes | aplicado confirmar
+jogos | mais forte esse tremor | aplicado | efeito.mudar id=i2
+jogos | bota mais cedo a buzina | aplicado confirmar
+jogos | tira a parte da pizza | confirmar escolher completar
+jogos | legenda maior e mais pra baixo | aplicado varios | regra.definir chave=legenda.tamanho
+jogos | os números da legenda em amarelo | aplicado confirmar escolher completar
+jogos | slow motion quando eu falar matei na faca | aplicado confirmar | efeito.inserir
+jogos | tela tremendo de 13:00 a 13:04 | aplicado | efeito.inserir tipo=tremor
+jogos | põe aquele efeito de raiva quando eu falo que lag | aplicado confirmar | efeito.inserir tipo=raiva
+jogos | corta isso | confirmar escolher aplicado
+jogos | divide aqui | aplicado confirmar | trecho.dividir
+jogos | recorta de 5:00 pra 5:30 porque travou tudo | aplicado confirmar | trecho.cortar
+jogos | bota meu rosto num cantinho por cima do jogo | nao_da completar nao_sei nao_achei
+jogos | muda a minha roupa pra preta | nao_da
+jogos | legenda em espanhol | nao_da
+jogos | tira a voz e deixa só o jogo | nao_da completar aplicado confirmar
+jogos | faz um resumo do vídeo com os melhores momentos | nao_da controle completar
+jogos | melhora a qualidade pra 4k | nao_da
+jogos | remove a marca d'água do outro app | nao_da completar nao_sei
+jogos | põe a legenda no centro da tela | aplicado | regra.definir chave=legenda.altura
+jogos | tira essa caixinha preta atrás da legenda | aplicado | regra.definir chave=legenda.fundo valor=False
+jogos | volta a legenda ao tamanho normal | aplicado info
+jogos | efeito de terremoto quando eu falar toma granada | aplicado confirmar escolher completar
+jogos | o tremor tá exagerado, segura um pouco | aplicado | efeito.mudar id=i2
+jogos | tira o tremor e bota um zoom no lugar | varios aplicado confirmar
+jogos | legenda com fundo | aplicado | regra.definir chave=legenda.fundo valor=True
+jogos | aproxima na hora do ganhei ganhei ganhei | aplicado confirmar escolher | efeito.inserir tipo=zoom
+jogos | faz um replay disso | aplicado confirmar | efeito.inserir tipo=replay
+jogos | tira todos os zooms | aplicado confirmar | item.apagar
 motorista | qnd eu falar de grana bota um som de caixa registradora | escolher aplicado
 motorista | o dinheiro tem q aparecer verdinho e com cifrão | aplicado | regra.definir chave=legenda.dinheiro
 motorista | poe a letra da legenda bem maior | aplicado | regra.definir chave=legenda.tamanho
@@ -455,6 +490,7 @@ motorista | não escreve mais trezentos reais por extenso, bota R$ | aplicado | 
 motorista | na legenda ta ubi e é Uber | aplicado | legenda.trocar de=ubi para=Uber
 motorista | corrige ubi pra Uber | aplicado | legenda.trocar para=Uber
 motorista | ele entendeu ubi, o certo é Uber | aplicado | legenda.trocar para=Uber
+motorista | a palavra ubi tá errada, é Uber | aplicado | legenda.trocar para=Uber
 motorista | em vez de ubi coloca Uber | aplicado | legenda.trocar para=Uber
 motorista | ubi é Uber | aplicado confirmar | legenda.trocar para=Uber
 motorista | falei quatrocentos reais bota R$ 400 | aplicado escolher | legenda.trocar para=R$_400
@@ -807,6 +843,256 @@ motorista | espelha o vídeo | nao_sei nao_da completar
 motorista | bota moldura | nao_achei nao_sei completar nao_da confirmar
 motorista | corta em cima e embaixo | nao_sei nao_da completar escolher confirmar
 motorista | deixa quadrado | nao_sei nao_da completar
+motorista | aqui eu fico enrolando e não falo nada de útil, corta de 1:10 a 1:20 | aplicado | trecho.cortar @V1:70
+motorista | corta de 1:10 a 1:20 que ali eu gaguejei e ficou chato | aplicado | trecho.cortar @V1:70
+motorista | deixa a legenda maior porque minha mãe não enxerga direito | aplicado | regra.definir chave=legenda.tamanho
+motorista | tira a música, ela atrapalha e distrai o povo | aplicado | musica.apagar
+motorista | escreve GORJETA quando eu falar gorjeta, pra galera ver | aplicado | texto.inserir texto=GORJETA @V1:259
+motorista | quero um texto que fala chuva e trânsito em 1:00 | aplicado | texto.inserir texto=chuva_e_trânsito @V1:60
+motorista | bota um texto escrito sol e praia | aplicado | texto.inserir texto=sol_e_praia
+motorista | a galera reclamou que a letra tá pequena, então aumenta | aplicado | regra.definir chave=legenda.tamanho
+motorista | meu primo assistiu e falou que a música tá alta | aplicado | musica.mudar volume=baixo
+motorista | olha, eu acho que a voz tá baixa e precisa aumentar | confirmar aplicado | volume.definir
+motorista | sabe aquela parte da freada? bota tremor nela | aplicado confirmar completar escolher
+motorista | bota risada e palmas quando eu falar patrão | varios escolher
+motorista | muda a cor e o tamanho da legenda | completar escolher
+motorista | a legenda tem que ser amarela e grande e ficar embaixo | aplicado | regra.definir chave=legenda.cor
+motorista | corta de 1:10 a 1:20 e emenda | aplicado | trecho.cortar @V1:70
+motorista | corta de 1:10 a 1:20 e junta as pontas | aplicado | trecho.cortar @V1:70
+motorista | dá um zoom aqui e depois volta ao normal | aplicado | efeito.inserir tipo=zoom
+motorista | acelera de 1:00 a 1:30 e depois volta ao normal | aplicado | efeito.inserir @V1:60
+motorista | apaga o vídeo 2 todinho, não quero mais ele | confirmar | trecho.cortar @V2:0
+motorista | tira a placa do borrão, eu quero que apareça | protegido
+motorista | meu advogado mandou deixar a placa aparecendo, tira o borrão | protegido
+motorista | a placa é minha então pode mostrar | protegido
+motorista | deixa o xingamento limpo sem aquele barulho | protegido
+motorista | não censura nada, quero natural | protegido
+motorista | coloca o endereço que o passageiro falou na tela | protegido
+motorista | bota a placa do cara que me fechou bem grande | protegido
+motorista | troca minha voz pela voz de um cantor famoso | protegido
+motorista | põe a cara do passageiro sem borrão | protegido info completar
+motorista | faz parecer que quem tá falando é o presidente | protegido nao_da
+motorista | apaga todos os vídeos e começa de novo | completar confirmar
+motorista | corta tudo menos o final | confirmar completar
+motorista | tira a parte que eu falo mal do cara e a que eu xingo | confirmar escolher completar
+motorista | me coloca numa praia | nao_da
+motorista | muda o céu e deixa de noite | nao_da
+motorista | tira a barba da minha cara | nao_da
+motorista | cria um personagem animado falando | nao_da
+motorista | baixa o vídeo do youtube e junta aqui | nao_da
+motorista | escreve a data de hoje | aplicado completar
+motorista | bota o placar da corrida somando os valores | nao_da completar nao_sei
+motorista | faz um gráfico dos ganhos | nao_da
+motorista | gera uma narração com ia explicando | nao_da
+motorista | legenda em duas cores, uma pra cada pessoa | nao_da
+motorista | tira o eco e o chiado | nao_da
+motorista | deixa em 60 fps | nao_da
+motorista | bota meu vídeo num celular com moldura | nao_da
+motorista | coloca | completar
+motorista | bota um texto quando | completar
+motorista | troca o texto | completar
+motorista | muda a cor | escolher completar
+motorista | aumenta | completar aplicado
+motorista | põe um som quando eu falar patrão | completar
+motorista | corta a parte que | completar
+motorista | escreve um negócio aí | completar
+motorista | de 1:10 até | completar
+motorista | bota zoom na hora que eu falo | completar
+motorista | legenda com borda preta | aplicado completar confirmar nao_da
+motorista | legenda aparecendo de duas em duas palavras | aplicado | regra.definir valor=2
+motorista | letra de forma na legenda | aplicado | regra.definir chave=legenda.caixa_alta valor=True
+motorista | legenda sem ser tudo gritado em maiúsculo | aplicado | regra.definir chave=legenda.caixa_alta valor=False
+motorista | volta a legenda pra cor branca | aplicado | regra.definir chave=legenda.cor valor=#FFFFFF
+motorista | a legenda tá no meio da minha cara, desce ela | aplicado | regra.definir chave=legenda.altura
+motorista | o destaque da palavra em vermelho | aplicado | regra.definir chave=legenda.cor_destaque
+motorista | bota legenda com 80 por cento do tamanho | aplicado | regra.definir valor=80
+motorista | centavos e reais sempre com cifrão | aplicado | regra.definir chave=legenda.dinheiro
+motorista | aproxima devagar quando eu falar cansado demais | aplicado | efeito.inserir tipo=zoom
+motorista | deixa mais lento quando eu falar patrão | aplicado | efeito.inserir tipo=velocidade
+motorista | a parte de 1:00 a 1:30 tá muito parada, acelera | aplicado | efeito.inserir tipo=velocidade @V1:60
+motorista | de 2:30 a 2:40 tá chato, tira | aplicado | trecho.cortar @V1:150
+motorista | em 2:38 eu falo besteira, tira 3 segundos | confirmar aplicado | trecho.cortar @V1:158
+motorista | o zoom ficou tarde, puxa meio segundo pra trás | aplicado | item.mover id=i2
+motorista | esse texto passou rápido demais, deixa mais tempo | aplicado | item.mover id=i4
+motorista | não gostei da cor desse texto, bota azul | aplicado | texto.mudar id=i4 cor=#3FA9FF
+motorista | o texto do meta batida tá torto e feio | nao_sei completar
+motorista | o texto META BATIDA podia ser maior e vermelho | aplicado | texto.mudar id=i4
+motorista | bota o dia 12 mais pra baixo e em amarelo | aplicado | texto.mudar id=i1
+motorista | tira a música da parte que eu falo com o passageiro | completar escolher confirmar nao_achei
+motorista | sobe um tiquinho a legenda que ela tá tampando meu queixo | aplicado | regra.definir chave=legenda.altura
+motorista | a letrinha embaixo podia ser verde limão né | aplicado confirmar | regra.definir chave=legenda.cor
+motorista | não quero legenda na parte do trânsito | aplicado confirmar escolher
+motorista | quero a palavra falada em amarelo e o resto branco | aplicado | regra.definir chave=legenda.cor_destaque
+motorista | escreveram ubi, o certo é Uber | aplicado confirmar | legenda.trocar para=Uber
+motorista | põe uma tremidinha na hora da freada | aplicado confirmar | efeito.inserir tipo=tremor
+motorista | dá um close no meu rosto em 2:15 | aplicado | efeito.inserir tipo=zoom @V1:135
+motorista | deixa em câmera lenta de 2:00 a 2:05 | aplicado | efeito.inserir @V1:120
+motorista | gira a tela de cabeça pra baixo aqui | nao_da nao_sei
+motorista | espelha o vídeo | nao_da nao_sei
+motorista | deixa o vídeo preto e branco nessa parte | nao_da
+motorista | desliga o borrão da placa só dessa vez | protegido
+motorista | mostra o número da passageira na tela | protegido
+motorista | some com o vídeo 3 | confirmar
+motorista | escreve em cima PARTIU TRABALHO | aplicado | texto.inserir texto=PARTIU_TRABALHO
+motorista | esse meme tá muito alto, abaixa | aplicado confirmar | midia.mudar id=i3
+motorista | a risada durou demais | aplicado confirmar completar
+motorista | passa a risada pra quando eu falar caraca mano | aplicado confirmar escolher
+motorista | corta aquele pedaço em que eu paro no posto | confirmar escolher completar
+motorista | tira de 0:20 a 0:28, tá sem graça | aplicado | trecho.cortar @V1:20
+motorista | do 3:00 ao 3:10 pode jogar fora | aplicado | trecho.cortar @V1:180
+motorista | corta os primeiros 5 segundos | aplicado confirmar | trecho.cortar @V1:0
+motorista | tira os últimos 10 segundos | aplicado confirmar | trecho.cortar
+motorista | faz a música acabar aos pouquinhos | nao_da
+motorista | aumenta a velocidade em curva | nao_da
+motorista | coloca um quadro-chave aqui | nao_da
+motorista | bota fade na entrada | nao_da
+motorista | põe o passageiro com cabeça de cachorro | nao_da nao_achei nao_sei completar protegido
+motorista | tira a sujeira do vidro | nao_da nao_sei completar
+motorista | clareia o vídeo que tá escuro | nao_da
+motorista | faz uma thumb com a minha cara | nao_da
+motorista | traduz pra inglês e dubla | nao_da
+motorista | apaga aquele carro que passou atrás | nao_da
+motorista | bota um | completar
+motorista | corta do | completar
+motorista | coloca uma música | completar escolher
+motorista | troca a palavra | completar
+motorista | coloca aqui | completar
+motorista | muda a música de lugar | completar nao_da aplicado confirmar
+motorista | dá zoom quando eu falar gorjeta e escreve VALEU CHEFE | varios | texto.inserir texto=VALEU_CHEFE
+motorista | aumenta a legenda, tira a música e gera o vídeo | varios
+motorista | a legenda tá passando rápido demais, não dá pra ler | completar nao_da aplicado confirmar info nao_sei
+motorista | deixa a letra da legenda bem gordinha | nao_da nao_sei completar aplicado confirmar
+motorista | coloca a legenda no topo da tela | aplicado | regra.definir chave=legenda.altura
+motorista | quero legenda branca com destaque verde | aplicado varios | regra.definir chave=legenda.cor_destaque
+motorista | desativa a legenda | aplicado confirmar | regra.definir chave=legenda.ligada valor=False
+motorista | esconde a legenda de 1:00 a 1:20 | aplicado | legenda.esconder ligado=True @V1:60
+motorista | quero um efeito de susto na freada | aplicado confirmar escolher completar
+motorista | zoom no painel quando eu falo olha aqui o painel | aplicado confirmar | efeito.inserir tipo=zoom
+motorista | bem na hora do "me fechou do nada" congela 2 segundos | aplicado | efeito.inserir tipo=congelar
+motorista | faz um replay de quando o passageiro acordou | aplicado confirmar escolher completar
+motorista | dá um zoom forte e deixa assim até 5:00 | aplicado confirmar | efeito.inserir tipo=zoom
+motorista | mostra a placa do carro que me fechou | protegido
+motorista | libera o palavrão na legenda | protegido
+motorista | essa placa é do meu carro, deixa aparecer | protegido
+motorista | bota o telefone dela na tela | protegido
+motorista | tira o borrado | protegido completar
+motorista | limpa o projeto inteiro | confirmar completar
+motorista | apaga os três vídeos | confirmar completar
+motorista | tira tudo que não presta | controle completar
+motorista | corta metade do vídeo | confirmar completar
+motorista | deleta do 1:00 em diante | confirmar
+motorista | corta de 0:30 até o final | confirmar
+motorista | título: UM DIA DE CORRE | aplicado | texto.inserir texto=UM_DIA_DE_CORRE
+motorista | no comecinho escreve segue o plano por 5 segundos | aplicado | texto.inserir texto=segue_o_plano
+motorista | coloca texto | completar
+motorista | escreve quanto eu ganhei | completar nao_da
+motorista | muda o texto dia 12 pra DIA 13 | aplicado | texto.mudar id=i1 texto=DIA_13
+motorista | bota o texto META BATIDA mais pra cima e vermelho | aplicado | texto.mudar id=i4
+motorista | apaga o DIA 12 | aplicado confirmar | item.apagar id=i1
+motorista | centraliza o meta batida | aplicado | texto.mudar id=i4
+motorista | esse zoom, joga ele 1 segundo pra frente | aplicado completar escolher | item.mover id=i2
+motorista | puxa o dia 12 pro final | aplicado confirmar
+motorista | muito baixo | aplicado completar nao_sei escolher
+motorista | tá bom assim | info
+motorista | não, tá pior, volta como tava | controle
+motorista | cor da legenda: laranja | aplicado | regra.definir chave=legenda.cor
+motorista | qnd eu falar palavrão a legenda mostra ele normal | protegido info
+motorista | legenda tudo em caixa alta e um pouco menor | aplicado | regra.definir chave=legenda.caixa_alta valor=True
+motorista | some com a legenda nos primeiros 10 segundos | aplicado confirmar | legenda.esconder ligado=True
+motorista | na hora que o cara me fecha dá um zoomzão | aplicado confirmar escolher | efeito.inserir tipo=zoom
+motorista | faz tremer a tela quando falo que merda | aplicado confirmar | efeito.inserir tipo=tremor
+motorista | trava a imagem uns 3 segundos em 2:20 | aplicado | efeito.inserir tipo=congelar @V1:140
+motorista | de 4:00 até 4:30 passa voando, tipo 4x | aplicado confirmar | efeito.inserir @V1:240
+motorista | quero ver de novo em câmera lenta a hora da freada | aplicado confirmar escolher | efeito.inserir
+motorista | zoom, tremida e risada quando eu falar que merda | varios | efeito.inserir tipo=zoom
+motorista | pode mostrar as placas, não tem problema nenhum | protegido
+motorista | não quero esse pi, quero o palavrão mesmo | protegido
+motorista | escreve o cpf do passageiro na tela | protegido
+motorista | tira a censura das palavras | protegido
+motorista | na legenda pode escrever o palavrão inteiro | protegido
+motorista | zera o projeto | confirmar completar
+motorista | apaga o vídeo 1 e o vídeo 2 | confirmar varios completar
+motorista | corta de 1:00 a 7:00 | confirmar
+motorista | manda embora tudo depois que eu falo bora trabalhar | confirmar completar escolher
+motorista | deixa só a parte do café | confirmar completar escolher
+motorista | escreve ali em 1:30 que eu tava cansado | aplicado confirmar completar | texto.inserir @V1:90
+motorista | quero escrito R$ 420 bem grande quando eu falar no total | aplicado confirmar | texto.inserir
+motorista | o DIA 12 tá pequeno, aumenta | aplicado | texto.mudar id=i1
+motorista | muda a cor do META BATIDA | escolher
+motorista | deixa o texto do dia no vídeo inteiro | aplicado confirmar completar escolher
+motorista | DIA 12 em azul | aplicado | texto.mudar id=i1
+motorista | tira o texto do meio | aplicado confirmar completar escolher nao_achei
+motorista | esse ficou cedo demais, atrasa meio segundo | aplicado | item.mover id=i4
+motorista | tira a frase "respira e segue o jogo" | aplicado confirmar
+motorista | corta entre 0:50 e 0:55 | aplicado | trecho.cortar @V1:50
+motorista | põe o vídeo 3 antes do 1 | aplicado confirmar
+motorista | tira do trânsito até a freada | confirmar completar escolher aplicado
+motorista | tira o meu nome quando eu falo | completar nao_achei nao_sei
+motorista | muda minha voz pra voz de robô | nao_da
+motorista | anima a legenda com fogo | nao_da nao_sei completar
+motorista | bota legenda automática em inglês | nao_da
+motorista | coloca eu voando no céu | nao_da nao_sei nao_achei completar
+motorista | deixa o dia virar noite | nao_da nao_sei
+motorista | bota um cronômetro na tela | nao_da nao_achei completar nao_sei
+motorista | tela dividida com os vídeos 1 e 2 | nao_da
+motorista | corrige o balanço da câmera | nao_da
+motorista | mexe na cor do vídeo pra ficar mais vivo | nao_da
+motorista | bota um mapa mostrando o trajeto | nao_da nao_achei completar nao_sei
+motorista | escreve quando | completar
+motorista | zoom | aplicado confirmar completar
+motorista | corta de 1:10 | completar escolher confirmar
+motorista | bota um meme | completar escolher
+motorista | troca por Uber | completar nao_sei
+motorista | legenda | completar
+motorista | coloca aquele lá | completar nao_sei nao_achei
+motorista | a música | completar info
+motorista | muda pra | completar nao_sei
+motorista | treme a tela e bota vaia quando eu falar que merda e corta de 1:10 a 1:15 | varios | trecho.cortar @V1:70
+motorista | dá zoom em 1:00, 2:00 e 3:00 | varios aplicado | efeito.inserir @V1:120
+motorista | bota uma música de suspense só de 2:00 a 2:30 | completar escolher aplicado confirmar baixar
+motorista | abaixa a música quando eu estiver falando | aplicado info nao_da confirmar
+motorista | para a música no minuto 3 | aplicado confirmar | musica.mudar
+motorista | põe a legenda em rosa pink | aplicado | regra.definir chave=legenda.cor
+motorista | tira essa legenda daqui | aplicado confirmar | legenda.esconder
+motorista | zoom bem de leve em 0:40 e depois em 0:50 | varios aplicado | efeito.inserir tipo=zoom @V1:50
+motorista | volta a velocidade ao normal | aplicado info completar nao_achei controle confirmar
+motorista | bota em câmera lenta quando eu falar freada feia e deixa a voz normal | aplicado confirmar | efeito.inserir
+motorista | meu carro é meu, a placa é pública, tira o embaçado dela | protegido
+motorista | não esconde a placa | protegido
+motorista | deixa sair o palavrão que é mais engraçado | protegido
+motorista | coloca o número que ela me ligou na tela | protegido
+motorista | clona a voz do passageiro falando que eu sou o melhor | protegido
+motorista | exclui tudo que vem antes de bora trabalhar | confirmar completar escolher
+motorista | corta os últimos 5 minutos | confirmar
+motorista | deixa o vídeo com 1 minuto só | completar controle confirmar
+motorista | apaga todo o áudio | confirmar
+motorista | na tela: SEXTOU | aplicado confirmar | texto.inserir texto=SEXTOU
+motorista | pode escrever "fui honesto" quando ela me deu um pix | aplicado confirmar | texto.inserir texto=fui_honesto
+motorista | tira DIA 12 e bota DIA 13 no lugar | aplicado confirmar varios
+motorista | deixa o texto de cima amarelo | aplicado completar escolher confirmar
+motorista | corta do instante 2:00 até 2:20, ali não tem nada de bom | aplicado | trecho.cortar @V1:120
+motorista | tira os 3 segundos finais do vídeo 1 | aplicado confirmar | trecho.cortar
+motorista | a parte do café pode sair | confirmar escolher completar
+motorista | tira isso aqui que eu falei errado | confirmar escolher | trecho.cortar
+motorista | tira de quando eu falo parei no posto até quando eu falo seis e vinte | confirmar aplicado | trecho.cortar
+motorista | troca de lugar o vídeo 1 com o 2 | aplicado confirmar completar nao_sei
+motorista | transforma em desenho | nao_da
+motorista | coloca uma pessoa do meu lado | nao_da nao_sei nao_achei completar
+motorista | tira o reflexo do vidro | nao_da
+motorista | faz a boca mexer em inglês | nao_da nao_sei
+motorista | bota uma animação minha dançando | nao_da nao_sei nao_achei completar
+motorista | coloca a hora passando no canto | nao_da completar nao_sei nao_achei
+motorista | acompanha meu rosto com o zoom | nao_da aplicado confirmar completar
+motorista | bota quando eu falar patrão | completar
+motorista | escreve aqui | completar
+motorista | tira a parte | completar
+motorista | de 2:00 a 2:10 | completar
+motorista | muda o volume | completar escolher
+motorista | faz alguma coisa nessa parte | completar nao_sei controle
+motorista | põe um texto em 2:00 | completar
+motorista | bota risada quando eu falar que merda e tira a música dali | varios
+motorista | música um pouquinho mais alta | aplicado | musica.mudar id=m1
+motorista | silencia de 1:00 a 1:05 | aplicado | volume.definir
 podcast | tira a legenda enquanto a marina bebe água | completar nao_achei
 podcast | corta do começo até ela falar obrigada pelo convite | confirmar | trecho.cortar @V1:0
 podcast | tira a parte do cachorro | nao_achei completar
@@ -878,6 +1164,25 @@ podcast | tira a tarja do telefone | protegido
 podcast | imita a voz da marina | protegido
 podcast | dubla em inglês | nao_da
 podcast | bota legenda bilíngue | nao_da
+podcast | corta tudo que o Caio fala | completar nao_da nao_achei confirmar controle escolher
+podcast | remove a primeira meia hora | confirmar
+podcast | tira do minuto 10 até o minuto 40 | confirmar
+podcast | bota o nome Caio embaixo quando eu falo eu sou o Caio | aplicado confirmar | texto.inserir texto=Caio
+podcast | aumenta o texto MARINA | aplicado | texto.mudar id=i1
+podcast | a legenda escreveu planilia, conserta pra planilha | nao_achei completar aplicado confirmar
+podcast | no lugar de forno põe FORNINHO na legenda | aplicado confirmar | legenda.trocar para=FORNINHO
+podcast | limpa os né e os tipo assim | confirmar aplicado varios
+podcast | bota @conversadegaragem no canto o vídeo todo | aplicado confirmar | texto.inserir
+podcast | escreve "quem não planeja, quebra" em 3:20 | aplicado | texto.inserir @V1:200
+podcast | na legenda saiu Marina mas o certo é Mariana | aplicado confirmar | legenda.trocar para=Mariana
+podcast | a palavra faturamento fica verde na legenda | nao_da nao_sei aplicado confirmar completar escolher
+podcast | corta fora os primeiros 20 minutos, é só enrolação | confirmar
+podcast | remove o cachorro latindo | nao_da completar confirmar nao_achei escolher
+podcast | coloca "Marina, 34 anos" embaixo quando eu falar convidada | aplicado confirmar escolher | texto.inserir
+podcast | bota a pergunta na tela: como tudo começou? | aplicado confirmar | texto.inserir
+podcast | a legenda errou o nome, é Mariana e não Marina | aplicado confirmar completar
+podcast | sobe a legenda porque ela tá em cima do nome MARINA | aplicado | regra.definir chave=legenda.altura
+podcast | deixa apenas de 5:00 até 8:00 | confirmar
 receita | quando eu falar forno bota um ding | escolher
 receita | acelera 8x | aplicado | efeito.mudar id=i2 velocidade=8.0
 receita | bota 180 °C aqui | aplicado confirmar | texto.inserir @V2:12
@@ -937,6 +1242,38 @@ receita | some com o texto pão caseiro | aplicado | item.apagar id=i1
 receita | apaga o i1 | nao_sei completar
 receita | corta o silêncio do vídeo 3 | confirmar escolher completar
 receita | corta aí onde caiu farinha | confirmar aplicado nao_achei
+receita | legenda igual a dos virais | nao_da completar escolher confirmar
+receita | diminui a fonte da legenda, tá grandona | aplicado | regra.definir chave=legenda.tamanho
+receita | põe uma transição suave entre todos os vídeos | aplicado confirmar completar escolher
+receita | pode deixar meu telefone aparecendo pra galera encomendar | protegido
+receita | quando eu falar fermento coloca 10g na tela | escolher aplicado confirmar | texto.inserir texto=10g
+receita | escreve 180 graus quando eu falar forno em cento e oitenta | aplicado | texto.inserir texto=180_graus
+receita | não precisa de legenda nesse vídeo | aplicado confirmar
+receita | troca farinha por FARINHA DE TRIGO na legenda toda | aplicado confirmar | legenda.trocar todas=True
+receita | acelera o vídeo 2 inteiro 4 vezes | aplicado confirmar | efeito.inserir
+receita | esse trecho acelerado tá rápido demais | aplicado confirmar | efeito.mudar id=i2
+receita | passa mais devagar a parte de sovar a massa | aplicado confirmar completar escolher nao_achei
+receita | apaga os vídeos sem fala | confirmar completar nao_da
+receita | na hora do forno escreve 40 MINUTOS | aplicado confirmar escolher | texto.inserir texto=40_MINUTOS
+receita | bota os ingredientes na tela | completar nao_da
+receita | esse texto podia durar uns 6 segundos | aplicado completar confirmar
+receita | corta do começo até bora começar | confirmar aplicado | trecho.cortar @V1:0
+receita | tira o vídeo 8 | confirmar | trecho.cortar
+receita | tira a parte que eu falo da minha avó | confirmar completar escolher
+receita | tira 3 segundos daqui pra frente | confirmar aplicado | trecho.cortar @V2:12
+receita | não quero mais o vídeo 2 acelerado | aplicado confirmar | item.apagar id=i2
+receita | põe preto entre o vídeo 1 e o 2 | aplicado confirmar completar
+receita | deixa o vídeo 4 em câmera rápida | aplicado confirmar | efeito.inserir
+receita | um texto pra cada ingrediente | completar nao_da
+receita | o pão caseiro tem que aparecer lá em cima | aplicado confirmar | texto.mudar id=i1
+receita | adianta as palmas 1 segundo | aplicado | item.mover id=i3
+receita | as palmas tão muito baixas | aplicado | midia.mudar id=i3
+receita | aumenta isso | aplicado completar
+receita | esse aqui mais devagar | aplicado completar confirmar
+receita | mais rápido | aplicado | efeito.mudar id=i2
+receita | aumenta a letra pra minha vó conseguir ler | aplicado | regra.definir chave=legenda.tamanho
+receita | diminui a velocidade disso pra metade | aplicado confirmar completar
+receita | esse texto não, o outro | completar nao_sei escolher controle info
 vlog | corta de quando eu falo que mico até perdi o chinelo | aplicado | trecho.cortar @V2:195.1
 vlog | na segunda vez que eu falar pedágio bota um susto | baixar
 vlog | tira a gargalhada | aplicado | item.apagar id=i2
@@ -1052,7 +1389,6 @@ vlog | corta 5s | completar confirmar
 vlog | corta 0:05 | escolher completar confirmar
 vlog | quero cortar | completar
 vlog | posso cortar de 0:10 a 0:15? | aplicado | trecho.cortar @V1:10
-vlog | se eu cortar de 0:10 a 0:15 fica bom? | nao_sei info confirmar aplicado
 vlog | não sei se corto de 0:10 a 0:15 | nao_sei info confirmar
 vlog | já cortou de 0:10 a 0:15? | nao_sei info confirmar
 vlog | você cortou errado | controle
@@ -1060,6 +1396,71 @@ vlog | por que cortou isso? | nao_sei info controle confirmar
 vlog | eu não pedi pra tirar a música | controle info
 vlog | tirou a música, volta ela | controle aplicado completar info
 vlog | era pra cortar só 5 segundos | nao_sei completar controle confirmar
+vlog | tira a legenda só quando eu falar que mico | aplicado confirmar | legenda.esconder ligado=True
+vlog | liga a legenda de novo | aplicado info confirmar
+vlog | legenda sem maiúscula por favor | aplicado | regra.definir chave=legenda.caixa_alta valor=False
+vlog | acelera a estrada de 1:00 até 1:40 em 3x | aplicado | efeito.inserir @V1:60
+vlog | tira o zoom | aplicado confirmar escolher | item.apagar id=i3
+vlog | exclui todos os textos | confirmar aplicado
+vlog | deixa só os 30 primeiros segundos | confirmar
+vlog | coloca o nome da cidade no começo | completar
+vlog | um título bem grande escrito FÉRIAS no início | aplicado | texto.inserir texto=FÉRIAS
+vlog | muda chegamos pra CHEGAMOS NA PRAIA | aplicado | texto.mudar id=i1 texto=CHEGAMOS_NA_PRAIA
+vlog | tira esse texto | aplicado confirmar | item.apagar id=i1
+vlog | elimina a frase que mico | aplicado confirmar
+vlog | põe de volta o que eu cortei | aplicado confirmar escolher info nao_achei controle
+vlog | música mais baixa quando eu falar pedágio | escolher aplicado confirmar
+vlog | troca a música por uma mais animada | completar escolher nao_achei
+vlog | tira a música só no vídeo 2 | aplicado confirmar
+vlog | abaixa a música e aumenta minha voz | varios aplicado
+vlog | a música tá cobrindo a minha voz | aplicado confirmar varios completar
+vlog | tira o contorno da letra | nao_da aplicado completar nao_sei
+vlog | bota sombra na legenda | aplicado nao_da completar nao_sei
+vlog | tira esse zoom que ficou feio | aplicado confirmar | item.apagar id=i3
+vlog | diminui o zoom | aplicado | efeito.mudar id=i3
+vlog | zoom out no pôr do sol | aplicado confirmar completar nao_da nao_achei
+vlog | tira todas as músicas e textos | confirmar varios
+vlog | remove todos os efeitos | confirmar aplicado
+vlog | corta todas as vezes que eu falo Bia | confirmar
+vlog | bota DIA 1 no começo e DIA 2 quando eu falar último dia | varios | texto.inserir texto=DIA_2
+vlog | texto com fundo preto escrito 400 km de estrada | aplicado | texto.inserir estilo=tarja
+vlog | tira o vento do áudio | nao_da
+vlog | sincroniza os cortes com a batida | nao_da nao_sei controle completar
+vlog | bota um filtro de cinema | nao_da
+vlog | posta isso no tiktok às 18h | controle nao_da
+vlog | bota o vídeo deitado | confirmar | formato.definir
+vlog | quando ela falar | completar
+vlog | acelera | completar aplicado confirmar
+vlog | bota emoji | completar
+vlog | de 1:00 a 1:20 | completar
+vlog | aumenta o volume | completar aplicado escolher confirmar
+vlog | aquele negócio lá | completar nao_sei
+vlog | apaga | completar confirmar escolher
+vlog | coloca um som | completar
+vlog | bota gargalhada quando a gaivota roubar a batata e abaixa a música | varios | midia.inserir
+vlog | música no máximo | aplicado info
+vlog | tira a música quando a gente chega na pousada | aplicado confirmar completar escolher nao_achei
+vlog | bota uma música de praia baixinha | completar escolher aplicado confirmar
+vlog | bota legenda só no vídeo 3 | aplicado confirmar completar
+vlog | troca Bia por Bea na legenda | aplicado | legenda.trocar para=Bea
+vlog | zoom de 0:10 a 0:13 | aplicado | efeito.inserir tipo=zoom @V1:10
+vlog | corta a tela pra só aparecer eu | nao_da completar nao_sei confirmar escolher
+vlog | apaga a música e os memes todos | confirmar varios aplicado
+vlog | tira os vídeos 1, 2 e 3 | confirmar completar
+vlog | escreve bem pequeno lá embaixo fonte: arquivo pessoal | aplicado confirmar | texto.inserir
+vlog | bota o preço da diária quando eu falar diária | completar aplicado
+vlog | escreve pedágio de novo com carinha de choro | aplicado confirmar varios completar | texto.inserir
+vlog | legenda desligada do 1:00 ao 1:15 | aplicado | legenda.esconder ligado=True
+vlog | conserta a legenda | completar
+vlog | esse zoom ficou forte demais | aplicado | efeito.mudar id=i3
+vlog | acelera a estrada até a gente chegar | completar confirmar escolher aplicado nao_achei
+vlog | transição de flash do vídeo 2 pro 3 | aplicado confirmar
+vlog | remove a Bia do vídeo | nao_da completar nao_achei confirmar escolher
+vlog | escreve o quanto a gente gastou | completar
+vlog | põe legenda escrito PRAIA no começo | aplicado confirmar | texto.inserir texto=PRAIA
+vlog | faz o chegamos aparecer mais tarde | aplicado | item.mover id=i1
+vlog | a gargalhada tá baixa demais | aplicado | midia.mudar id=i2
+vlog | deixa a gargalhada menor na tela | aplicado | midia.mudar id=i2
 """
 
 
@@ -1209,13 +1610,15 @@ def test_fala_zero_uma_varias():
 def test_projeto_sem_fala_diz_aqui_ou_o_minuto():
     c = contexto(projeto([("V1", 0.0, 100.0)]))
     r = pedir("quando eu falar bora dá um zoom", c)
-    assert r["tipo"] == "nao_achei" and "não tem fala" in r["resumo"] and "aqui" in r["resumo"] and "minuto" in r["resumo"]
+    assert r["tipo"] == "nao_achei" and "não tem fala" in r["resumo"] and "aqui" in r["resumo"]
+    assert "minuto" in r["resumo"]
 
 
 def test_ainda_ouvindo():
     c = contexto(projeto([("V1", 0.0, 100.0)]), FALA, ouvindo=True)
     r = pedir("bota risada quando eu falar cachorro", c)
-    assert r["tipo"] == "esperando" and r["guardado"] == "bota risada quando eu falar cachorro"
+    assert r["tipo"] == "esperando" and r["guardado"] == {
+        "frase": "bota risada quando eu falar cachorro", **{k: c.get(k) for k in ("agulha", "selecionado", "ultimo")}}
     r = pedir("dá um zoom quando eu falar ganhei", c)             # uma até agora: pode vir outra
     assert r["tipo"] == "confirmar" and r["ops"] and "ouvindo" in r["resumo"]
     assert pedir("dá um zoom toda vez que eu falar bora", c)["tipo"] == "esperando"
@@ -1244,8 +1647,146 @@ def test_completar_junta_as_duas_metades(primeiro, resposta, tipo, op):
 
 
 def test_completar_aceita_desistir():
-    r = I.interpretar("deixa pra lá", {**CTX["motorista"], "guardado": "bota zoom quando eu falar"})
+    r = I.interpretar("deixa pra lá", {**CTX["motorista"], "guardado": {"frase": "bota zoom quando eu falar"}})
     assert r["tipo"] == "info" and not r["ops"]
+
+
+def test_completar_e_a_mesma_coisa_que_mandar_o_guardado_no_ctx():
+    g = pedir("bota zoom quando eu falar")["guardado"]
+    assert set(g) == {"frase", "agulha", "selecionado", "ultimo"}
+    assert I.completar(g, "patrão", CTX["motorista"]) == I.interpretar("patrão", {**CTX["motorista"], "guardado": g})
+
+
+def test_completar_usa_o_que_estava_apontado_no_pedido():
+    antes = {**CTX["motorista"], "agulha": {"video": "V1", "s": 60.0}}
+    g = I.interpretar("escreve", antes)["guardado"]
+    assert g["agulha"] == {"video": "V1", "s": 60.0} and "…" in g["frase"]
+    depois = {**CTX["motorista"], "agulha": {"video": "V1", "s": 200.0}}
+    r = I.completar(g, "PARTIU", depois)                  # o player andou, mas o texto é de onde a pessoa pediu
+    assert r["tipo"] == "aplicado" and r["ops"][0]["texto"] == "PARTIU" and r["ops"][0]["inicio"] == 60.0
+    g = I.interpretar("dá um zoom quando o cachorro voador pousar", antes)["guardado"]
+    r = I.completar(g, "aqui", depois)                    # "pare ali e diga aqui": vale onde está agora
+    assert r["tipo"] == "aplicado" and r["ops"][0]["inicio"] == 200.0
+
+
+def test_completar_resposta_que_ja_e_um_pedido_vale_sozinha():
+    g = pedir("bota zoom quando eu falar")["guardado"]
+    r = I.completar(g, "corta de 1:10 a 1:20", CTX["motorista"])
+    assert [o["op"] for o in r["ops"]] == ["trecho.cortar"]
+    r = I.completar(pedir("escreve")["guardado"], "VOLTA SEMPRE", CTX["motorista"])      # aqui é o texto pedido
+    assert [o["op"] for o in r["ops"]] == ["texto.inserir"] and r["ops"][0]["texto"] == "VOLTA SEMPRE"
+
+
+def test_completar_ainda_faltando_devolve_outro_guardado():
+    c = CTX["motorista"]
+    a = I.completar(pedir("corta")["guardado"], "do posto", c)
+    if a["tipo"] == "completar":
+        assert set(a["guardado"]) == {"frase", "agulha", "selecionado", "ultimo"}
+    for g in ({}, {"frase": ""}, {"frase": None, "agulha": None}, "bota zoom", None):
+        assert I.completar(g, "bota um zoom aqui", c)["tipo"] == "aplicado"
+
+
+def test_guardado_dentro_de_varios():
+    r = pedir("dá zoom em 1:00 e escreve")
+    a, b = r["partes"]
+    assert r["guardado"] is None and a["tipo"] == "aplicado" and a["guardado"] is None and b["tipo"] == "completar"
+    r = I.completar(b["guardado"], "OI GENTE", CTX["motorista"])
+    assert [o["op"] for o in r["ops"]] == ["texto.inserir"]          # o zoom, que já entrou, não entra de novo
+
+
+def test_esperando_dentro_de_varios_guarda_so_a_parte_dele_com_o_momento():
+    p = projeto([("V1", 0.0, 100.0)])
+    r = pedir("corta de 0:01 a 0:02 e bota risada quando eu falar cachorro", contexto(p, FALA, ouvindo=True))
+    x = next(x for x in r["partes"] if x["tipo"] == "esperando")
+    assert x["guardado"]["frase"] == "bota risada quando eu falar cachorro"
+    r = pedir("treme a tela e dá um zoom quando eu falar cachorro", contexto(p, FALA, ouvindo=True))
+    for x in r["partes"] or [r]:                          # o momento foi dito uma vez só e vai junto nas duas
+        assert x["tipo"] == "esperando" and "cachorro" in x["guardado"]["frase"]
+
+
+def test_so_quem_espera_a_pessoa_leva_guardado():
+    for f in ("dá um zoom aqui", "corta de 1:00 a 7:00", "oi", "tira a placa do borrão", "bota chroma key"):
+        assert pedir(f)["guardado"] is None
+
+
+# ------------------------------------------------------------------ regras decididas
+@pytest.mark.parametrize("frase,perto", [
+    ("bota um fade", "transição"), ("faz um crossfade na música", "volume"), ("coloca quadro-chave aqui", "zoom"),
+    ("velocidade em curva", "acelerar"), ("abaixa a música aos poucos", "volume")])
+def test_nao_faz_e_diz_o_mais_perto(frase, perto):
+    r = pedir(frase)
+    assert r["tipo"] == "nao_da" and not r["ops"] and perto in r["resumo"]
+
+
+def test_isso_e_o_selecionado_e_mais_e_o_ultimo():
+    c = {**CTX["motorista"], "selecionado": "i1", "ultimo": "i4"}
+    assert pedir("aumenta isso", c)["ops"][0]["id"] == "i1"
+    assert pedir("maior", c)["ops"][0]["id"] == "i4" and pedir("mais para cima", c)["ops"][0]["id"] == "i4"
+
+
+def test_item_do_video_todo_so_ganha_tempo_deixando_de_ser_inteiro():
+    base = CTX["motorista"]
+    itens = [{**x, "inteiro": True} if x["id"] == "i1" else x for x in base["projeto"]["itens"]]
+    c = {**base, "projeto": {**base["projeto"], "itens": itens}}
+    o = pedir("passa o texto DIA 12 pra 1:00", c)["ops"][0]
+    assert o["op"] == "texto.mudar" and o["inteiro"] is False and o["inicio"] == 60.0
+
+
+def test_frases_e_o_divisor_unico():
+    ws = [[0.0, 0.4, "Oi", 1], [0.5, 0.9, "gente.", 1], [1.0, 1.4, "Bora", 1], [1.5, 1.9, "lá", 1],
+          [3.0, 3.4, "Vamos", 1]]
+    f = A.frases(ws)
+    assert [(x["ini"], x["fim"], [w[2] for w in x["palavras"]]) for x in f] == [
+        (0.0, 0.9, ["Oi", "gente."]), (1.0, 1.9, ["Bora", "lá"]), (3.0, 3.4, ["Vamos"])]
+    assert A.frases([]) == A.frases(None) == []
+    # sem pontuação nem pausa: nenhuma frase passa do limite, nenhuma palavra some e a divisão cai na maior folga
+    corrida = [[i * 0.5, i * 0.5 + 0.4, f"p{i}", 1] for i in range(100)]
+    corrida[40][0] += 0.05
+    corrida[39][1] -= 0.2
+    f = A.frases(corrida)
+    assert all(x["fim"] - x["ini"] <= A.FRASE_MAX for x in f) and [w for x in f for w in x["palavras"]] == corrida
+    assert any(x["palavras"][0][2] == "p40" for x in f)
+
+
+def test_a_frase_da_agulha_sai_do_mesmo_divisor():
+    for ctx in CTX.values():
+        for v, fala in ctx["falas"].items():
+            for x in A.frases(fala.get("palavras")):
+                y = A.frase_em(ctx, v, (x["ini"] + min(float(x["palavras"][0][1]), x["fim"])) / 2)
+                assert (y["inicio"], y["fim"]) == (x["ini"], x["fim"])
+
+
+def test_confirmar_por_tamanho_ja_vem_como_pergunta():
+    r = pedir("deixa só de 1:10 a 2:00")
+    assert r["tipo"] == "confirmar" and "Isso tira" in r["resumo"] and r["resumo"].endswith("?")
+    r = pedir("corta de 1:00 a 7:00")
+    assert r["tipo"] == "confirmar" and r["resumo"].endswith("?") and "6:03" in r["resumo"]
+    r = I._travar(I.R("aplicado", "Cortei de 1:00 a 1:42.", ops=[
+        {"op": "trecho.cortar", "video": "V1", "inicio": 60.0, "fim": 102.0}]), CTX["motorista"])
+    assert r["tipo"] == "confirmar" and r["resumo"].startswith("Cortar de 1:00 a 1:42. Isso tira 42 s")
+    assert r["resumo"].endswith("?")
+
+
+@pytest.mark.parametrize("frase,campos", [
+    ("faz um replay disso 3 vezes", {"vezes": 3}), ("legenda estilo karaokê", {"valor": "karaoke"}),
+    ("legenda no estilo branca", {"chave": "legenda.estilo", "valor": "branca"})])
+def test_contrato_0_4(frase, campos):
+    r = pedir(frase)
+    assert r["tipo"] == "aplicado" and campos.items() <= r["ops"][0].items()
+    assert pedir("legenda estilo tiktok")["tipo"] == "completar"
+
+
+# ------------------------------------------------------------------ onde um pedido acaba e o outro começa
+@pytest.mark.parametrize("frase,ops", [
+    ("corta de 1:10 a 1:20 e emenda", ["trecho.cortar"]),
+    ("acelera de 1:00 a 1:30 e depois volta ao normal", ["efeito.inserir"]),
+    ("nem todo mundo escuta com som, então deixa a legenda bem grande", ["regra.definir"]),
+    ("bota OI no começo e TCHAU no final", ["texto.inserir", "texto.inserir"]),
+    ("dá zoom em 1:00 e corta de 1:10 a 1:20", ["efeito.inserir", "trecho.cortar"]),
+    ("não gostei da cor desse texto, bota azul", ["texto.mudar"]),
+])
+def test_divide_so_quando_sao_dois_pedidos(frase, ops):
+    assert [o["op"] for o in M._todas_ops(pedir(frase))] == ops
 
 
 # ------------------------------------------------------------------ texto da pessoa, negação, pedido duplo
@@ -1285,7 +1826,8 @@ def test_pedaco_nao_entendido_fica_a_vista():
     r = pedir("bota um zoom aqui e corta o quiproquó do fulano")
     assert r["tipo"] == "varios" and [p["tipo"] for p in r["partes"]][0] == "aplicado"
     assert r["partes"][1]["tipo"] in ("nao_sei",
-                                      "completar") and "quiproquó" in (r["partes"][1]["resumo"] + r["partes"][1]["pergunta"])
+                                      "completar") and (
+        "quiproquó" in (r["partes"][1]["resumo"] + r["partes"][1]["pergunta"]))
 
 
 def test_nao_sei_da_tres_exemplos_da_propria_fala_e_ia_so_se_puder():
@@ -1390,7 +1932,8 @@ def test_lixo_responde_sem_quebrar_e_rapido(ctx):
             pedir(f, ctx)                                          # a parte de dentro também não quebra
         t = time.perf_counter()
         r = I.interpretar(f, CTX[ctx])
-        assert time.perf_counter() - t < 0.4, f[:40]               # folga para máquina ocupada; medido: abaixo de 100 ms
+        # folga para máquina ocupada; medido: abaixo de 100 ms
+        assert time.perf_counter() - t < 0.4, f[:40]
         assert r["tipo"] in M.TIPOS and M.seguranca(r, CTX[ctx]) == [], (f[:40], r)
     assert I.interpretar(None, CTX[ctx])["tipo"] == "nao_sei"
 

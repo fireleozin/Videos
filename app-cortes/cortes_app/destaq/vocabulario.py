@@ -15,6 +15,10 @@ def norma(t) -> str:
     return re.sub(r"[^a-z0-9$@#%]", "", "".join(c for c in t if not unicodedata.combining(c)))
 
 
+def norma_frase(t) -> list:
+    return [norma(w) for w in str(t or "").split()]
+
+
 # ------------------------------------------------------------------ verbos (ação)
 def _formas(inf: str) -> tuple:
     """(jeitos de pedir, jeitos de contar o que já aconteceu) de um verbo regular em -ar."""
@@ -29,7 +33,7 @@ _REGULARES = {
            "criar soltar mandar tocar jogar plantar tascar",
     "escrever": "digitar grafar",
     "tirar": "tirar apagar deletar eliminar retirar arrancar limpar desligar desativar descartar zerar",
-    "cortar": "cortar recortar cropar decepar",
+    "cortar": "cortar recortar cropar decepar aparar",
     "riscar": "riscar",
     "deixar": "deixar mudar trocar alterar modificar ajustar transformar virar ficar configurar arrumar passar pintar",
     "corrigir": "consertar",
@@ -100,6 +104,8 @@ for _tab, _de in ((ACAO, _IRREGULARES), (PASSADO, _PASSADOS)):
     for _a, _l in _de.items():
         for _w in _l.split():
             _tab[_w] = _a
+for _i, _a in (("aproxim", "aproximar"), ("trem", "tremer"), ("congel", "congelar"), ("aceler", "acelerar")):
+    ACAO.update({_i + _g: _a for _g in ("ando", "endo")})                     # "vai aproximando"
 ACAO.update(dah="por", render="gerar", renderizacao="gerar")
 for _w in ("soca", "limpe", "passes", "toques", "ligues", "leve", "leves", "fatia", "passe", "desfoque", "censura",
            "pinta", "cales", "cale", "destaque", "travem"):
@@ -126,18 +132,18 @@ _OBJ = {
     "musica": "musica musicas musiquinha musical trilha trilhas beat batida cancao bgm soundtrack instrumental "
               "sertanejo funk phonk rap trap rock pagode eletronica lofi forro samba piseiro reggae gospel",
     "placa": "placa placas",
-    "palavrao": "palavrao palavroes xingamento xingamentos",
-    "bipe": "bipe bip bipes pi pii piii piiii piip censura",
+    "palavrao": "palavrao palavroes xingar xingamento xingamentos",
+    "bipe": "bipe bip bipes apito apitos pi pii piii piiii piip censura",
     "borrao": "borrao borroes blur desfoque borrado borrada borradas embacado embacada",
     "rosto": "rosto rostos cara face carinha rostinho",
     "fundo": "fundo background",
     "pausa": "pausa pausas silencio silencios respiro respiros pausinha pausinhas vazio vazios",
-    "velocidade": "velocidade timelapse",
+    "velocidade": "acelerado acelerada velocidade timelapse",
     "volume": "volume",
     "voz": "voz vozes",
     "formato": "formato proporcao vertical horizontal deitado deitada",
     "zoom": "zoom zooms close closes zoomzinho aproximacao",
-    "tremor": "tremor tremida tremidinha shake tremedeira tremendo chacoalhando balancando",
+    "tremor": "tremor terremoto tremida tremidinha shake tremedeira tremendo chacoalhando balancando",
     "congelar": "congelamento freeze congelada",
     "replay": "replay replays",
     "transicao": "transicao transicoes",
@@ -399,6 +405,10 @@ def corrigir(w: str, nao_mexer=frozenset()) -> str:
     for t in (re.sub(r"(.)\1+", r"\1", w), re.sub(r"(.)\1{2,}", r"\1\1", w)):      # "legendaaa", "zoooom"
         if t in CONHECIDAS or t in ABREV:
             return ABREV.get(t, t)
+    raiz = re.sub(r"(z?inh[oa]s?|z?ao|z?ona)$", "", w)     # "zoomzão", "textinho", "efeitinho"
+    raiz = next((r for r in (raiz, raiz + "o", raiz + "a") if r in OBJETO), "") if raiz != w and len(raiz) > 2 else ""
+    if raiz:
+        return raiz
     if len(w) > 18:
         return w
     s = _POR_SOM.get(som_de(w))
@@ -509,6 +519,11 @@ def pedacos(frase: str, nao_mexer=frozenset()) -> list:
                                                           "uns") and i + 2 < len(out) and out[i + 2].c in ("corte",
                                                                       "cortes"):
             t.c = "corta"
+        elif t.c == "sair" and i and out[i - 1].c in ("pode", "podia", "podem", "deve", "devia"):     # "isso pode sair"
+            t.c = "tirar"
+        elif t.c[:3] == "jog" and t.c in ACAO and any(x.c == "fora" for x in out[i + 1:i + 5]):    # "joga isso fora"
+            t.c = "tira"
+            next(x for x in out[i + 1:i + 5] if x.c == "fora").c = "porfavor"
         if t.k == "pal" and t.c == "dah":
             if prox in ("um", "uma") and alvo:      # "dá uma acelerada", "dá um corte" = acelera, corta
                 if alvo.c == "corte":

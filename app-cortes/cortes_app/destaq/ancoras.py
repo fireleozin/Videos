@@ -126,7 +126,7 @@ class _Indice:
     """Fala de um vídeo já dobrada (números juntos), pronta para procurar várias vezes."""
 
     def __init__(self, palavras: list):
-        self.fonte = palavras
+        self.fonte, self.frases = palavras, None
         self.dob, self.ws = busca_fala._tokens_da_fala(palavras)
         self.toks = frozenset(t for t, _a, _b in self.dob)
         self.crus = [(busca_fala._tok(str(w[2]).strip()), k) for k, w in enumerate(self.ws)]
@@ -254,21 +254,39 @@ def parecidas(ctx: dict, texto: str) -> list:
     return cenas(ctx, texto) if len(fortes) >= 2 else []
 
 
+def frases(palavras: list) -> list:
+    """[{"ini","fim","palavras"}]: ÚNICO divisor de frases do app (chat e tela cortam no mesmo lugar). A frase acaba na
+    pontuação ou numa pausa; sem nenhuma das duas, a que passa de FRASE_MAX divide na maior folga entre as palavras."""
+    ws = sorted((w for w in palavras or [] if isinstance(w, (list, tuple)) and len(w) >= 3), key=lambda w: float(w[0]))
+    fila, a, out = [], 0, []
+    for k in range(len(ws)):
+        if busca_fala._fim_de_frase(ws, k):
+            fila.append((a, k + 1))
+            a = k + 1
+    fila.reverse()
+    while fila:
+        a, b = fila.pop()
+        ini, fim = float(ws[a][0]), max(float(w[1]) for w in ws[a:b])
+        if fim - ini > FRASE_MAX and b - a > 1:
+            meio = (ini + fim) / 2                         # empate de folga: a mais perto do meio
+            k = max(range(a + 1, b), key=lambda j: (round(float(ws[j][0]) - float(ws[j - 1][1]), 2),
+                                                    -abs(float(ws[j][0]) - meio)))
+            fila += [(k, b), (a, k)]
+            continue
+        out.append({"ini": round(ini, 3), "fim": round(fim, 3), "palavras": ws[a:b]})
+    return out
+
+
 def frase_em(ctx: dict, video: str, s: float) -> dict | None:
     """Frase dita naquele instante: {"video","inicio","fim","texto"}. None = ninguém fala ali."""
-    ws = next((i.ws for v, _f, i in _falas(ctx) if v == video), [])
-    k = next((j for j, w in enumerate(ws) if float(w[0]) - 0.35 <= s <= float(w[1]) + 0.35), None)
-    if k is None:
+    ind = next((i for v, _f, i in _falas(ctx) if v == video), None)
+    if ind is None:
         return None
-    a = b = k
-    while a > 0 and not busca_fala._fim_de_frase(ws, a - 1):
-        a -= 1
-    while b < len(ws) - 1 and not busca_fala._fim_de_frase(ws, b):
-        b += 1
-    ini, fim = float(ws[a][0]), float(ws[b][1])
-    if fim - ini > FRASE_MAX:
-        return None
-    return {"video": video, "inicio": round(ini, 3), "fim": round(fim, 3), "texto": _junta(ws[a:b + 1])}
+    if ind.frases is None:
+        ind.frases = frases(ind.ws)
+    f = next((f for f in ind.frases if f["ini"] - 0.35 <= s <= f["fim"] + 0.35
+              and any(float(w[0]) - 0.35 <= s <= float(w[1]) + 0.35 for w in f["palavras"])), None)
+    return {"video": video, "inicio": f["ini"], "fim": f["fim"], "texto": _junta(f["palavras"])} if f else None
 
 
 # ------------------------------------------------------------------ achar o tempo
@@ -437,6 +455,9 @@ class Leitor:
 
     # ---------------- fala
     def _falar(self, i: int):
+        if self.c(i - 1) == "que" and self.c(i - 2) in ("texto", "frase", "titulo", "letreiro") and self.c(i - 3) in (
+                "um", "uma"):                              # "um texto que fala X": X é para escrever
+            return None
         """Se em `i` começa "[eu/ele/a gente…] falo", o índice depois do verbo; senão None."""
         j = i
         while j < min(self.n, i + 5):
@@ -992,7 +1013,8 @@ class Leitor:
         if self.c(j) in ("video", "tempo", "filme", "projeto", "edicao") and self.c(j + 1) in ("todo", "inteiro",
                                                                       "completo", "toda",
                                                                                               "inteira") \
-                or self.c(j) in ("todo", "inteiro") and self.c(j + 1) in ("o", "video", "tempo"):
+                or self.c(j) in ("todo", "inteiro") and self.c(j + 1) in ("o", "video", "tempo") and self.c(
+                    j + 2) not in ("audio", "som", "texto", "zoom", "corte"):
             b = j + 2 + (self.c(j + 1) == "o")
             return {"tipo": "todo"}, b
         if self.c(j) in ("todos", "tudo") and self.c(j + 1) == "os" and self.c(j + 2) == "videos":
