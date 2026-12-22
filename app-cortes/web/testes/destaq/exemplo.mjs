@@ -54,6 +54,28 @@ async () => {
   t.conferir('celular: QR, espera, recebe, chegou, fecha', r.c.qr.startsWith('data:image/') && r.c.expira_em === 900 && r.v[0].estado === 'esperando' && !r.v[0].arquivos.length && r.v[1].estado === 'recebendo' && r.v[1].arquivos.some((x) => x.caminho === null) && r.v[2].arquivos.length === 2 && r.v[2].arquivos.every((x) => x.caminho && x.recebido === x.tamanho && /^2026-12-22T\d\d:\d\d:00$/.test(x.gravado_em)) && r.v[2].conectado === true && r.fim.estado === 'parado', J(r.v.map((x) => [x.estado, x.arquivos.map((y) => !!y.caminho)])))
   await p.context().close()
 },
+async () => {        // gesto de vários passos: um pedido só, que desfaz e refaz inteiro, como no núcleo
+  const p = await pagina('cenario=destaq-limpo')
+  const r = await p.evaluate(async () => {
+    const id = (await op([{ op: 'texto.inserir', video: 'V1', inicio: 0, texto: 'OI' }])).projeto.itens[0].id, por = 'mao'
+    const mover = (inicio, grupo = 'g') => A.ops('exemplo', { uid: uid(), rev_base: 0, por, grupo, ops: [{ op: 'item.mover', id, video: 'V1', inicio, fim: inicio + 2 }] }), onde = (x) => x.projeto.itens[0].inicio
+    const a = [await mover(1), await mover(2), await mover(5)], n = a[2].pedido.n, d = await A.desfazer('exemplo', n, uid()), f = await A.refazer('exemplo', n, uid())
+    await A.desfazer('exemplo', n, uid()); const novo = await mover(7), outro = await A.desfazer('exemplo', null, uid())
+    return { juntos: new Set(a.map((x) => x.pedido.n)).size, d: onde(d), f: onde(f), separado: novo.pedido.n !== n, outro: onde(outro) }
+  })
+  t.conferir('gesto de três passos: um pedido, desfaz e refaz inteiro', J(r) === J({ juntos: 1, d: 0, f: 5, separado: true, outro: 0 }), J(r)); await p.context().close()
+},
+async () => {        // duas janelas esperando a mesma leitura da IA: uma pergunta só, e aplicar nas duas põe uma vez
+  const a = await pagina('cenario=destaq-limpo&guardar=1')
+  const pedido = await a.evaluate(async () => { const c = { frase: 'xablau do nada', agulha: { video: 'V1', s: 0 }, selecionado: null }; await A.iaEstimar('exemplo', c); return (await A.iaPedir('exemplo', { ...c, uid: 'j1' })).pedido })
+  const b = await t.pagina({ rota: '/destaq-cut?cenario=destaq-limpo&guardar=1', contexto: a.context() }); await b.evaluate(async () => { window.A = (await import('/src/api/destaq.ts')).apiDestaq; await A.listar() }); await b.waitForTimeout(2700)
+  const ver = (p) => p.evaluate((x) => A.iaVer(x).then((y) => y.pendencia), pedido), [x, y] = await Promise.all([ver(a), ver(b)])
+  const aplicar = (p, k) => p.evaluate(([pend, k]) => A.responder('exemplo', pend, 'aplicar', '', 'ap' + k).then((z) => z.resposta.tipo, (e) => e.status), [k ? y : x, k]), feitas = await Promise.all([aplicar(a, 0), aplicar(b, 1)])
+  const proj = await a.evaluate(async () => (await A.abrir('exemplo')).projeto); t.conferir('IA em duas janelas: a mesma pergunta, aplicada uma vez', !!x && x === y && proj.itens.length === 2 && !proj.pendencias.length, J([x, y, feitas, proj.itens.length, proj.pendencias.length]))
+  // e o que a segunda janela pede não apaga o que a primeira pediu
+  const novos = await Promise.all([a, b].map((p, k) => p.evaluate(async (k) => { const c = { frase: 'outra ' + k, agulha: null, selecionado: null }; await A.iaEstimar('exemplo', c); return (await A.iaPedir('exemplo', { ...c, uid: 'k' + k })).pedido }, k)))
+  t.conferir('IA em duas janelas: cada pedido com o seu número', new Set([pedido, ...novos]).size === 3, J(novos)); await a.context().close()
+},
 async () => {        // o que a 1.0 acrescentou às respostas
   const p = await pagina('cenario=destaq-limpo')
   let r = await p.evaluate(async () => {

@@ -10,6 +10,7 @@ import { cx, lerTempo } from '../../../lib/formato'
 import { setasRadio } from '../../../lib/teclado'
 import type { Editor } from '../editor'
 import { recuar } from '../linha/tempo'
+import { TEXTO_EM_CIMA, semCobrir } from './lugarTexto'
 import { ehNarracao, mmssd } from '../nomes'
 import './paineis.css'
 
@@ -222,7 +223,7 @@ export function comEspaco(ed: Pick<Editor, 'edl' | 'projeto'>, op: Op): { op: Op
 }
 /** Manda a mudança que cria alguma coisa e já deixa essa coisa escolhida. */
 export function porEEscolher(ed: Editor, pedida: Op) {
-  const { op, em } = comEspaco(ed, pedida)
+  const x = comEspaco(ed, pedida), em = x.em, { op, cheio } = semCobrir(ed, x.op)
   const tipo = op.op.startsWith('musica') ? 'musica' as const : op.op.startsWith('trecho') ? 'trecho' as const : 'item' as const
   const lista = () => { const p = ed.controle.ler().projeto!; return (tipo === 'musica' ? p.musicas : tipo === 'trecho' ? p.trechos : p.itens) as { id: string }[] }
   const antes = new Set(lista().map((x) => x.id))
@@ -232,6 +233,7 @@ export function porEEscolher(ed: Editor, pedida: Op) {
   if (em !== null && !ed.relogio.tocando) ed.relogio.ir(em + 0.3)
   if (op.op === 'texto.inserir') { paraEscrever.id = novo.id; ed.abrirLinha(false) }      // no celular, o campo fica no lugar da linha do tempo
   ed.escolher({ tipo, id: novo.id })
+  if (cheio) window.dispatchEvent(new Event(TEXTO_EM_CIMA))
   return novo.id
 }
 

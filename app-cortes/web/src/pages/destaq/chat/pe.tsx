@@ -22,6 +22,25 @@ export function NoPe({ children }: { children: ReactNode }) {
   return pe?.lugar ? createPortal(children, pe.lugar) : <>{children}</>
 }
 
+// A rolagem que o app faz não é a pessoa subindo a conversa: quem acompanhava as respostas continua acompanhando.
+const marcas = new WeakMap<HTMLElement, { topo: number; fim: boolean }>()
+/** conversas em que o último movimento foi do app, para mostrar um cartão: a próxima resposta também aparece */
+const levadas = new WeakSet<HTMLElement>()
+/** `fim`: foi até a última resposta */
+export function rolarPeloApp(rola: HTMLElement, topo: number, fim = false) {
+  rola.scrollTop = topo
+  marcas.set(rola, { topo: rola.scrollTop, fim })
+  if (fim) levadas.delete(rola); else levadas.add(rola)
+}
+export const levadaPeloApp = (rola: HTMLElement | null) => !!rola && levadas.has(rola)
+/** No aviso de rolagem: foi o app? Assim que a pessoa rola, a marca deixa de valer. */
+export function quemRolou(rola: HTMLElement): 'fim' | 'cartao' | 'pessoa' {
+  const m = marcas.get(rola)
+  if (m && Math.abs(m.topo - rola.scrollTop) < 1) return m.fim ? 'fim' : 'cartao'
+  marcas.delete(rola); levadas.delete(rola)
+  return 'pessoa'
+}
+
 /** Rola a conversa até `ref` ficar inteiro acima do pé (mais alto que o lugar que há: mostra do começo). */
 export function useAparecer(ref: RefObject<HTMLElement>, quando: unknown = true) {
   useEffect(() => {
@@ -34,7 +53,7 @@ export function useAparecer(ref: RefObject<HTMLElement>, quando: unknown = true)
       const pe = el.closest('[data-cartao]')?.querySelector('[data-largar], [data-decidir]')?.getBoundingClientRect().height ?? 0
       const cabe = c.height - pe - 14
       const d = r.height > cabe || r.top < c.top ? r.top - c.top - 8 : Math.max(0, r.bottom - (c.bottom - pe - 6))
-      if (d) rola.scrollTop += d
+      rolarPeloApp(rola, rola.scrollTop + d)
     }, 60)
     return () => clearTimeout(t)
   }, [quando]) // eslint-disable-line react-hooks/exhaustive-deps

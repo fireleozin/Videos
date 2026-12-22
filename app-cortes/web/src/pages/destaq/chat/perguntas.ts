@@ -17,7 +17,7 @@ export function oQueEspera(r: Pick<RespostaChat, 'tipo' | 'pergunta' | 'resumo'>
 }
 
 const AVISO = 'destaq:responder-pergunta', VOLTA = 'destaq:frase-de-volta'
-export interface FraseDeVolta { frase: string; agulha: { video: string; s: number } | null }
+export interface FraseDeVolta { frase: string; agulha: { video: string; s: number } | null; /** o botão continua lá: com o campo ocupado, a tela diz por que a frase não voltou */ deNovo?: boolean }
 /** O que a pessoa escrever a seguir responde ESTA pergunta (podem estar várias abertas). */
 export const responderEscrevendo = (pendencia: string) => window.dispatchEvent(new CustomEvent(AVISO, { detail: pendencia }))
 /** "Não era isso": a frase volta ao campo, com o ponto do vídeo em que foi dita, para a pessoa corrigir. */

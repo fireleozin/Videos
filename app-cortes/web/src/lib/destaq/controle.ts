@@ -177,6 +177,8 @@ export class ControleProjeto {
   /** sobre o que a tela põe a fila: o confirmado, menos enquanto ele tem algo que a pessoa já desfez (ver `noMeio`) */
   private base: Projeto | null = null
   private fila: Tarefa[] = []
+  /** o último pedido feito de passos seguidos (`grupo`) que entrou, e o projeto de antes dele: ver `semOGesto` */
+  private gesto: { n: number; grupo: string; por: QuemFez; antes: Projeto; tela?: { de: Projeto; p: Projeto } } | null = null
   private andando = false
   private tentativa = 0
   /** o tempo que veio com o projeto confirmado */
@@ -510,7 +512,7 @@ export class ControleProjeto {
           this.tentativa = 0
           this.fila.shift()
           const antes = this.confirmado, tirado = escondidas(this.fila).has(t.uid)
-          if (t.tipo === 'ops') { const n = (r as RespostaOps).pedido?.n; this.casar(antes, t, r as RespostaOps); this.ligarAoPedido(t.uid, n === undefined ? [] : [n]) }
+          if (t.tipo === 'ops') { const n = (r as RespostaOps).pedido?.n; this.lembrarGesto(antes, t, r as RespostaOps); this.casar(antes, t, r as RespostaOps); this.ligarAoPedido(t.uid, n === undefined ? [] : [n]) }
           else if (t.acao === 'chat') this.ligarAoPedido(t.uid, criados((r as RespostaPedido).resposta))
           this.confirmar(r.projeto, r.tempo)
           this.voltarEm(r.voltar_em_s)
@@ -637,9 +639,23 @@ export class ControleProjeto {
     for (const t of this.fila) if (ehVolta(t) && t.da && t.n !== null) vai.set(t.n, t.acao === 'desfazer' ? 'desfeito' : 'aplicado')
     return vai.size > 0 && this.confirmado!.pedidos.some((x) => vai.has(x.n) && x.estado !== vai.get(x.n))
   }
+  /** Guarda o projeto de antes do primeiro passo. Se outra janela mexeu no meio, não dá para saber como era. */
+  private lembrarGesto(antes: Projeto, t: TarefaOps, r: RespostaOps) {
+    const n = r.pedido?.n
+    if (n === undefined || (t.grupo && this.gesto?.n === n)) return
+    this.gesto = t.grupo && r.projeto.rev === antes.rev + 1 && !antes.pedidos.some((x) => x.n === n) ? { n, grupo: t.grupo, por: t.por, antes } : null
+  }
+  /** O app junta os passos que ainda vão com os do mesmo gesto que já entraram, e o Desfazer tira todos: se os da fila já foram
+   *  desfeitos, a tela mostra logo o projeto de antes do gesto. null = não é o caso. */
+  private semOGesto(): Projeto | null {
+    const g = this.gesto, c = this.confirmado!, ult = c.pedidos[c.pedidos.length - 1], t = this.fila[0]
+    if (!g || t?.tipo !== 'ops' || t.grupo !== g.grupo || t.por !== g.por || ult?.n !== g.n || ult.estado !== 'aplicado' || c.refazer?.length || !escondidas(this.fila).has(t.uid)) return null
+    if (g.tela?.de !== c) g.tela = { de: c, p: { ...g.antes, rev: c.rev, pendencias: c.pendencias, pedidos: c.pedidos.map((x) => (x === ult ? { ...x, estado: 'desfeito', ligado: false } : x)) } }
+    return g.tela.p
+  }
   private refazerTela() {
     if (!this.confirmado) return
-    if (!this.base || !this.noMeio()) this.base = this.confirmado
+    if (!this.base || !this.noMeio()) this.base = this.semOGesto() ?? this.confirmado
     let p = this.base
     const vivos = new Set<string>(), fora = escondidas(this.fila), { valem, tiradas } = this.naFila()
     for (const t of this.fila) if (t.tipo === 'ops' && !fora.has(t.uid)) { p = this.naTela(p, t); vivos.add(t.uid) }

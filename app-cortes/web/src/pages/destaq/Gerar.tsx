@@ -3,12 +3,13 @@
 import { porcento } from '../../lib/destaq/porcento'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
-import { AlertTriangle, Check, CheckCircle2, ChevronDown, Clock, Eye, Moon, Play, RotateCcw, Send, ShieldAlert, ShieldCheck, Smartphone, Square, Tv, Wand2 } from 'lucide-react'
+import { AlertTriangle, Check, CheckCircle2, ChevronDown, Clock, Download, Eye, Moon, Play, RotateCcw, Send, ShieldAlert, ShieldCheck, Smartphone, Square, Tv, Wand2 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { apiDestaq } from '../../api/destaq'
 import type { VideoPronto } from '../../api/destaq'
 import { useOferecerAbrirComWindows } from '../../components/FilaNoite'
+import { toque } from '../../components/CampoPedido'
 import { BotaoCelular } from '../../components/EnviarCelular'
 import { Video } from '../../components/Midia'
 import { useToast } from '../../components/Toast'
@@ -131,6 +132,25 @@ export function BotaoGerar() {
 const linkVideo = (id: string) => `/lotes/${encodeURIComponent(id)}`
 const linkPublicar = (id: string) => `/publicar?lote=${encodeURIComponent(id)}&item=E1`
 
+/** Quem está no celular baixa ali mesmo, do endereço em que o vídeo toca: um QR na própria tela não serve para nada. */
+function BaixarNoCelular({ video, nome, className }: { video?: VideoPronto | null; nome: string; className?: string }) {
+  const toast = useToast()
+  const baixar = () => {
+    if (!video?.url) { toast.info('Exemplo: o vídeo seria baixado agora.'); return }
+    const a = document.createElement('a')
+    a.href = video.url
+    a.download = `${nome.replace(/[\\/:*?"<>|\p{Cc}]+/gu, ' ').trim() || 'video'}.mp4`
+    document.body.appendChild(a); a.click(); a.remove()
+    toast.info('Baixando. O vídeo fica em Downloads ou em Arquivos, no celular.')
+  }
+  return <Botao variante="primario" icone={Download} className={className} disabled={!video} onClick={baixar}>Baixar o vídeo</Botao>
+}
+/** No celular, Publicar vem depois: a página dele é feita para a tela do PC. */
+const PublicarNoCelular = ({ id, deNovo, className }: { id: string; deNovo?: boolean; className?: string }) => {
+  const nav = useNavigate()
+  return <Botao icone={Send} className={className} onClick={() => nav(linkPublicar(id))}>{deNovo ? 'Publicar de novo' : 'Publicar'}<span className="ml-1.5 text-[12px] font-normal text-texto2">melhor no PC</span></Botao>
+}
+
 /** O vídeo pronto, tocando sem sair do editor. */
 function JanelaPronto({ fechar, antigo }: { fechar: () => void; antigo: boolean }) {
   const { projeto, id, relogio } = useEditor()
@@ -142,7 +162,8 @@ export function VerPronto({ id, nome, vertical, antigo, fechar }: { id: string; 
   const nav = useNavigate()
   const { dados, carregando, erro, recarregar } = useDados(() => apiDestaq.pronto(id), [id])
   const alto = 'max-[999px]:!h-11'
-  const quadro = vertical === undefined ? 'mx-auto h-[min(58dvh,720px)] w-full' : vertical ? 'mx-auto aspect-[9/16] h-[min(58dvh,720px)] w-auto' : 'aspect-video w-full'
+  // celular deitado: o vídeo encolhe, e os botões aparecem sem rolar
+  const quadro = vertical === undefined ? 'mx-auto h-[min(58dvh,720px)] w-full [@media(max-height:500px)]:h-[46dvh]' : vertical ? 'mx-auto aspect-[9/16] h-[min(58dvh,720px)] w-auto [@media(max-height:500px)]:h-[46dvh]' : 'aspect-video w-full [@media(max-height:500px)]:mx-auto [@media(max-height:500px)]:h-[46dvh] [@media(max-height:500px)]:w-auto'
   return (
     <Modal aberto fechar={fechar} titulo={nome} largura={vertical ? 'max-w-[440px]' : 'max-w-4xl'}>
       {dados ? <div className="overflow-hidden rounded-xl bg-black"><Video src={dados.url} poster={dados.miniatura_url} controls autoPlay playsInline className={quadro} textoSem="Vídeo pronto" /></div>
@@ -150,8 +171,10 @@ export function VerPronto({ id, nome, vertical, antigo, fechar }: { id: string; 
           : <ErroCarregar compacto titulo="Não consegui abrir o vídeo" erro={erro ?? 'O arquivo do vídeo pronto não está mais no lugar. Gere de novo.'} tentar={recarregar} />}
       {antigo && <p className="mt-3 text-[13px] leading-5 text-texto2">Este vídeo é de antes das suas últimas mudanças.</p>}
       <div className="mt-4 flex flex-wrap justify-end gap-2">
-        {dados && <BotaoCelular lote={id} item={dados.item_id} titulo={nome} tam="md" className={alto} />}
-        <Botao variante="primario" icone={Send} className={alto} onClick={() => nav(linkPublicar(id))}>Publicar</Botao>
+        {toque() ? <>{dados && <BaixarNoCelular video={dados} nome={nome} className="!h-11 flex-1" />}<PublicarNoCelular id={id} className="!h-11 flex-1" /></> : <>
+          {dados && <BotaoCelular lote={id} item={dados.item_id} titulo={nome} tam="md" className={alto} />}
+          <Botao variante="primario" icone={Send} className={alto} onClick={() => nav(linkPublicar(id))}>Publicar</Botao>
+        </>}
       </div>
     </Modal>
   )
@@ -189,10 +212,10 @@ function PainelGerar({ s, pct, fechar, assistir }: { s: Situacao; pct: number; f
     <>
       <Titulo icone={CheckCircle2}>{nova ? 'Versão nova pronta' : 'Vídeo pronto'}</Titulo>
       <p className="mt-1.5 text-[13px] leading-5 text-texto2">{nova ? `A de antes já foi postada${diaMes(nova.quando)}. Esta só vai para as redes se você publicar de novo.` : 'Está em Publicar e aqui no projeto. Se mudar alguma coisa aqui, dá para gerar de novo.'}</p>
-      <div className="mt-4 flex flex-wrap justify-end gap-2">
+      {toque() ? <ProntoNoCelular deNovo={!!nova} assistir={assistir} /> : <div className="mt-4 flex flex-wrap justify-end gap-2">
         <Botao icone={Eye} className={alto} onClick={() => { fechar(); nav(linkVideo(id)) }}>Ver o vídeo</Botao>
         <Botao variante="primario" icone={Send} className={alto} onClick={() => nav(linkPublicar(id))}>{nova ? 'Publicar de novo' : 'Publicar'}</Botao>
-      </div>
+      </div>}
     </>
   )
   return (
@@ -206,6 +229,17 @@ function PainelGerar({ s, pct, fechar, assistir }: { s: Situacao; pct: number; f
       )}
       <AntesDeGerar s={s} mandar={mandar} indo={indo} fechar={fechar} />
     </>
+  )
+}
+function ProntoNoCelular({ deNovo, assistir }: { deNovo: boolean; assistir: () => void }) {
+  const { projeto, id } = useEditor()
+  const { dados, carregando } = useDados(() => apiDestaq.pronto(id), [id, projeto.rev_gerada])
+  return (
+    <div className="mt-4 flex flex-wrap gap-2">
+      {(dados || carregando) && <BaixarNoCelular video={dados} nome={projeto.nome} className="!h-11 w-full" />}
+      <Botao icone={Play} className="!h-11 flex-1" onClick={assistir}>Assistir</Botao>
+      <PublicarNoCelular id={id} deNovo={deNovo} className="!h-11 flex-1" />
+    </div>
   )
 }
 const Titulo = ({ children, icone: Icone }: { children: ReactNode; icone?: LucideIcon }) => <h3 className="flex items-center gap-2 text-[15px] font-semibold text-texto">{Icone && <Icone className="h-[18px] w-[18px] text-sucesso" aria-hidden />}{children}</h3>

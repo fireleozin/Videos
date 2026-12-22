@@ -123,7 +123,7 @@ export function useEsperasIA(id: string, controle: ControleProjeto): EsperaIA[] 
       let r: PedidoIA | null
       try { r = await apiDestaq.iaVer(x.pedido) } catch (e) {
         if (!vivo) return
-        if (e instanceof ErroApi && e.status === 404) terminar(x, { f: 'erro', texto: 'O app fechou antes de a IA responder. Peça de novo.' })
+        if (e instanceof ErroApi && e.status === 404) terminar(x, { f: 'erro', texto: 'O app fechou antes de a IA responder. O pedido pode ter sido cobrado. Se ainda quiser, peça de novo.' })
         else if (!(e instanceof ErroApi && e.status === 0)) tropecar(x.pedido)
         return
       }

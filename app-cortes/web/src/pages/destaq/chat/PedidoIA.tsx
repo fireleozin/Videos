@@ -21,7 +21,7 @@ function preco(e: EstimativaIA): string {
 }
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
-export function PedidoIA({ frase, agulha, selecionado, fechar, acabou }: { frase: string; agulha: CorpoChat['agulha']; selecionado: string | null; /** `cancelou`: o cartão volta ao começo, com o recado */ fechar: (cancelou?: boolean) => void; acabou: () => void }) {
+export function PedidoIA({ frase, agulha, selecionado, velho, fechar, acabou }: { frase: string; agulha: CorpoChat['agulha']; selecionado: string | null; /** a pessoa já pediu outra coisa */ velho?: boolean; /** `cancelou`: o cartão volta ao começo, com o recado */ fechar: (cancelou?: boolean) => void; acabou: () => void }) {
   const { id, escreverNoChat, controle } = useEditor()
   const [fase, setFase] = useState<Fase>({ f: 'vendo' })
   const semInternet = useSemInternet()
@@ -53,7 +53,10 @@ export function PedidoIA({ frase, agulha, selecionado, fechar, acabou }: { frase
   }, [espera, id]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { pe?.setLendo(lendo); return () => pe?.setLendo(false) }, [lendo]) // eslint-disable-line react-hooks/exhaustive-deps
   const caixa = useRef<HTMLDivElement>(null)
-  useAparecer(caixa, `${fase.f}${aberto}`)
+  // no fim, a conversa já desceu até a resposta: voltar a este quadro a esconderia
+  useAparecer(caixa, fase.f !== 'fim' && `${fase.f}${aberto}`)
+  // só viu o preço e pediu outra coisa: o quadro se recolhe. O que já foi mandado continua à vista
+  useEffect(() => { if (velho && !preso && (fase.f === 'vendo' || fase.f === 'preco')) fechar() }, [velho]) // eslint-disable-line react-hooks/exhaustive-deps
   // o Pedir nasce onde estava o "Pedir à IA": no toque duplo, o segundo cairia nele antes de dar para ler o preço
   const [daParaLer, setDaParaLer] = useState(false), estimativa = fase.f === 'preco' ? fase.e : null
   useEffect(() => { setDaParaLer(false); if (!estimativa) return; const t = setTimeout(() => setDaParaLer(true), 600); return () => clearTimeout(t) }, [estimativa])
@@ -105,7 +108,7 @@ export function PedidoIA({ frase, agulha, selecionado, fechar, acabou }: { frase
           {aberto && <p className="mt-2 max-h-[140px] overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-linha bg-painel2 px-2.5 py-2 text-[13px] leading-5 text-texto2" data-rolagem tabIndex={0}>{envio || `Só o seu pedido ("${frase}") e as frases perto deste ponto do vídeo. Nenhuma imagem e nenhum som.`}</p>}
           {semInternet && <p role="status" className="mt-1.5 text-[13px] leading-5 text-atencao">Sem internet: a IA só responde quando ela voltar. O resto do chat continua funcionando.</p>}
           <div className="mt-2 flex flex-wrap gap-1.5">
-            <NoPe><Botao tam="sm" variante="primario" icone={Sparkles} disabled={semInternet || !daParaLer} onClick={() => void pedir()}>Pedir</Botao></NoPe>
+            <NoPe><Botao tam="sm" variante={velho ? 'secundario' : 'primario'} icone={Sparkles} disabled={semInternet || !daParaLer} onClick={() => void pedir()}>Pedir</Botao></NoPe>
             <Botao tam="sm" aria-expanded={aberto} onClick={() => setAberto(!aberto)}>{aberto ? 'Esconder' : 'Ver o que vai'}</Botao>
             <Botao tam="sm" variante="fantasma" onClick={() => { largar(); escreverNoChat(frase) }}>Escrever de outro jeito</Botao>
           </div>

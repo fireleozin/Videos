@@ -13,9 +13,11 @@ const escrevendo = (e: KeyboardEvent) => {
   return !!a && (a.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName) && !(a instanceof HTMLInputElement && ['checkbox', 'radio'].includes(a.type)))
 }
 
-/** Ctrl+Z, Ctrl+Y ou Ctrl+Shift+Z com o campo do chat vazio (é onde o foco fica depois de mandar): não há texto para desfazer, vale o projeto */
+/** Ctrl+Z, Ctrl+Y ou Ctrl+Shift+Z com o campo do chat vazio (é onde o foco fica depois de mandar): vale o projeto, a não ser que
+ *  haja texto para trazer de volta (a pessoa apagou o que escrevia; quem marca é o CampoChat) */
 const voltaDoCampoVazio = (e: KeyboardEvent) => (e.ctrlKey || e.metaKey) && !e.altKey && (e.key.toLowerCase() === 'z' || (!e.shiftKey && e.key.toLowerCase() === 'y'))
   && e.target instanceof HTMLTextAreaElement && !e.target.value && !!e.target.closest('[data-campo-chat]')
+  && !e.target.hasAttribute(e.key.toLowerCase() === 'z' && !e.shiftKey ? 'data-volta-texto' : 'data-vai-texto')
 
 export function useAtalhosEditor() {
   const ed = useEditor()

@@ -13,8 +13,10 @@ import { useToastDesfazer } from '../components/ToastDesfazer'
 import { Barra, Botao, BotaoIcone, ErroCarregar, Esqueleto, Pagina, Selo, Vazio, useConfirmar } from '../components/ui'
 import { cx, mmss, plural, relativo } from '../lib/formato'
 import { useDados } from '../lib/hooks'
+import { toque } from '../components/CampoPedido'
 import { VerPronto } from './destaq/Gerar'
 import { levarSoltos, NovoProjeto } from './destaq/NovoProjeto'
+import './destaq/destaq.css'
 
 const SOZINHOS = ['preparando', 'gerando', 'fila']
 const semAcento = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
@@ -24,7 +26,8 @@ export default function DestaqCut() {
   const novo = q.get('novo') === '1'
   useTrilha(novo ? [{ rotulo: 'Destaq Cut', para: '/destaq-cut' }, { rotulo: 'Projeto novo' }] : [{ rotulo: 'Criar' }, { rotulo: 'Destaq Cut' }])
   const ir = useCallback((v: boolean) => setQ((x) => { const n = new URLSearchParams(x); if (v) n.set('novo', '1'); else n.delete('novo'); return n }), [setQ])
-  return novo ? <NovoProjeto voltar={() => ir(false)} /> : <Lista comecar={() => ir(true)} />
+  // data-dc-fora: no celular, a confirmação destas telas tem o tamanho da do editor (destaq.css)
+  return <div data-dc-fora className="contents">{novo ? <NovoProjeto voltar={() => ir(false)} /> : <Lista comecar={() => ir(true)} />}</div>
 }
 
 function Lista({ comecar }: { comecar: () => void }) {
@@ -155,7 +158,7 @@ function Projeto({ p, apagar }: { p: ResumoProjeto; apagar: () => void }) {
           {selo}
           <span className="flex-1" />
           <MenuMais rotulo={`Mais opções de ${p.nome}`} className="shrink-0 max-[999px]:-my-2 [&>button>svg:last-child]:hidden [&>button]:w-8 [&>button]:justify-center [&>button]:gap-0 [&>button]:overflow-hidden [&>button]:border [&>button]:border-linha/70 [&>button]:px-0 [&>button]:text-[0px] max-[999px]:[&>button]:h-11 max-[999px]:[&>button]:w-11" itens={[
-            ...(p.pronto ? [{ icone: Play, rotulo: 'Assistir', dica: 'E mandar para o celular', fazer: () => setVendo(true) }, { icone: Send, rotulo: 'Publicar', fazer: () => nav(`/publicar?lote=${encodeURIComponent(p.id)}&item=E1`) }] : []),
+            ...(p.pronto ? [{ icone: Play, rotulo: 'Assistir', dica: toque() ? 'E baixar o vídeo' : 'E mandar para o celular', fazer: () => setVendo(true) }, { icone: Send, rotulo: 'Publicar', dica: toque() ? 'Melhor no PC' : undefined, fazer: () => nav(`/publicar?lote=${encodeURIComponent(p.id)}&item=E1`) }] : []),
             { icone: Trash2, rotulo: 'Apagar projeto', dica: 'Os vídeos originais ficam onde estão', fazer: apagar },
           ]} />
         </div>

@@ -14,6 +14,7 @@ import { ListaMusicas } from './paineis/Musicas'
 import { naAgulha, porEEscolher, semFoco } from './paineis/comum'
 import { BORRAR, Cena, EFEITOS, emendaPerto, opDoEfeito, pedirArea } from './paineis/Efeitos'
 import { DoMeuPc, porSom } from './paineis/DoMeuPc'
+import { TEXTO_EM_CIMA } from './paineis/lugarTexto'
 import { Flutuante } from './paineis/Flutuante'
 import { BotoesDoCelular } from './paineis/SonsDoCelular'
 import { BotaoNome } from './linha/BotaoNome'
@@ -53,6 +54,12 @@ export function Colocar({ barra }: { barra?: boolean }) {
     window.addEventListener(MUSICA_ENTROU, f)
     return () => window.removeEventListener(MUSICA_ENTROU, f)
   }, [])
+  // o texto novo não achou lugar livre (também o que veio da fala ou do chat). Só um dos botões na página avisa
+  useEffect(() => {
+    const f = () => { if (ref.current === document.querySelector('[data-colocar]')) toast.info('Já há textos em todos os lugares deste momento. Arraste este para um lugar livre.') }
+    window.addEventListener(TEXTO_EM_CIMA, f)
+    return () => window.removeEventListener(TEXTO_EM_CIMA, f)
+  }, [toast])
   const fechar = () => { setTela(null); ref.current?.querySelector('button')?.focus({ preventScroll: true }) }
   const onde = () => { const a = naAgulha(ed); if (!a) toast.erro('Não há vídeo neste ponto.'); return a }
   const por = (f: (a: { video: string; inicio: number }) => void) => { const a = onde(); if (a) { setTela(null); f(a) } }
@@ -80,7 +87,7 @@ export function Colocar({ barra }: { barra?: boolean }) {
   const abrir = (e: React.MouseEvent) => { if (tela) { if (e.detail < 2) fechar() } else { relogio.pausar(); setTela('menu') } }
   const emenda = tela === 'efeito' ? emendaPerto(edl, relogio.t) : null
   return (
-    <span ref={ref} className="relative inline-flex shrink-0">
+    <span ref={ref} data-colocar className="relative inline-flex shrink-0">
       {!barra && vindo && <span aria-hidden data-baixando className="num pointer-events-none absolute -top-3.5 left-1/2 z-[1] flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-tl-musica bg-painel px-1.5 text-[12px] font-medium leading-[16px] text-texto"><Music2 className="h-3 w-3 text-tl-musica" />{vindo.porcento}%</span>}
       {barra ? <Botao tam="sm" icone={Plus} className={celular ? 'h-11' : undefined} disabled={edl.total_final <= 0} aria-haspopup="dialog" aria-expanded={!!tela} {...semFoco} onClick={abrir}>Colocar</Botao>
         : <BotaoNome icone={Plus} nome="Colocar" aria-label={vindo ? `Colocar. ${vindo.frase}` : undefined} className="border-primario-borda" disabled={edl.total_final <= 0} aria-haspopup="dialog" aria-expanded={!!tela} {...semFoco} onClick={abrir} />}

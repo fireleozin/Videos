@@ -12,6 +12,7 @@ import { Cartao, Exemplo, Extras } from './chat/Cartao'
 import { exemplosDaFala } from './chat/exemplos'
 import { cancelarEspera, useEsperasIA } from './chat/esperaIA'
 import { Lendo } from './chat/PedidoIA'
+import { levadaPeloApp, quemRolou, rolarPeloApp } from './chat/pe'
 import { aoResponderEscrevendo } from './chat/perguntas'
 
 export function Chat() {
@@ -31,9 +32,9 @@ export function Chat() {
   const descer = useCallback(() => {
     const c = caixa.current, u = miolo.current?.lastElementChild
     if (!c) return
-    c.scrollTop = c.scrollHeight
+    rolarPeloApp(c, c.scrollHeight, true)
     // resposta mais alta que a conversa (celular): mostra do começo dela, senão a pergunta fica escondida
-    if (u?.id && u.getBoundingClientRect().height > c.clientHeight - 24) c.scrollTop += u.getBoundingClientRect().top - c.getBoundingClientRect().top - 8
+    if (u?.id && u.getBoundingClientRect().height > c.clientHeight - 24) rolarPeloApp(c, c.scrollTop + u.getBoundingClientRect().top - c.getBoundingClientRect().top - 8, true)
     falta.current = c.scrollHeight - c.scrollTop - c.clientHeight
     noFim.current = true
     setNovas(false)
@@ -43,7 +44,7 @@ export function Chat() {
   useLayoutEffect(() => {
     if (antes.current === ult?.id) return
     antes.current = ult?.id
-    if (noFim.current || quer.current || ult?.de === 'eu') descer(); else if (ult) setNovas(true)
+    if (noFim.current || quer.current || levadaPeloApp(caixa.current) || ult?.de === 'eu') descer(); else if (ult) setNovas(true)
     if (ult?.de === 'app') quer.current = false
   }, [ult, descer])
   // cartão que abriu, campo que cresceu, aba que voltou: quem estava no fim continua no fim
@@ -53,7 +54,7 @@ export function Chat() {
     const o = new ResizeObserver(() => {
       if (!c.clientHeight) return
       if (!antes.current) c.scrollTop = 0        // convite: começa pelo título
-      else if (noFim.current) { if (falta.current > 4) descer(); else c.scrollTop = c.scrollHeight }
+      else if (noFim.current) { if (falta.current > 4) descer(); else rolarPeloApp(c, c.scrollHeight, true) }
       else if (c.scrollTop === 0 && altura.current > 0) c.scrollTop = altura.current
     })
     o.observe(c); o.observe(m)
@@ -93,7 +94,8 @@ export function Chat() {
             if (!c.clientHeight) return
             altura.current = c.scrollTop
             falta.current = c.scrollHeight - c.scrollTop - c.clientHeight
-            noFim.current = falta.current < 48
+            // o cartão ainda pode crescer depois que o app desceu até ele: quem estava no fim continua no fim
+            noFim.current = quemRolou(c) === 'fim' || falta.current < 48
             if (noFim.current && novas) setNovas(false)
           }}
           className="h-full overflow-y-auto overscroll-contain px-3 focus-visible:outline-offset-[-2px]">

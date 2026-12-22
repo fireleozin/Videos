@@ -89,7 +89,7 @@ export function ListaMusicas({ canal, op, escolher, verbo = 'Pôr', dedo }:
         <Botao type="submit" className={alto} carregando={buscando} disabled={q.trim().length < 2} title="Procura no YouTube e baixa só o som">Buscar</Botao>
       </form>
       <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2" aria-busy={buscando}>
-        {vindo.length > 0 && <ul aria-label="Músicas baixando" className="mb-1 space-y-1">{vindo.map((x) => <LinhaVindo key={x.id} x={x} dedo={dedo} deNovo={() => void baixar(x.musica, x.op)} />)}</ul>}
+        {vindo.length > 0 && <ul aria-label="Músicas baixando" className="mx-1.5 mb-1 space-y-1">{vindo.map((x) => <LinhaVindo key={x.id} x={x} dedo={dedo} deNovo={() => void baixar(x.musica, x.op)} />)}</ul>}
         {offline && <Aviso tipo="alerta" className="mx-1.5 mb-1" acao={<Botao tam="sm" icone={RotateCcw} className={alto} onClick={() => void buscar()}>Tentar de novo</Botao>}><span role="alert">Sem internet. Aqui estão os que já estão neste PC.</span></Aviso>}
         {erroBusca && !offline && <Aviso tipo="erro" className="mx-1.5 mb-1" titulo="A busca não deu certo"><span role="alert">{erroBusca}</span></Aviso>}
         {temLivre && (

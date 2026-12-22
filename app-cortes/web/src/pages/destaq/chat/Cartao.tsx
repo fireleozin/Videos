@@ -57,13 +57,15 @@ const ICONE: Partial<Record<TipoResposta, LucideIcon>> = {
 const semFoco = (e: React.MouseEvent) => e.preventDefault()
 
 // Clique ou toque duplo: o primeiro troca o cartão, e o segundo cairia no botão que nasceu debaixo do dedo. Vale quando o
-// primeiro foi num cartão que pergunta, e em outro botão que o de antes; o teclado (detail 0) não entra na conta.
-let ultimo = { x: 0, y: 0, em: -1e4, botao: null as Element | null }
-function soUmClique(e: React.MouseEvent) {
+// primeiro foi num cartão que pergunta ou num par Desfazer/Refazer (data-volta), e em outro botão que o de antes; o teclado
+// (detail 0) não entra na conta.
+let ultimo = { x: 0, y: 0, em: -1e4, botao: null as Element | null, volta: undefined as string | undefined }
+export function soUmClique(e: React.MouseEvent) {
   const botao = (e.target as Element).closest('button')
   if (!e.detail || !botao) return
-  const u = ultimo
-  if (botao !== u.botao && e.timeStamp - u.em < 500 && Math.hypot(e.clientX - u.x, e.clientY - u.y) < 24) { e.preventDefault(); e.stopPropagation() } else ultimo = { x: e.clientX, y: e.clientY, em: e.currentTarget.querySelector('[data-decidir], [data-largar], [data-regra]') ? e.timeStamp : -1e4, botao }
+  // Desfazer e Refazer podem ser o mesmo botão, já trocado ou ainda esperando o app: o segundo clique nele também não conta
+  const u = ultimo, volta = botao.dataset.volta
+  if ((botao !== u.botao || u.volta) && e.timeStamp - u.em < 500 && Math.hypot(e.clientX - u.x, e.clientY - u.y) < 24) { e.preventDefault(); e.stopPropagation() } else ultimo = { x: e.clientX, y: e.clientY, em: volta || e.currentTarget.querySelector('[data-decidir], [data-largar], [data-regra]') ? e.timeStamp : -1e4, botao, volta }
 }
 
 const NAO_ACHEI: RespostaChat = { tipo: 'nao_achei', resumo: 'Ouvi o vídeo todo e não achei essa fala.' }
@@ -347,11 +349,11 @@ function Aplicado({ resposta: r, momento, solto, children }: { resposta: Respost
         : p && (
           <Botoes contar>
             {desfeito
-              ? <><span className="self-center text-[13px] text-texto2">Desfeito</span><Botao tam="sm" variante="fantasma" icone={Redo2} onMouseDown={semFoco} onClick={() => controle.refazer(p.n)}>Refazer</Botao></>
+              ? <><span className="self-center text-[13px] text-texto2">Desfeito</span><Botao tam="sm" variante="fantasma" icone={Redo2} data-volta="refazer" onMouseDown={semFoco} onClick={() => controle.refazer(p.n)}>Refazer</Botao></>
               : <>
                 {ir}
                 {onde && <Botao tam="sm" icone={Play} onMouseDown={semFoco} onClick={() => irPara(onde.video, onde.s, { antes: 2, tocar: true })}>Ver</Botao>}
-                <Botao tam="sm" variante="fantasma" icone={Undo2} onMouseDown={semFoco} onClick={() => controle.desfazer(p.n)}>Desfazer</Botao>
+                <Botao tam="sm" variante="fantasma" icone={Undo2} data-volta="desfazer" onMouseDown={semFoco} onClick={() => controle.desfazer(p.n)}>Desfazer</Botao>
               </>}
           </Botoes>
         )}
@@ -429,7 +431,7 @@ function SemBeco(x: PropsCartao) {
     if (pendencia && await responder('nao') === null) return
     escreverNoChat('')
     const frase = x.frase || r.guardado?.frase
-    if (frase) devolverFrase({ frase, agulha: x.agulha ?? r.guardado?.agulha ?? null })
+    if (frase) devolverFrase({ frase, agulha: x.agulha ?? r.guardado?.agulha ?? null, deNovo: !pendencia })
   }
   // já veio outro pedido: a pergunta "Quer que a IA leia?" não fica no ar sem botão que responda
   const superado = !!x.velho && !pendencia && !respondida && !pedindo && r.tipo === 'nao_sei' && /\?\s*$/.test(r.pergunta || r.resumo)
@@ -509,7 +511,7 @@ export function Extras(x: PropsCartao & { exemplosAte?: number; /** o cartão do
   const embaixo = exemplos.length > 0 && !pedindo && !respondida
   // superado: só continua o que a pessoa já tinha começado neste cartão; o resto vira um jeito de trazer a frase de volta
   const frase = x.frase || r.guardado?.frase
-  if (x.velho && !pendencia && (r.tipo === 'nao_sei' || r.tipo === 'nao_achei') && !pedindo && !pedindoFala && !posto && !feito) return !respondida && frase ? <Botoes><Botao tam="sm" variante="fantasma" icone={RotateCcw} onMouseDown={semFoco} onClick={() => { escreverNoChat(''); devolverFrase({ frase, agulha: x.agulha ?? r.guardado?.agulha ?? null }) }}>Tentar de novo</Botao></Botoes> : null
+  if (x.velho && !pendencia && (r.tipo === 'nao_sei' || r.tipo === 'nao_achei') && !pedindo && !pedindoFala && !posto && !feito) return !respondida && frase ? <Botoes><Botao tam="sm" variante="fantasma" icone={RotateCcw} onMouseDown={semFoco} onClick={() => { escreverNoChat(''); devolverFrase({ frase, agulha: x.agulha ?? r.guardado?.agulha ?? null, deNovo: true }) }}>Tentar de novo</Botao></Botoes> : null
   if (posto && dela) return <div className="mt-2"><Aplicado resposta={{ tipo: 'aplicado', resumo: posto.resumo, pedido: dela.n }} /></div>
   return (
     <>
@@ -533,7 +535,7 @@ export function Extras(x: PropsCartao & { exemplosAte?: number; /** o cartão do
       {dado && naoEDado.procurando && bipes.length > 0 && <OndeTemBipe />}
       {semBipe && <p className="mt-1.5 text-texto2">Neste vídeo, nenhuma fala saiu com bipe por isso.</p>}
       {pedindoFala && !respondida && <OuviuDeNovo {...x} />}
-      {pedeIa && pedindo && <PedidoIA frase={x.frase || r.guardado?.frase || ''} agulha={x.agulha ?? r.guardado?.agulha ?? null} selecionado={x.selecionado ?? r.guardado?.selecionado ?? null} fechar={(desistiu) => setPedindo(false, desistiu)} acabou={() => {
+      {pedeIa && pedindo && <PedidoIA frase={x.frase || r.guardado?.frase || ''} agulha={x.agulha ?? r.guardado?.agulha ?? null} selecionado={x.selecionado ?? r.guardado?.selecionado ?? null} velho={x.velho} fechar={(desistiu) => setPedindo(false, desistiu)} acabou={() => {
         if (!pendencia) { marcar('ia'); return }
         if (r.tipo !== 'nao_sei') return
         // a resposta da IA toma o lugar desta pergunta

@@ -61,7 +61,9 @@ const teste: { offline: boolean; atraso: number | null; semJanela?: boolean; fal
   /** só para os testes: a próxima resposta do chat e o que o microfone ouviu */
   resposta?: RespostaChat; ditado?: { texto: string; aviso: string | null }
   /** o que o próximo "Não era isso" oferece no mesmo cartão; quantas vezes o microfone foi aquecido; ms que o ditado leva */
-  alternativas?: OpcaoChat[]; aquecido?: number; demoraDitado?: number } = { offline: false, atraso: null, discoCheio: CENARIO === 'disco' }
+  alternativas?: OpcaoChat[]; aquecido?: number; demoraDitado?: number
+  /** o app fecha enquanto a IA lê o próximo pedido: ele foi cobrado, e a resposta se perdeu */
+  fecharNaIA?: boolean } = { offline: false, atraso: null, discoCheio: CENARIO === 'disco' }
 if (typeof window !== 'undefined') (window as unknown as { __destaq: typeof teste }).__destaq = teste
 
 // ------------------------------------------------------------------ dados inventados
@@ -270,9 +272,11 @@ function mudar(g: Guardado, ops: Op[], por: QuemFez, frase: string, resumo: stri
   if (recusadas.length === ops.length) return { rev: antes.rev, projeto: antes, pedido: null, recusadas, avisos }
   p.rev = antes.rev + 1
   const ult = p.pedidos[p.pedidos.length - 1]
+  // passos seguidos do mesmo gesto são um pedido só, com todas as mudanças dentro (depois de um Desfazer, começa outro)
+  const junta = !!grupo && ult?.estado === 'aplicado' && ult.grupo === grupo && ult.por === por && !g.refazer.length
   g.refazer = []
-  if (grupo && ult && ult.estado === 'aplicado' && ult.grupo === grupo) {
-    const pedido = { ...ult, resumo, alvos: [...new Set([...ult.alvos, ...r.alvos])] }
+  if (junta) {
+    const pedido = { ...ult, resumo, ops: [...(ult.ops ?? []), ...ops], alvos: [...new Set([...ult.alvos, ...r.alvos])] }
     p.pedidos = [...p.pedidos.slice(0, -1), pedido]
     g.projeto = p
     return { rev: p.rev, projeto: p, pedido, recusadas, avisos }
@@ -817,15 +821,23 @@ function andarTrabalhos(g: Guardado) {
 }
 
 // ------------------------------------------------------------------ rotas
-const pedidosIA = new Map<string, { g: string; frase: string; agulha: Agulha; desde: number; uid?: string; cancelado?: boolean; feito?: RespostaPedido }>()
+const pedidosIA = new Map<string, { g: string; frase: string; agulha: Agulha; desde: number; uid?: string; cancelado?: boolean; perdido?: boolean; feito?: Pick<RespostaPedido, 'resposta' | 'pendencia'> }>()
 const CUSTO: EstimativaIA = { usd: 0.0006, usd_max: 0.0012, texto: 'menos de 1 centavo', modelo: 'IA paga', envio: 'O seu pedido e as frases perto deste ponto do vídeo. Nenhuma imagem e nenhum som.' }
 const custosVistos = new Map<string, number>()
 /** ?guardar=1: os pedidos à IA também sobrevivem a recarregar a página, como no app (cada um da lista foi cobrado uma vez) */
 const CHAVE_IA = 'destaq-mock-ia'
-if (GUARDAR) try {
-  const [a, b] = JSON.parse(localStorage.getItem(CHAVE_IA) ?? '[[],[]]') as [[string, never][], [string, number][]]
-  a.forEach(([k, v]) => pedidosIA.set(k, v)); b.forEach(([k, v]) => custosVistos.set(k, v))
-} catch { /* recomeça */ }
+/** lidos a cada pedido, e não só ao abrir: outra janela do projeto pode ter pedido, ou já recebido, a mesma resposta */
+function lerIA() {
+  try {
+    const t = localStorage.getItem(CHAVE_IA)
+    if (!t) return
+    const [a, b] = JSON.parse(t) as [[string, never][], [string, number][]]
+    pedidosIA.clear(); custosVistos.clear()
+    a.forEach(([k, v]) => pedidosIA.set(k, v)); b.forEach(([k, v]) => custosVistos.set(k, v))
+  } catch { /* recomeça */ }
+}
+/** sem lugar no navegador, vale o que está na memória: o guardado de antes não pode voltar por cima */
+function gravarIA() { try { localStorage.setItem(CHAVE_IA, JSON.stringify([[...pedidosIA], [...custosVistos]])) } catch { localStorage.removeItem(CHAVE_IA) } }
 
 // recebimento pelo celular: dois vídeos que chegam em uns 6 s
 const celulares = new Map<string, { desde: number; fechado: boolean }>()
@@ -857,10 +869,11 @@ export async function responderDestaq(metodo: string, caminho: string, corpo?: u
     throw new ErroApi(507, 'Não consegui salvar: o disco está cheio. Libere espaço e tente de novo; o que já estava salvo continua aqui.')
   }
   const fazer = async () => {
-    const mapa = todos()
+    const mapa = todos(), daIA = GUARDAR && /\/ia(\/|$)/.test(caminho)
+    if (daIA) lerIA()
     const r = await tratar(mapa, metodo, caminho, corpo as Record<string, never>)
     gravar(mapa)
-    if (GUARDAR && /\/ia(\/|$)/.test(caminho)) try { localStorage.setItem(CHAVE_IA, JSON.stringify([[...pedidosIA], [...custosVistos]])) } catch { /* cheio */ }
+    if (daIA) gravarIA()
     // o que esta janela gravou chega à outra um instante depois: só então a vez passa, senão ela mudaria o projeto de antes
     if (GUARDAR && metodo !== 'GET') await new Promise((ok) => setTimeout(ok, 30))
     return structuredClone(paraTela(r, mapa))
@@ -937,9 +950,10 @@ async function tratar(mapa: Map<string, Guardado>, metodo: string, caminho: stri
     if (!x) throw new ErroApi(404, 'Esse pedido à IA não existe mais.')
     if (metodo === 'DELETE') { x.cancelado = true; return { ok: true } }
     if (x.cancelado) return { id: r[1], estado: 'cancelado' } satisfies PedidoIA
+    if (x.perdido) return { id: r[1], estado: 'erro', mensagem: 'O app fechou enquanto a IA lia este pedido, e a resposta se perdeu. Ele pode ter sido cobrado. Se ainda quiser, peça de novo.' } satisfies PedidoIA
     if (Date.now() - x.desde < 2500) return { id: r[1], estado: 'fazendo' } satisfies PedidoIA
     const g = mapa.get(x.g)!, a = x.agulha ?? { video: g.projeto.trechos[0].video, s: 1 }
-    x.feito ??= { rev: 0, projeto: g.projeto, ...aplicarResposta(g, { tipo: 'confirmar', resumo: 'Entendi assim: um zoom e o texto "OLHA ISSO" neste ponto.', linhas: ['Zoom neste ponto', 'Texto "OLHA ISSO" neste ponto'], avisos: ['Não achei a música que você pediu na sua biblioteca.'], ops: [{ op: 'efeito.inserir', tipo: 'zoom', video: a.video, inicio: a.s }, { op: 'texto.inserir', video: a.video, inicio: a.s, texto: 'OLHA ISSO' }] }, x.frase, 'ia') }
+    x.feito ??= aplicarResposta(g, { tipo: 'confirmar', resumo: 'Entendi assim: um zoom e o texto "OLHA ISSO" neste ponto.', linhas: ['Zoom neste ponto', 'Texto "OLHA ISSO" neste ponto'], avisos: ['Não achei a música que você pediu na sua biblioteca.'], ops: [{ op: 'efeito.inserir', tipo: 'zoom', video: a.video, inicio: a.s }, { op: 'texto.inserir', video: a.video, inicio: a.s, texto: 'OLHA ISSO' }] }, x.frase, 'ia')
     return { id: r[1], estado: 'pronto', resposta: x.feito.resposta, pendencia: x.feito.pendencia } satisfies PedidoIA
   }
   r = /^\/api\/destaq\/([^/]+)(?:\/(.*))?$/.exec(rota)
@@ -1059,7 +1073,8 @@ async function tratar(mapa: Map<string, Guardado>, metodo: string, caminho: stri
     if (repetido) return { pedido: repetido[0] }
     if (Date.now() - (custosVistos.get(`${g.projeto.id}|${c.frase}`) ?? 0) > 600000) throw new FaltaVerCusto('Veja o custo antes de pedir à IA.', CUSTO)
     const id = `ia${pedidosIA.size + 1}`
-    pedidosIA.set(id, { g: g.projeto.id, frase: c.frase, agulha: c.agulha, desde: Date.now(), uid })
+    pedidosIA.set(id, { g: g.projeto.id, frase: c.frase, agulha: c.agulha, desde: Date.now(), uid, perdido: teste.fecharNaIA })
+    teste.fecharNaIA = false
     return { pedido: id }
   }
   if (sub === 'religar') {

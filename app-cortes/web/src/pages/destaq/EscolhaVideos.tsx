@@ -1,6 +1,6 @@
 // Escolher vídeos: do PC (nada é copiado), arrastando, por link ou vindos do celular. Serve ao projeto novo e ao "+" do
 // projeto aberto.
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import type { PointerEvent as Ponteiro, ReactNode } from 'react'
 import { ChevronDown, ChevronUp, GripVertical, Link2, Loader2, Music2, Smartphone, X } from 'lucide-react'
 import { api } from '../../api/client'
@@ -252,8 +252,8 @@ export function ListaVideos({ videos, naMao, trocar, tirar }: { videos: Video[];
               <span className="num w-5 shrink-0 text-center text-[13px] font-medium text-texto2">{i + 1}</span>
               <Capa v={v} />
               <div className="min-w-0 flex-1">
-                {/* tela estreita: o nome inteiro, em duas linhas (o que muda de um vídeo para o outro costuma estar no fim) */}
-                <div className="truncate text-[14px] font-medium text-texto max-[699px]:whitespace-normal max-[699px]:text-[13px] max-[699px]:leading-[17px] max-[699px]:[overflow-wrap:anywhere]" title={v.caminho ?? v.url ?? v.nome}>{v.nome}</div>
+                {/* tela estreita: o nome todo, em duas linhas se precisar (o que muda de um vídeo para o outro costuma estar no fim) */}
+                <div className="truncate text-[14px] font-medium text-texto max-[699px]:whitespace-normal max-[699px]:text-[13px] max-[699px]:leading-[17px] max-[699px]:[overflow-wrap:anywhere]" title={v.caminho ?? v.url ?? v.nome}>{v.tipo === 'link' ? v.nome : <Nome nome={v.nome} />}</div>
                 <Detalhe v={v} mesmoDia={mesmoDia} />
               </div>
               <span className="flex shrink-0 gap-1">
@@ -270,6 +270,11 @@ export function ListaVideos({ videos, naMao, trocar, tirar }: { videos: Video[];
       <p className="sr-only" aria-live="polite">{anuncio}</p>
     </>
   )
+}
+/** Em tela estreita o nome vai sem a extensão, e a linha quebra depois de "_": nunca ".m" numa linha e "p4" na outra. */
+function Nome({ nome }: { nome: string }) {
+  const [, antes, fim] = /^(.+?)(\.\w{2,4})?$/.exec(nome) ?? [nome, nome]
+  return <>{antes.split(/(?<=_)/).map((x, k) => <Fragment key={k}>{k > 0 && <wbr />}{x}</Fragment>)}{fim && <span className="max-[699px]:hidden">{fim}</span>}</>
 }
 function Capa({ v }: { v: Video }) {
   const P = v.tipo === 'link' ? PLATAFORMA[detectarPlataforma(v.url!) ?? 'outro'] : null

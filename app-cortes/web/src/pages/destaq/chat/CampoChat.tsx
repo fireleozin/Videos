@@ -36,7 +36,7 @@ export const CampoChat = forwardRef<CampoChatRef, {
 }>(function CampoChat({ mandar, completar, primeira }, ref) {
   const { id, relogio, pontoDoChat, textoDoChat, selecao, escolher, itemEscolhido, trechoEscolhido, musicaEscolhida, projeto, largura, aba, foco } = useEditor()
   const chave = `destaq-rascunho:${id}`
-  const [texto, setTexto] = useState(() => lerGuardado<string>(chave, ''))
+  const [texto, mudarTexto] = useState(() => lerGuardado<string>(chave, ''))
   const [direto, setDireto] = useGuardado('destaq-falar-direto', false)
   const [aviso, setAviso] = useState<{ tipo: 'erro' | 'info'; texto: string } | null>(null)
   /** recado do app sobre o que ouviu (gravação cortada, som baixo): fica até a pessoa mandar ou gravar de novo */
@@ -52,6 +52,21 @@ export const CampoChat = forwardRef<CampoChatRef, {
   const campo = useRef<HTMLTextAreaElement>(null)
   const jaTeve = useRef(false)
   const celular = largura === 'celular'
+  // Quantas vezes o campo já ficou vazio com texto antes (volta) ou depois (vai): é quando o Ctrl+Z e o Ctrl+Y do campo vazio
+  // ainda são do texto, e não do projeto (useAtalhosEditor). Texto posto pela tela, ou mandado, recomeça a conta
+  const passos = useRef({ volta: 0, vai: 0, antes: texto })
+  const anotar = (volta: number, vai: number, antes: string) => {
+    passos.current = { volta, vai, antes }
+    const el = campo.current
+    if (el) { el.toggleAttribute('data-volta-texto', volta > 0); el.toggleAttribute('data-vai-texto', vai > 0) }
+  }
+  const setTexto = (t: string) => { anotar(0, 0, t); mudarTexto(t) }
+  const contar = (agora: string, jeito?: string) => {
+    let { volta, vai } = passos.current
+    const encheu = !passos.current.antes && !!agora, esvaziou = !!passos.current.antes && !agora
+    if (jeito === 'historyUndo') { if (encheu) volta--; if (esvaziou) vai++ } else if (jeito === 'historyRedo') { if (encheu) vai--; if (esvaziou) volta++ } else { vai = 0; if (esvaziou) volta++ }
+    anotar(Math.max(0, volta), Math.max(0, vai), agora)
+  }
   const prender = (a: Agulha) => { guardadaRef.current = a; setGuardada(a) }
 
   useEffect(() => { gravarGuardado(chave, texto || undefined) }, [chave, texto])
@@ -90,7 +105,7 @@ export const CampoChat = forwardRef<CampoChatRef, {
 
   // "Não era isso": a frase volta com o ponto em que foi dita, sem passar por cima do que já está sendo escrito
   const cheio = !!texto.trim()
-  useEffect(() => aoDevolverFrase((x) => { if (cheio) return; setTexto(x.frase); if (x.agulha) prender(x.agulha) }), [cheio])
+  useEffect(() => aoDevolverFrase((x) => { if (cheio) { if (x.deNovo) setRecado('Mande ou apague o que está escrito e toque de novo.'); return } setTexto(x.frase); if (x.agulha) prender(x.agulha) }), [cheio])
   // enquanto grava, o botão continua o mesmo: trocá-lo de lugar perderia a gravação
   const heroi = !!primeira && !completar && (!texto || ouvindo)
 
@@ -153,7 +168,8 @@ export const CampoChat = forwardRef<CampoChatRef, {
         <div className={cx('relative min-w-0 flex-1', celular && ouvindo && 'hidden')}>
           <textarea ref={campo} rows={celular ? 1 : 2} value={texto} aria-label="Diga o que quer" aria-describedby={sobra > -200 || aviso || recado ? 'dc-chat-aviso' : undefined} aria-invalid={sobra > 0 || undefined}
             placeholder={completar ? 'Escreva só o que faltou' : heroi ? 'Ou escreva aqui' : celular ? 'Ex.: bota uma risada aqui' : 'Diga o que quer. Ex.: "bota uma risada aqui"'} enterKeyHint="send"
-            onChange={(e) => setTexto(e.target.value)}
+            onInput={(e) => contar(e.currentTarget.value, (e.nativeEvent as InputEvent).inputType)}
+            onChange={(e) => mudarTexto(e.target.value)}
             onKeyDown={(e) => {
               if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
               e.preventDefault()

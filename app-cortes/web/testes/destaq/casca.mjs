@@ -579,6 +579,28 @@ async () => {        // registros estragados: em cada lista, um nulo e um sem ca
   await p.getByRole('button', { name: /^Gerar vídeo/ }).click(); await p.waitForTimeout(400); t.conferir('registros estragados: Gerar abre', await vivo()); await p.context().close()
 },
 )
+// o app junta os passos seguidos da seta num pedido só, também com os que já entraram: o Desfazer mostra logo o ponto de antes do gesto
+daFila.push(...['fechado', 'lento'].map((jeito) => async () => {
+  const p = await t.editor({ rota: G + '&cenario=destaq-limpo' }), onde = () => p.locator('.dc-linha [data-chave^="item:"]').first().getAttribute('aria-label'), lento = (ms) => p.evaluate((x) => { window.__destaq.atraso = x }, ms)
+  await porTexto(p); await solto(p); await p.waitForTimeout(500); await textosDaLinha(p).first().click(); const zero = await onde()
+  await p.keyboard.press('Shift+>'); await p.waitForTimeout(600); await p.keyboard.press('Shift+>'); await p.waitForTimeout(500); const dois = await onde()
+  if (jeito === 'fechado') await fechado(p, true); else await lento(900)
+  await p.keyboard.press('Shift+>'); await p.waitForTimeout(200); const tres = await onde()
+  await p.evaluate(() => { window.__lugares = []; const f = () => { const x = document.querySelector('.dc-linha [data-chave^="item:"]')?.getAttribute('aria-label'); if (x && x !== window.__lugares.at(-1)) window.__lugares.push(x); requestAnimationFrame(f) }; f() })
+  await p.keyboard.press('Control+z'); await p.waitForTimeout(200); const naHora = await onde(); await p.evaluate(() => { window.__lugares = [] })
+  if (jeito === 'fechado') await fechado(p, false)
+  await chegou(p); await p.waitForTimeout(400); const lugares = await p.evaluate(() => window.__lugares), fim = (await projeto(p)).itens[0].inicio
+  t.conferir(`setas seguidas, app ${jeito}: o Desfazer mostra logo onde termina, sem pulo`, zero !== dois && dois !== tres && naHora === zero && fim === 0 && lugares.join() === zero, JSON.stringify({ zero, dois, tres, naHora, lugares, fim }))
+  // e o Refazer devolve o gesto inteiro, também antes de chegar ao app
+  if (jeito === 'fechado') await fechado(p, true)
+  await p.keyboard.press('Control+y'); await p.waitForTimeout(200); if (jeito === 'fechado') await fechado(p, false); await p.waitForTimeout(3000)
+  t.conferir(`setas seguidas, app ${jeito}: o Refazer devolve os três passos`, (await projeto(p)).itens[0].inicio === 3 && await onde() === tres, `${(await projeto(p)).itens[0].inicio} ${await onde()}`); await p.context().close()
+}), async () => {        // desfazer, refazer e mexer outra vez antes de o app responder
+  const p = await t.editor({ rota: G + '&cenario=destaq-limpo' }), ini = async () => (await projeto(p)).itens[0].inicio, passo = async (...l) => { for (const k of l) { await p.keyboard.press(k); await p.waitForTimeout(120) } }, onde = () => p.locator('.dc-linha [data-chave^="item:"]').first().getAttribute('aria-label')
+  await porTexto(p); await solto(p); await p.waitForTimeout(500); await textosDaLinha(p).first().click(); await passo('Shift+>', 'Shift+>'); await p.waitForTimeout(500)
+  await p.evaluate(() => { window.__destaq.atraso = 700 }); await passo('Shift+>', 'Control+z', 'Control+y'); const refeito = await onde(); await passo('Control+z', 'Shift+>'); const tela = await onde(); await chegou(p); await p.waitForTimeout(500)
+  t.conferir('desfazer, refazer, desfazer e mexer: a tela e o app terminam no mesmo lugar', refeito !== tela && await onde() === tela && await ini() === 1, JSON.stringify([refeito, tela, await onde(), await ini()])); await p.context().close()
+})
 const comCerca = daFila.map((f) => () => f().catch((e) => t.conferir('bloco até o fim', false, String(e.message).slice(0, 600))))
 if (process.env.SO === 'fila') { await emParalelo(comCerca, 3); await t.fim() }
 // SO=ocupado | layout | fila | resto (ou resto:1/3, resto:2/3…: só aquela parte)

@@ -67,16 +67,16 @@ function JanelaQR({ lote, item, titulo, fechar }: { lote: string; item: string; 
       {!link && !erro && <div className="flex h-[260px] items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-texto3" /></div>}
       {erro && <Aviso tipo="erro" className="mt-4" titulo="Não deu para abrir o link">{erro}</Aviso>}
       {link && (
-        <div className="mt-4 grid grid-cols-[200px_minmax(0,1fr)] items-start gap-5">
-          <div className={cx('relative overflow-hidden rounded-xl border border-linha2 bg-white p-2', acabou && 'opacity-25')}>
+        <div className="mt-4 grid grid-cols-1 items-start gap-5 sm:grid-cols-[200px_minmax(0,1fr)]">
+          <div className={cx('relative mx-auto w-[200px] overflow-hidden rounded-xl border border-linha2 bg-white p-2', acabou && 'opacity-25')}>
             {src ? <img src={src} alt="QR code do link do vídeo" className="aspect-square w-full [image-rendering:pixelated]" />
-              : <div className="flex aspect-square items-center justify-center text-center text-[12px] text-black">QR indisponível: digite o endereço ao lado</div>}
+              : <div className="flex aspect-square items-center justify-center text-center text-[12px] text-black">QR indisponível: digite o endereço escrito aqui</div>}
           </div>
           <ol className="space-y-2.5 text-[13px] leading-5 text-texto2">
             <li className="flex gap-2"><span className="num mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-painel3 text-[11px] font-semibold text-texto">1</span><span>Celular no <span className="font-medium text-texto">mesmo Wi-Fi</span> do PC.</span></li>
             <li className="flex gap-2"><span className="num mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-painel3 text-[11px] font-semibold text-texto">2</span><span>Abra a câmera do celular e aponte para o QR.</span></li>
             <li className="flex gap-2"><span className="num mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-painel3 text-[11px] font-semibold text-texto">3</span><span>Toque em <span className="font-medium text-texto">Baixar o vídeo</span>. No iPhone: segure o vídeo › Salvar.</span></li>
-            <li className="break-all rounded-lg bg-painel2 px-2.5 py-1.5 font-mono text-[12px] text-texto2" title="Ou digite este endereço no navegador do celular">{link.url}</li>
+            <li className="break-all rounded-lg bg-painel2 px-2.5 py-1.5 font-mono text-[12px] text-texto2" title="Ou digite este endereço no navegador do celular"><a href={link.url} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-texto">{link.url}</a></li>
           </ol>
         </div>
       )}

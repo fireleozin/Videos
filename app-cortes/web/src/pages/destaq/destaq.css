@@ -89,6 +89,12 @@
 body:has(.dc-grade[data-largura='celular']) .fixed:has(> [role='dialog'] [data-confirmar]) { align-items: flex-end; padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); }
 body:has(.dc-grade[data-largura='celular']) [data-confirmar] { flex-wrap: wrap; margin-top: 16px; }
 body:has(.dc-grade[data-largura='celular']) [data-confirmar] > button { flex: 1 1 auto; height: 48px; border-color: rgb(var(--linha2)); font-size: 15px; }
+/* na lista e no projeto novo, com o dedo: a mesma janela, do mesmo jeito */
+@media (pointer: coarse) and (max-width: 999px) {
+  body:has([data-dc-fora]) .fixed:has(> [role='dialog'] [data-confirmar]) { align-items: flex-end; padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); }
+  body:has([data-dc-fora]) [data-confirmar] { flex-wrap: wrap; margin-top: 16px; }
+  body:has([data-dc-fora]) [data-confirmar] > button { flex: 1 1 auto; height: 48px; border-color: rgb(var(--linha2)); font-size: 15px; }
+}
 @media (pointer: coarse) {
   .dc-toque button, .dc-toque [role='button'] { min-height: 44px; }
 }

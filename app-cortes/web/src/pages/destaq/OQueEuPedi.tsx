@@ -10,7 +10,7 @@ import { cx } from '../../lib/formato'
 import { dentroDe, useEditor } from './editor'
 import { mmssCurto, plural } from './nomes'
 import { mostrarCartao } from './Chat'
-import { Cartao, useFalaAcabou } from './chat/Cartao'
+import { Cartao, soUmClique, useFalaAcabou } from './chat/Cartao'
 import { GRUPO_LIGAR, alvosDo, itensDo, linhasDePedidos, pontoDo, tituloDo } from './chat/pedidos'
 import type { Linha } from './chat/pedidos'
 
@@ -70,10 +70,10 @@ function TirarIdeias() {
     if (esperam.length) void Promise.all(esperam.map((x) => apiDestaq.responder(projeto.id, x.id, 'nao'))).then(() => controle.consultar()).catch((e) => toast.erro(e))
   }
   return (
-    <li className="flex flex-wrap items-center gap-2 bg-painel2/50 px-3 py-2 text-[13px] text-texto2">
+    <li onClickCapture={soUmClique} className="flex flex-wrap items-center gap-2 bg-painel2/50 px-3 py-2 text-[13px] text-texto2">
       <span className="min-w-0 flex-1">{valem.length ? plural(valem.length, 'ideia do app', 'ideias do app') : `Tirei ${plural(voltam.length, 'ideia', 'ideias')}.`}</span>
-      {valem.length ? <Botao tam="sm" icone={Undo2} className={largura === 'celular' ? '!h-11' : undefined} onMouseDown={semFoco} onClick={tirar}>Tirar todas as ideias</Botao>
-        : <Botao tam="sm" icone={Redo2} className={largura === 'celular' ? '!h-11' : undefined} onMouseDown={semFoco} onClick={() => voltam.forEach((p) => controle.refazer(p.n))}>Pôr de volta</Botao>}
+      {valem.length ? <Botao tam="sm" icone={Undo2} data-volta="desfazer" className={largura === 'celular' ? '!h-11' : undefined} onMouseDown={semFoco} onClick={tirar}>Tirar todas as ideias</Botao>
+        : <Botao tam="sm" icone={Redo2} data-volta="refazer" className={largura === 'celular' ? '!h-11' : undefined} onMouseDown={semFoco} onClick={() => voltam.forEach((p) => controle.refazer(p.n))}>Pôr de volta</Botao>}
     </li>
   )
 }
@@ -98,7 +98,7 @@ function LinhaPedido({ l: { p, vezes } }: { l: Linha }) {
   }
   const bt = cx('border border-linha/70', celular ? '!h-11 !w-11' : 'h-7 w-7')
   return (
-    <li className={cx('px-3 py-2', !desfeito && 'hover:bg-painel2/50')}>
+    <li onClickCapture={soUmClique} className={cx('px-3 py-2', !desfeito && 'hover:bg-painel2/50')}>
       <div className={cx('flex gap-2', celular ? 'items-center' : 'items-start')}>
         <p title={p.frase ? `Você pediu: ${p.frase}` : undefined} className={cx('line-clamp-3 min-w-0 flex-1 break-words text-[14px] leading-5', desfeito ? 'text-texto2 line-through' : ligado ? 'text-texto' : 'text-texto2')}>{titulo}{motivo && !desfeito && <span className="block text-[12px] leading-4 text-texto2">{motivo.charAt(0).toUpperCase() + motivo.slice(1)}</span>}</p>
         {alvos.length > 0 && <span className="shrink-0"><Interruptor ligado={ligado} mudar={(v) => mandar(alvos.map((a) => ({ op: 'item.ligar', id: a.id, ligado: v })), { grupo: `${GRUPO_LIGAR}${p.n}` })} ariaLabel={`${titulo}: aparecer no vídeo`} /></span>}
@@ -116,8 +116,8 @@ function LinhaPedido({ l: { p, vezes } }: { l: Linha }) {
             {[-0.5, 0.5].map((d) => <Botao key={d} tam="sm" variante="fantasma" aria-label={d < 0 ? 'Meio segundo antes' : 'Meio segundo depois'} title={d < 0 ? 'Meio segundo antes' : 'Meio segundo depois'}
               className={cx('num !px-1.5 !text-[12px]', !celular && '!h-7')} onMouseDown={semFoco} onClick={() => andar(d)}>{d < 0 ? '−' : '+'}0,5 s</Botao>)}
           </>}
-          {desfeito ? <BotaoIcone icone={Redo2} rotulo={`Refazer: ${titulo}`} className={bt} onMouseDown={semFoco} onClick={() => controle.refazer(p.n)} />
-            : <BotaoIcone icone={Undo2} rotulo={`Desfazer: ${titulo}`} className={bt} onMouseDown={semFoco} onClick={() => controle.desfazer(p.n)} />}
+          {desfeito ? <BotaoIcone icone={Redo2} data-volta="refazer" rotulo={`Refazer: ${titulo}`} className={bt} onMouseDown={semFoco} onClick={() => controle.refazer(p.n)} />
+            : <BotaoIcone icone={Undo2} data-volta="desfazer" rotulo={`Desfazer: ${titulo}`} className={bt} onMouseDown={semFoco} onClick={() => controle.desfazer(p.n)} />}
         </span>
       </div>
     </li>

@@ -584,6 +584,28 @@ blocos.falaLonge = async () => {      // abrir a aba Fala com o vídeo parado lo
   }
   t.conferir('fala: nenhum aviso de desenho dentro de desenho', !avisos.length, avisos[0]); await p.context().close()
 }
+// texto novo no mesmo momento de outro: entra logo abaixo, e os dois se leem
+for (const [w, h] of [[1366, 688], [390, 844], [844, 390]]) blocos[`emcima${w}`] = async () => {
+  for (const cena of ['limpo', 'horizontal']) {
+    const dedo = w < 900, p = await t.editor({ largura: w, altura: h, dedo, rota: `/destaq-cut/exemplo?cenario=destaq-${cena}` }), textos = async () => (await estado(p)).itens.filter((i) => i.tipo === 'texto').map((i) => [i.pos?.modo, i.pos?.y_pct])
+    await p.evaluate(async () => { const { apiDestaq: a } = await import('/src/api/destaq.ts'), l = (await a.abrir('exemplo')).projeto.itens; if (l.length) await a.ops('exemplo', { uid: 'limpa', rev_base: 0, por: 'mao', grupo: null, ops: l.map((i) => ({ op: 'item.apagar', id: i.id })) }); window.dispatchEvent(new Event('focus')) }); await espera(p, 600)
+    const antes = (await textos()).length, por = async () => { await solta(p); await p.getByRole('button', { name: 'Colocar', exact: true }).filter({ visible: true }).first().click(); await espera(p, 200); await p.getByRole('menuitem', { name: /^Texto/ }).click(); await espera(p, 500) }
+    await por(); const um = (await textos()).slice(antes); await p.getByLabel('O que aparece na tela').fill('BOM DIA'); await espera(p, 600); await por(); await p.getByLabel('O que aparece na tela').fill('VAMOS LA'); await espera(p, 600); const l = (await textos()).slice(antes); await t.foto(p, `emcima-${cena}-${w}`)
+    t.conferir(`${w} ${cena}: o primeiro texto fica no alto e o segundo, logo abaixo`, um[0][0] === 'alta' && l[0][0] === 'alta' && l[1][0] === 'livre' && l[1][1] > 27 && l[1][1] <= 45, JSON.stringify(l))
+    for (let k = 0; k < 4; k++) await por()
+    const todos = (await textos()).slice(antes), avisou = await p.getByText(/Já há textos em todos os lugares/).count(); t.conferir(`${w} ${cena}: nenhum passa por cima da legenda; sem lugar, avisa`, todos.length === 6 && todos.every(([m, y]) => m === 'alta' || y <= 62) && avisou > 0, JSON.stringify([todos, avisou])); await p.context().close()
+  }
+  // em outro momento do vídeo, o lugar continua o de sempre
+  const p = await t.editor({ largura: w, altura: h, dedo: w < 900, rota: '/destaq-cut/exemplo?cenario=destaq-limpo' }); await p.evaluate(async () => { const { apiDestaq: a } = await import('/src/api/destaq.ts'); await a.ops('exemplo', { uid: 'longe', rev_base: 0, por: 'mao', grupo: null, ops: [{ op: 'texto.inserir', video: 'V1', inicio: 20, texto: 'LONGE' }] }); window.dispatchEvent(new Event('focus')) }); await espera(p, 600)
+  await p.getByRole('button', { name: 'Colocar', exact: true }).filter({ visible: true }).first().click(); await espera(p, 200); await p.getByRole('menuitem', { name: /^Texto/ }).click(); await espera(p, 500); t.conferir(`${w}: texto em outro momento não empurra`, (await estado(p)).itens.at(-1).pos.modo === 'alta'); await p.context().close()
+}
+// o quadro da música que está baixando fica na mesma coluna do campo de busca
+for (const [w, h] of [[390, 844], [360, 640], [1366, 688]]) blocos[`coluna${w}`] = async () => {
+  const p = await t.editor({ largura: w, altura: h, dedo: w < 900 }); await p.getByRole('button', { name: 'Colocar', exact: true }).filter({ visible: true }).first().click(); await espera(p, 200); await p.getByRole('menuitem', { name: /^Música/ }).click(); const d = p.getByRole('dialog', { name: 'Colocar no vídeo' })
+  await d.getByLabel('Nome da música ou do artista').fill('lofi'); await d.getByRole('button', { name: 'Buscar' }).click(); await d.getByRole('button', { name: /^Entendi/ }).click(); await d.getByRole('button', { name: /^Baixar e pôr/ }).first().click(); await d.locator('[data-vindo]').waitFor()
+  const m = await d.evaluate((x) => { const r = (e) => { const q = e.getBoundingClientRect(); return [Math.round(q.left), Math.round(q.right)] }; return { quadro: r(x.querySelector('[data-vindo]')), coluna: r(x.querySelector('form')) .map((v, k) => v + (k ? -12 : 12)) } }); await t.foto(p, `coluna-${w}`)
+  t.conferir(`${w}: música baixando alinhada com a busca`, m.quadro.every((v, k) => Math.abs(v - m.coluna[k]) <= 1), JSON.stringify(m)); await p.context().close()
+}
 const { longo, ...resto } = blocos
 if (!so || so.split(',').includes('longo')) await longo()
 await emParalelo(Object.entries(resto).filter(([n]) => !so || so.split(',').includes(n)).map(([n, f]) => async () => { try { await f() } catch (e) { t.conferir(`bloco ${n}`, false, String(e.message).slice(0, 400)) } }), 3)
