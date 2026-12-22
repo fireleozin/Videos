@@ -78,7 +78,7 @@ No passo **Formato** da Edição completa, escolha de onde vem o som e o **tipo 
 o motivo numa linha ("parece um vídeo já montado: tem narração separada e pouca fala no vídeo"), mas quem confirma
 é você; dá para trocar depois, na revisão, sem o app ouvir tudo de novo.
 - **Áudio do próprio vídeo**
-  - **Conversa** (padrão, o de sempre): só as falas, sem as pausas. Entrevista, podcast, desabafo.
+  - **Conversa** (padrão): só as falas, sem as pausas. Entrevista, podcast, desabafo.
   - **Vlog**: as falas e, entre elas, cenas curtas sem fala (2 a 4 s) com imagem boa. Imagem parada, escura ou
     repetida fica de fora; no máximo 35% do vídeo sem fala e nunca mais que ~6 s seguidos sem fala.
 - **Narração por cima** (o áudio que você gravou à parte, ex.: `.m4a` do celular assistindo o vídeo). Escolha o
@@ -183,7 +183,7 @@ para ouvir; **Criar corte daqui** abre o "Meus trechos" já marcado (uns 20 s em
   áudio de verdade antes de liberar (senão apaga).
 - O baixador se atualiza sozinho uma vez por dia (o YouTube muda sempre).
 - Se o site pedir login ("confirme que não é um robô", Instagram): em Configurações → Downloads, escolha o navegador
-  em que você está logada (Edge, Chrome ou Firefox) e tente de novo.
+  em que a sua conta está aberta (Edge, Chrome ou Firefox) e tente de novo.
 - Sempre que der, prefira o **arquivo original** (cartão da GoPro, celular): o vídeo do YouTube é recomprimido e tem
   menos qualidade.
 - Vídeo de celular gravado em **HDR** (HLG/HDR10, 10 bits) é convertido sozinho para a cor normal (SDR) em tudo:

@@ -1,4 +1,4 @@
-"""1.4.1: "O que você quer neste vídeo?" — pedido da dona para o Claude, por lote (`opcoes.pedido` no lote.json).
+"""1.4.1: "O que você quer neste vídeo?" — pedido de quem cuida do canal para o Claude, por lote (`opcoes.pedido` no lote.json).
 
 O pedido orienta o CONTEÚDO (assunto, tom, ritmo, qual história) e vem acima das regras editáveis do canal. As regras
 fixas continuam ganhando: privacidade, a quantidade de cortes (com os longos) e nunca encher linguiça. Se o pedido
@@ -9,6 +9,19 @@ a escolha.
 import re
 
 MAX_CHARS = 600
+
+
+class Pedido(str):
+    """O texto do pedido de um lote (cfg["pedido"]). 1.7.4: `da_dona` = lote de canal de motorista (o do Danilo), em que
+    o Claude continua lendo "PEDIDO DA DONA DO CANAL"; nos outros canais, "PEDIDO DE QUEM CUIDA DO CANAL"."""
+    da_dona = False
+
+
+def do_lote(texto, motorista: bool) -> Pedido:
+    """O pedido limpo, sabendo se o lote é de um canal de motorista."""
+    p = Pedido(limpar_pedido(texto))
+    p.da_dona = bool(motorista)
+    return p
 
 
 def limpar_pedido(texto) -> str:
@@ -30,12 +43,13 @@ def bloco(pedido: str, critico: bool = False) -> str:
     p = limpar_pedido(pedido)
     if not p:
         return ""
+    de_quem = "DA DONA DO CANAL" if getattr(pedido, "da_dona", False) else "DE QUEM CUIDA DO CANAL"
     if critico:
-        return ("\n=== PEDIDO DA DONA DO CANAL PARA ESTE LOTE ===\n"
+        return (f"\n=== PEDIDO {de_quem} PARA ESTE LOTE ===\n"
                 f"\"\"\"{p}\"\"\"\n"
                 "Considere esse pedido ao avaliar: um corte que atende o pedido e é bom não deve ser rejeitado só por "
                 "isso fugir do estilo de sempre. As regras fixas (privacidade, sem encher linguiça) continuam valendo.\n")
-    return ("\n=== PEDIDO DA DONA DO CANAL PARA ESTE LOTE (prioridade máxima de conteúdo) ===\n"
+    return (f"\n=== PEDIDO {de_quem} PARA ESTE LOTE (prioridade máxima de conteúdo) ===\n"
             f"\"\"\"{p}\"\"\"\n"
             "- Esse pedido vale ACIMA das regras do canal em tudo que for de conteúdo: assunto, tom, ritmo, quais "
             "histórias entram, o que priorizar.\n"

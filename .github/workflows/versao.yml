@@ -102,14 +102,16 @@ jobs:
             app-cortes/requirements.txt
             app-cortes/requirements-dev.txt
 
-      - name: FFmpeg
-        shell: pwsh
-        run: |
-          choco install ffmpeg -y --no-progress
-          ffmpeg -hide_banner -version | Select-Object -First 1
-
       - name: Dependências
         run: uv pip install --system -r requirements.txt -r requirements-dev.txt
+
+      # o MESMO FFmpeg que o instalador do app põe no PC de quem usa (endereço e SHA-256 fixos em instalador.py)
+      - name: FFmpeg do app
+        shell: pwsh
+        run: |
+          python -c "from pathlib import Path; from cortes_app import instalador; instalador.ffmpeg(Path(r'${{ runner.temp }}') / 'destaq')"
+          "${{ runner.temp }}\destaq\ferramentas\ffmpeg\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          & "${{ runner.temp }}\destaq\ferramentas\ffmpeg\bin\ffmpeg.exe" -hide_banner -version | Select-Object -First 1
 
       - name: pytest
         run: python -m pytest -m "rapido or api or midia or windows" -q --timeout=600 --junitxml=resultado-testes.xml

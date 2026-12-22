@@ -24,7 +24,7 @@ def test_padroes_do_canal():
     assert C.APARENCIA["marca_dagua"]["mostrar"] is False, "marca d'água DESLIGADA por padrão"
     assert p["desfocar_padrao"] is False
     assert p["cidade_clima"] is None, "repositório público: nenhuma cidade padrão"
-    assert p["nome_canal"] == "SEU CANAL" and p["arroba"] == "@seucanal"
+    assert p["nome_canal"] == p["arroba"] == p["marca_dagua"] == "", "1.7.4: nada de provisório escrito na tela"
 
 
 # ---------------------------------------------------------------- identidade
@@ -55,7 +55,7 @@ def test_identidade_migracao_e_vazios():
     assert ident({"nome_canal": "Fulano", "aparencia": {"identidade": {"mostrar": True}}})["mostrar"] is False
     assert ident({"nome_canal": "Fulano", "arroba": ARROBA,
                   "aparencia": {"identidade": {"mostrar": False}}})["mostrar"] is False
-    assert ident({})["mostrar"] is False and ident({})["nome"] == "SEU CANAL"
+    assert ident({})["mostrar"] is False and ident({})["nome"] == ""
 
 
 def test_identidade_provisoria_igual_a_tela():

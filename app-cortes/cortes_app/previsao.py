@@ -96,13 +96,15 @@ def taxa(etapa: str, modo: str = "cortes", hist: list | None = None) -> dict | N
 
 
 def placas_ligadas(dados: dict) -> bool:
-    """O lote vai procurar placas (opção do canal, ou o vídeo com narração/vlog com placas ligadas)?"""
+    """O lote vai procurar placas? A escolha feita no lote vence a do canal, como no render (pipeline.cfg_do_lote)."""
+    escolha = (dados.get("opcoes") or {}).get("desfocar_placas") if isinstance(dados.get("opcoes"), dict) else None
+    if isinstance(escolha, bool):
+        return escolha
     try:
         from . import canal_opcoes
         from . import canais
         cfg = config.carregar()
-        return bool(canal_opcoes.valor(cfg, canais.canal_do_lote(dados, cfg), "desfocar_placas")
-                    or (dados.get("opcoes") or {}).get("desfocar_placas"))
+        return bool(canal_opcoes.valor(cfg, canais.canal_do_lote(dados, cfg), "desfocar_placas"))
     except Exception:  # noqa: BLE001
         return False
 

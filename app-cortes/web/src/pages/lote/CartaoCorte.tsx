@@ -13,6 +13,8 @@ import { Miniatura } from '../../components/Midia'
 import { useHorarios } from '../../lib/contexto'
 import { cx, mmss, mmss2 } from '../../lib/formato'
 import { useFora } from '../../lib/hooks'
+import { placasDoCorte, resumoPlacas } from '../../lib/placas'
+import type { PadraoPlacas } from '../../lib/placas'
 import { EditorCorte } from './editor/EditorCorte'
 import type { AbaEditor } from './editor/EditorCorte'
 import { contarEfeitos, resumoEditor } from './editor/tempoCorte'
@@ -58,15 +60,16 @@ function AvisoCorte({ texto, acao, titulo, extra }: { texto: string; acao?: { ro
 
 /** Abre DENTRO do cartão (empurra o conteúdo para baixo), sem cobrir nada.
  *  Tempo e imagem (trechos, efeitos, desfoque) moram no editor: aqui fica só um resumo com o atalho. */
-function MaisAjustes({ c, mudar, abrirEditor, placasCanal }: { c: Corte; mudar: (fn: (c: Corte) => void) => void; abrirEditor: (aba: AbaEditor) => void; placasCanal?: boolean }) {
+function MaisAjustes({ c, mudar, abrirEditor, placas }: { c: Corte; mudar: (fn: (c: Corte) => void) => void; abrirEditor: (aba: AbaEditor) => void; placas?: PadraoPlacas }) {
   const dur = c.trechos.reduce((s, t) => s + Math.max(0, t.fim - t.inicio), 0)
   const ef = contarEfeitos(c)
   const areas = (c.desfoques ?? []).filter((d) => d.ligado !== false).length
+  const comPlacas = placasDoCorte(c, placas)
   const linhas: { aba: AbaEditor; nome: string; valor: string }[] = [
     { aba: 'tempo', nome: 'Tempo', valor: `${c.trechos.length} ${c.trechos.length === 1 ? 'trecho' : 'trechos'} · ${mmss(dur)}` },
     { aba: 'legenda', nome: 'Legenda', valor: c.legenda_trocas?.length ? `${c.legenda_trocas.length} ${c.legenda_trocas.length === 1 ? 'frase trocada' : 'frases trocadas'}` : 'como o app ouviu' },
     { aba: 'efeitos', nome: 'Efeitos', valor: ef ? `${ef} ${ef === 1 ? 'efeito' : 'efeitos'}` : 'nenhum' },
-    { aba: 'desfoque', nome: 'Desfoque', valor: [c.desfocar && 'rostos', (c.placas_auto ?? placasCanal) && 'placas', areas && `${areas} ${areas === 1 ? 'área' : 'áreas'}`].filter(Boolean).join(' · ') || 'nada desfocado' },
+    { aba: 'desfoque', nome: 'Desfoque', valor: [c.desfocar && 'rostos', comPlacas ? 'placas' : resumoPlacas(c, placas), areas && `${areas} ${areas === 1 ? 'área' : 'áreas'}`].filter(Boolean).join(' · ') || (comPlacas === undefined ? 'placas: como no canal' : 'nada desfocado') },
   ]
   return (
     <div id={`ajustes-${c.id}`} className="mt-3 animate-entra rounded-xl border border-linha bg-painel2/40 p-4">
@@ -182,7 +185,7 @@ const PADROES_DESLIGADOS: PadroesAuto = { memes: false, comentarios: false }
 
 export const CartaoCorte = memo(function CartaoCorte({
   c, numero, loteId, videos, selecionado, longoMin, aoSelecionar, mudar, aoPrevia, aoAssistir, semOriginais, trocarPor, aoTrocar, conflitoHorario, mudouDesdePrevia,
-  padroes = PADROES_DESLIGADOS, versao2, aoOuvir, avisarDesfazer, aoCorrigir, aoLiberarNome, aoDesfazerNome, semMemesAprovados, avisosParte, placasCanal, motorista = false,
+  padroes = PADROES_DESLIGADOS, versao2, aoOuvir, avisarDesfazer, aoCorrigir, aoLiberarNome, aoDesfazerNome, semMemesAprovados, avisosParte, placas, motorista = false,
 }: {
   c: Corte
   numero: number
@@ -215,8 +218,8 @@ export const CartaoCorte = memo(function CartaoCorte({
   semMemesAprovados?: boolean
   /** a outra parte da história fora do lote ou marcada antes desta */
   avisosParte?: AvisoParte[]
-  /** placas desfocadas no canal do lote (padrão de cada corte) */
-  placasCanal?: boolean
+  /** o que vale para as placas neste lote (a escolha do Estúdio vence a do canal) */
+  placas?: PadraoPlacas
   /** 1.7.2: canal do lote é Motorista de app (textos de passageiro/cena encenada) */
   motorista?: boolean
 }) {
@@ -228,7 +231,7 @@ export const CartaoCorte = memo(function CartaoCorte({
   const [editor, setEditor] = useState<AbaEditor | null>(null)
   const [todosSelos, setTodosSelos] = useState(false)
   const [todosAvisos, setTodosAvisos] = useState(false)
-  const resumoEd = resumoEditor(c)
+  const resumoEd = resumoEditor(c, placas)
   const [detalhes, setDetalhes] = useState(false)
   const [trocando, setTrocando] = useState(false)
   const [posMenu, setPosMenu] = useState<{ left: number; top?: number; bottom?: number } | null>(null)
@@ -290,8 +293,8 @@ export const CartaoCorte = memo(function CartaoCorte({
   // selos secundários: o primeiro à vista, o resto atrás do "+N"
   const temMusica = !!c.musica && c.musica.modo !== 'lote'
   const selosExtras: { chave: string; nome: string; no: React.ReactNode }[] = [
-    ...(resumoEd ? [{ chave: 'ed', nome: resumoEd, no: <button type="button" onClick={(e) => { e.stopPropagation(); setEditor('efeitos') }} className="rounded-full" title="Abrir o editor"><Selo icone={Film}>{resumoEd}</Selo></button> }] : []),
-    ...(c.pergunta_resultado ? [{ chave: 'perg', nome: 'Pergunta do resultado', no: <SeloPergunta c={c} /> }] : []),
+    ...(resumoEd ? [{ chave: 'ed', nome: resumoEd, no: <button type="button" onClick={(e) => { e.stopPropagation(); setEditor(contarEfeitos(c) ? 'efeitos' : 'desfoque') }} className="rounded-full" title="Abrir o editor"><Selo icone={Film}>{resumoEd}</Selo></button> }] : []),
+    ...(c.pergunta_resultado ? [{ chave: 'perg', nome: 'Pergunta do resultado', no: <SeloPergunta c={c} motorista={motorista} /> }] : []),
     ...(c.manual ? [{ chave: 'mao', nome: 'Feito à mão', no: <Selo icone={Scissors} titulo="Corte feito à mão em “Meus trechos”">Feito à mão</Selo> }] : []),
     ...(c.desfocar ? [{ chave: 'desf', nome: 'Com desfoque', no: <Selo icone={EyeOff} titulo="Os rostos das outras pessoas saem desfocados neste corte">Com desfoque</Selo> }] : []),
     ...(temMusica ? [{ chave: 'mus', nome: 'Música do corte', no: <SeloMusicaCorte valor={c.musica} /> }] : []),
@@ -550,10 +553,10 @@ export const CartaoCorte = memo(function CartaoCorte({
         )}
         {fez && mostraFez && <PainelOQueFez c={c} padroes={padroes} mudar={mudar} aoOuvir={aoOuvir!} avisarDesfazer={avisarDesfazer!} aoCorrigir={aoCorrigir}
           aoLiberarNome={aoLiberarNome} aoDesfazerNome={aoDesfazerNome} semMemesAprovados={semMemesAprovados} aoAbrirEditor={() => setEditor('efeitos')} />}
-        {ajustes && <MaisAjustes c={c} mudar={mudar} abrirEditor={setEditor} placasCanal={placasCanal} />}
+        {ajustes && <MaisAjustes c={c} mudar={mudar} abrirEditor={setEditor} placas={placas} />}
         {editor && <EditorCorte aberto fechar={() => setEditor(null)} aba={editor} c={c} rotulo={rotuloCorte(c, numero)} loteId={loteId}
-          videos={videos} mudar={mudar} aoPrevia={aoPrevia} semOriginais={semOriginais} placasCanal={placasCanal} motorista={motorista} />}
-        {ajustes && <AjustesExtras c={c} mudar={mudar} />}
+          videos={videos} mudar={mudar} aoPrevia={aoPrevia} semOriginais={semOriginais} placas={placas} motorista={motorista} />}
+        {ajustes && <AjustesExtras c={c} mudar={mudar} motorista={motorista} />}
       </div>
     </article>
   )

@@ -157,7 +157,7 @@ def test_trava_viva_nao_e_roubada(tr, monkeypatch):
     monkeypatch.setattr(T, "_TOQUE", 0.2)
     monkeypatch.setattr(T, "_VELHA", 2.0)
     trava = _trava(tr)
-    trava.write_text("1 vivo")
+    trava.write_text(f"{os.getppid()} vivo")         # um processo que existe de verdade (no Windows não há o pid 1)
     parar = threading.Event()
 
     def dono():

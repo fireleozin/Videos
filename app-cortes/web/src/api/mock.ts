@@ -106,9 +106,9 @@ let config: Config = {
   horarios: ['09:00', '12:00', '15:00', '18:00', '21:00'],
   redes_cortes: ['tiktok', 'reels', 'shorts', 'facebook'],
   redes_edicao: ['youtube'],
-  nome_canal: 'SEU CANAL',
-  arroba: '@seucanal',
-  marca_dagua: 'SEU CANAL',
+  nome_canal: '',
+  arroba: '',
+  marca_dagua: '',
   hashtags: '#motoristadeaplicativo #uber #99pop #humor #fyp',
   cor_destaque: '#FFE14D',
   usar_tela_final: false,
@@ -1021,6 +1021,14 @@ const TIPOS_MOCK: { id: TipoCanal; nome: string; descricao: string; recursos: Re
 ]
 const tipoMock = (t?: string) => TIPOS_MOCK.find((x) => x.id === t) ?? TIPOS_MOCK[0]
 const IDENT_VAZIA: IdentidadeCanal = { nome: '', arroba: '', marca_dagua: '', tela_final: false }
+// como o motor (canais.identidade_do_nome e sem_provisorio): o nome do canal vira o nome no vídeo e a marca d'água, o @ fica
+// vazio, e o provisório de antes ("SEU CANAL") vai vazio para a tela
+const identDoNome = (nome: string): IdentidadeCanal => {
+  const curto = nome.length <= 40 ? nome : (nome.slice(0, 41).replace(/\s\S*$/, '') || nome).slice(0, 40)
+  return { ...IDENT_VAZIA, nome: curto, marca_dagua: curto }
+}
+const semProvisorio = (i: IdentidadeCanal): IdentidadeCanal => ({ ...i, nome: /^seu canal$/i.test(i.nome.trim()) ? '' : i.nome,
+  arroba: /^@?seucanal$/i.test(i.arroba.trim()) ? '' : i.arroba, marca_dagua: /^seu canal$/i.test(i.marca_dagua.trim()) ? '' : i.marca_dagua })
 // ?tipo_canal=podcast|motorista (com ?cenario=novo-cliente): o "Meu canal" nasce com esse tipo
 const TIPO_NOVO = ((): TipoCanal => { try { const t = new URLSearchParams(window.location.search).get('tipo_canal'); return (t === 'podcast' || t === 'motorista' ? t : 'vlog') as TipoCanal } catch { return 'vlog' as TipoCanal } })()
 const canais: CanalMock[] = NOVO_CLIENTE ? [{ id: 'meu_canal', nome: 'Meu canal', tipo: TIPO_NOVO }] : [
@@ -1046,7 +1054,7 @@ function canalUi(c: CanalMock): Canal {
   const t = tipoMock(c.tipo)
   return { id: c.id, nome: c.nome, tipo: t.id, tipo_nome: t.nome, recursos: { ...t.recursos }, selo_serie: c.selo_serie, hashtags: c.hashtags,
     lote: { cortes: t.lote.cortes, longos: t.lote.longos, duracao_longa_min: 66, horarios: HORARIOS_PADRAO, reserva: 2, mais_sugestoes: !!t.lote.mais_sugestoes, sugestoes_total: 20, ...(c.lote ?? {}) },
-    identidade: { ...IDENT_VAZIA, ...(c.identidade ?? {}) }, estilo_legenda: c.estilo_legenda ?? 'padrao', estilo_gancho: c.estilo_gancho ?? 'atual',
+    identidade: semProvisorio({ ...IDENT_VAZIA, ...(c.identidade ?? {}) }), estilo_legenda: c.estilo_legenda ?? 'padrao', estilo_gancho: c.estilo_gancho ?? 'atual',
     padrao: c.id === canalPadraoMock }
 }
 function listaCanaisMock(): ListaCanais {
@@ -1104,6 +1112,7 @@ const FALAS = [
 // ------------------------------------------------------------------ roteador
 const espera = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const nomesLiberados: Record<string, string[]> = {}
+const liberadosMock = (id: string) => (nomesLiberados[id] ??= id === 'danilo' ? ['Rodrigo'] : [])
 
 const aparenciaCanais: Record<string, Aparencia> = {}
 export async function responderMock(metodo: string, caminho: string, corpo?: unknown): Promise<unknown> {
@@ -1177,10 +1186,12 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     const { nome: n0, tipo, padrao } = corpo as { nome: string; tipo?: TipoCanal; padrao?: boolean }
     const nome = n0.trim()
     if (!nome) throw new ErroApi(400, 'Dê um nome ao canal.')
-    const base = nome.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'canal'
+    const base = nome.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 30) || 'canal'
     let id = base
     for (let k = 2; canais.some((c) => c.id === id) || canaisApagados.has(id); k++) id = `${base}_${k}`   // nunca herda nada
-    canais.push({ id, nome, tipo: tipoMock(tipo).id, identidade: { ...IDENT_VAZIA } })
+    // como o motor: o nome digitado vira o nome no vídeo e os nomes liberados do canal padrão vêm junto
+    canais.push({ id, nome, tipo: tipoMock(tipo).id, identidade: identDoNome(nome) })
+    nomesLiberados[id] = [...liberadosMock(canalPadraoMock)]
     regrasPorCanal[id] = MODELO_REGRAS(nome)
     if (padrao) canalPadraoMock = id
     return canalUi(canais[canais.length - 1])
@@ -1199,6 +1210,9 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
       const c = canais.find((x) => x.id === canalPadraoMock)!
       c.nome = d.nome_canal.trim().slice(0, 60)
       if (d.tipo) c.tipo = tipoMock(d.tipo).id     // 1.7.4: a tela não manda mais o tipo
+      c.identidade = identDoNome(c.nome)
+      const seu = d.seu_nome?.trim().replace(/\s+/g, ' ')
+      if (seu) nomesLiberados[c.id] = [...new Set([...liberadosMock(c.id), seu, seu.split(' ')[0]])]
     }
     try { sessionStorage.setItem('mock-boas-vindas', '1') } catch { /* sem armazenamento */ }
     return { ok: true }
@@ -1248,7 +1262,9 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     r.segue_canal = { legenda: !r.legenda.estilo, gancho: !r.titulo.estilo }
     r.legenda.estilo ||= dono?.estilo_legenda ?? 'padrao'
     r.titulo.estilo ||= dono?.estilo_gancho ?? 'atual'
-    if (dono) { r.identidade.nome = dono.identidade?.nome ?? ''; r.identidade.arroba = dono.identidade?.arroba ?? '' }
+    const ident = dono && semProvisorio({ ...IDENT_VAZIA, ...(dono.identidade ?? {}) })
+    if (ident) { r.identidade.nome = ident.nome; r.identidade.arroba = ident.arroba; if (ident.marca_dagua) r.marca_dagua.texto = ident.marca_dagua }
+    if (!r.marca_dagua.mostrar && r.marca_dagua.texto === 'SEU CANAL') r.marca_dagua.texto = ''
     return r
   }
   if (rota === '/api/aparencia/estilos') return structuredClone(estilos)
@@ -1292,8 +1308,8 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     return structuredClone(sel)
   }
   if ((r = m(/^\/api\/canais\/([^/]+)\/nomes_liberados$/))) {
-    const lista = (nomesLiberados[r[1]] ??= r[1] === 'danilo' ? ['Rodrigo'] : [])
-    if (metodo === 'POST') { const n = String((corpo as { nome?: string })?.nome ?? '').trim(); if (n && !lista.includes(n)) lista.push(n) }
+    const lista = liberadosMock(r[1])
+    if (metodo === 'POST') { const n = String((corpo as { nome?: string })?.nome ?? '').trim().replace(/\s+/g, ' ').slice(0, 40); if (!/^[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ' -]+$/.test(n)) throw new ErroApi(400, 'Nome inválido.'); if (!lista.some((x) => x.toLowerCase() === n.toLowerCase())) lista.push(n) }
     if (metodo === 'DELETE') { const n = params.get('nome') ?? ''; nomesLiberados[r[1]] = lista.filter((x) => x.toLowerCase() !== n.toLowerCase()) }
     return { nomes: [...nomesLiberados[r[1]]] }
   }

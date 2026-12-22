@@ -537,10 +537,12 @@ export function ErroCarregar({ erro, tentar, titulo = 'Não consegui carregar', 
 }
 
 // ------------------------------------------------------------------ janela modal e confirmação
-export function Modal({ aberto, fechar, titulo, children, largura = 'max-w-md', semPadding, rodape }:
+export function Modal({ aberto, fechar, titulo, children, largura = 'max-w-md', semPadding, rodape, soNoBotao = false }:
   { aberto: boolean; fechar: () => void; titulo?: ReactNode; children: ReactNode; largura?: string; semPadding?: boolean
     /** 1.6.3: botões fixos no pé da janela (não rolam junto com o conteúdo) */
-    rodape?: ReactNode }) {
+    rodape?: ReactNode
+    /** 1.7.4: clique fora e Esc não fecham (janela com algo digitado que só aparece uma vez); o X continua */
+    soNoBotao?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   // quem abriu a janela recebe o foco de volta ao fechar (teclado e leitor de tela não se perdem)
   const origem = useRef<HTMLElement | null>(null)
@@ -551,15 +553,15 @@ export function Modal({ aberto, fechar, titulo, children, largura = 'max-w-md', 
   }, [aberto])
   useEffect(() => {
     if (!aberto) return
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && fechar()
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && !soNoBotao && fechar()
     document.addEventListener('keydown', esc)
     // foca a janela, a não ser que um botão dela já tenha o foco (autoFocus)
     if (!ref.current?.contains(document.activeElement)) ref.current?.focus({ preventScroll: true })
     return () => document.removeEventListener('keydown', esc)
-  }, [aberto, fechar])
+  }, [aberto, fechar, soNoBotao])
   if (!aberto) return null
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-veu p-6 backdrop-blur-[2px]" onMouseDown={fechar}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-veu p-6 backdrop-blur-[2px]" onMouseDown={soNoBotao ? undefined : fechar}>
       <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" onMouseDown={(e) => e.stopPropagation()}
         className={cx('flex max-h-[calc(100dvh-48px)] w-full animate-entra flex-col rounded-2xl border border-linha2 bg-painel shadow-flutua outline-none', largura)}>
         {titulo && (

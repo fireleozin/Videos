@@ -72,6 +72,7 @@ def mudar(lote: str, d: dict = Body(...)):
     d = d if isinstance(d, dict) else {}
     dados = pipeline.ler(lote, "lote.json", {}) or {}
     cfg = pipeline.cfg_do_lote(dados)
+    trs = _trs(dados, cfg)          # com a fala, como a tela recebeu: sem ela o nome automático (a chave) é outro
     with config.trava(config.LOTES / lote / "plano.json"):
         plano = pipeline.ler(lote, "plano.json") or {}
         if plano.get("modo") != "edicao":
@@ -80,7 +81,7 @@ def mudar(lote: str, d: dict = Body(...)):
         aj = item.get("capitulos_ajustes") if isinstance(item.get("capitulos_ajustes"), dict) else {}
         aj = {"ligado": aj.get("ligado", True) is not False, "nomes": dict(aj.get("nomes") or {}),
               "removidos": [str(x) for x in (aj.get("removidos") or [])]}
-        chaves = {c["chave"] for c in capitulos.montar(item, None, cfg)["lista"]} | set(aj["nomes"]) | set(aj["removidos"])
+        chaves = {c["chave"] for c in capitulos.montar(item, trs, cfg)["lista"]} | set(aj["nomes"]) | set(aj["removidos"])
         if "ligado" in d:
             if not isinstance(d["ligado"], bool):
                 _erro(400, "ligado tem que ser verdadeiro ou falso.")

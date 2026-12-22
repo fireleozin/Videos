@@ -52,9 +52,10 @@ PADRAO = {
     "redes_cortes": ["tiktok", "reels", "shorts", "facebook"],   # onde cada corte é postado
     "redes_edicao": ["youtube"],
     # Identidade: 1.7.2 é POR CANAL (canais[i].identidade). Estes globais só valem como reserva/migração.
-    "nome_canal": "SEU CANAL",
-    "arroba": "@seucanal",
-    "marca_dagua": "SEU CANAL",
+    # 1.7.4: nascem vazios (antes, "SEU CANAL" e "@seucanal" apareciam na tela como se fossem a resposta da pessoa)
+    "nome_canal": "",
+    "arroba": "",
+    "marca_dagua": "",
     "hashtags": "",                        # 1.7.2: hashtags são por canal (canais[i].hashtags); o global ficou vazio
     # Cidade da previsão do tempo e do relógio da tela Hoje: {nome, admin1, latitude, longitude, timezone}.
     # SEM padrão de propósito: o repositório é público e uma cidade aqui diria onde o motorista mora.
@@ -309,6 +310,9 @@ def aparencia(cfg: dict) -> dict:
                             "zoom_enfase": _booleano(cfg.get("zoom_enfase", True), True),
                             "emoji_animado": _booleano(cfg.get("emoji_animado", True), True)})
         ap["legenda"]["estilo"] = cfg.get("legenda_estilo", "")
+    elif canal != _canais.canal_padrao(cfg) and salva is cfg.get("aparencia"):
+        # canal que segue o estilo geral (o do canal padrão): a marca d'água é a dele, nunca o nome de outro canal
+        ap["marca_dagua"]["texto"] = _canais.marca_propria(cfg, canal) or ap["marca_dagua"]["texto"]
     leg_padrao, gancho_padrao = _canais.estilo_padrao(cfg, canal)
     if ap["legenda"].get("estilo") not in ESTILOS_LEGENDA:   # "" ou desconhecido: o padrão do canal do lote
         ap["legenda"]["estilo"] = leg_padrao
@@ -587,6 +591,26 @@ def gravar_atomico(caminho: Path, texto: str) -> None:
         except OSError:
             pass
         raise
+
+
+def trocar_cache(novo: Path, destino: Path, esperar_s: float = 3.0) -> None:
+    """Põe no lugar um arquivo de cache recém-feito. No Windows a troca dá "acesso negado" enquanto alguém lê o que já está lá
+    (a tela tocando a prévia, outro pedido igual que terminou antes): tenta por uns segundos e, se o de lá serve (mesmo nome =
+    mesmo conteúdo), fica com ele."""
+    import os
+    import time
+    fim = time.monotonic() + esperar_s
+    while True:
+        try:
+            os.replace(novo, destino)
+            return
+        except PermissionError:
+            if time.monotonic() >= fim:
+                if destino.is_file() and destino.stat().st_size > 0:
+                    novo.unlink(missing_ok=True)
+                    return
+                raise
+            time.sleep(0.1)
 
 
 _TRAVAS = threading.local()       # .donas: {arquivo .trava: quantas vezes ESTA linha de execução já entrou nela}

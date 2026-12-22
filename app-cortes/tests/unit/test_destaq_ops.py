@@ -13,6 +13,9 @@ from cortes_app.destaq import ops
 VIDEOS = [{"id": "V1", "nome": "a.mp4", "dur": 120.0}, {"id": "V2", "nome": "b.mp4", "dur": 60.5}, {"id": "V3", "nome": "c.mp4", "dur": 30.0}]
 
 
+V4 = {"id": "V4", "nome": "d.mp4", "dur": 45.0}
+
+
 def proj(videos=VIDEOS):
     return ops.novo_projeto("p1", "Teste", videos=videos)
 
@@ -172,6 +175,172 @@ def test_copia_de_pedido_que_saiu_da_lista_continua_no_video(monkeypatch):
     assert [(t["inicio"], t["fim"]) for t in p["trechos"] if t.get("copia")] == [(10.0, 20.0)]
     p = ops.refazer(p, n)["projeto"]
     assert [(t["inicio"], t["fim"]) for t in p["trechos"] if t.get("copia")] == [(10.0, 30.0)]
+
+
+def test_dois_pedidos_que_esperavam_valem_na_ordem_em_que_entraram():
+    """O 1 esperou e tirou 10-30; o 3 também esperou e, depois dele, devolveu 15-25. Mexer em outro pedido não troca a ordem."""
+    p = ops.pendurar(proj(), ESPERA)["projeto"]                     # 1
+    p = ops.registrar(p, [cortar("V2", 5, 8)])["projeto"]           # 2
+    p = ops.pendurar(p, ESPERA)["projeto"]                          # 3
+    a, b = [x["id"] for x in p["pendencias"]]
+    p = ops.atender(p, a, [cortar("V1", 10, 30)])["projeto"]
+    p = ops.atender(p, b, [{"op": "trecho.devolver", "video": "V1", "inicio": 15, "fim": 25}])["projeto"]
+    certo = [x for x in pedacos(p) if x[0] == "V1"]
+    assert certo == [("V1", 0.0, 10.0), ("V1", 15.0, 25.0), ("V1", 30.0, 120.0)]
+    for _ in range(2):
+        p = ops.desfazer(p, 2)["projeto"]
+        assert [x for x in pedacos(p) if x[0] == "V1"] == certo
+        p = ops.refazer(p, 2)["projeto"]
+        assert [x for x in pedacos(p) if x[0] == "V1"] == certo
+
+
+def test_trazer_videos_num_projeto_aberto_e_um_pedido():
+    v5 = {"id": "V5", "nome": "e.mp4", "dur": 10.0}
+    p = ops.registrar(proj(), [cortar("V1", 30, 40)])["projeto"]
+    r = ops.trazer_videos(p, [V4, v5], antes_de="t2", quando="2026-12-22T10:00:00", uid="v-1")
+    p = r["projeto"]
+    assert r["pedido"]["resumo"] == "Trouxe 2 vídeos" and r["pedido"]["n"] == 2 and r["pedido"]["quando"]
+    assert [x[0] for x in pedacos(p)] == ["V1", "V1", "V4", "V5", "V2", "V3"] and [v["id"] for v in p["videos"]][-2:] == ["V4", "V5"]
+    assert ops.trazer_videos(p, [V4, v5], uid="v-1")["projeto"]["trechos"] == p["trechos"]      # a tela reenviou: nada dobra
+    assert ops.ponto(r["pedido"], p) == {"video": "V4", "s": 0.0}
+    p = ops.registrar(p, [cortar("V4", 10, 20)])["projeto"]
+    cheio = p["trechos"]
+    p = ops.desfazer(p, 2)["projeto"]                               # sem o vídeo, o corte dentro dele não deixa sobra
+    assert pedacos(p) == [("V1", 0.0, 30.0), ("V1", 40.0, 120.0), ("V2", 0.0, 60.5), ("V3", 0.0, 30.0)]
+    p = ops.desfazer(p, 3)["projeto"]
+    assert "V4" not in [x[0] for x in pedacos(p)]
+    p = ops.refazer(ops.refazer(p, 3)["projeto"], 2)["projeto"]
+    assert pedacos(p) == [(t["video"], t["inicio"], t["fim"]) for t in cheio]
+    p = ops.desfazer(ops.desfazer(ops.desfazer(p, 2)["projeto"], 1)["projeto"], 3)["projeto"]
+    assert p["trechos"] == proj()["trechos"]
+
+
+def test_video_que_ainda_esta_baixando_entra_quando_chega():
+    r = ops.trazer_videos(proj(), [{"id": "V4", "nome": "link", "dur": None}], uid="a")
+    p = r["projeto"]
+    assert r["pedido"] is None and p["rev"] == 1 and len(p["videos"]) == 4 and pedacos(p) == pedacos(proj())
+    r = ops.trazer_videos(p, [{**V4, "fps": 30}], por="app")
+    assert r["pedido"]["resumo"] == "Trouxe o vídeo “d.mp4”" and pedacos(r["projeto"])[-1] == ("V4", 0.0, 45.0)
+    assert ops.video(r["projeto"], "V4")["fps"] == 30 and len(r["projeto"]["videos"]) == 4
+    assert ops.trazer_videos(r["projeto"], [V4])["pedido"] is None                              # já está lá
+    assert "já está na linha" in recusa(r["projeto"], {"op": "video.inserir", "video": "V4"})
+    assert "não está pronto" in recusa(p, {"op": "video.inserir", "video": "V4"})
+
+
+def test_nao_e_dado_pessoal_solta_uma_fala_so():
+    """"Peguei a Rua do Porto 25 reais": a pessoa diz que não é endereço. Nunca vale para o vídeo inteiro nem vem da IA."""
+    p = ops.registrar(proj(), [{"op": "dado.ignorar", "video": "V1", "inicio": 12, "fim": 14.5}])["projeto"]
+    assert p["dados_ignorados"] == [{"id": "b1", "video": "V1", "inicio": 12.0, "fim": 14.5}]
+    assert "Escolha só" in recusa(p, {"op": "dado.ignorar", "video": "V1", "inicio": 0, "fim": 120})
+    assert not ops.OPS["dado.ignorar"]["ia"] and not ops.OPS["placa.ignorar"]["ia"]
+    assert ops.desfazer(p)["projeto"]["dados_ignorados"] == []
+
+
+def test_borrao_que_segue_comeca_em_volta_do_instante_marcado():
+    area = {"op": "desfoque.inserir", "video": "V1", "x": .1, "y": .2, "w": .3, "h": .1}
+    p = faz(proj(), {**area, "s": 40.5, "segue": True, "motivo": "placa"}, {**area, "s": 9}, {**area, "inicio": 118.5, "segue": True})
+    a, b, c = p["desfoques"]
+    assert (a["s"], a["inicio"], a["fim"], a["segue"], a["estado"]) == (40.5, 40.5, 43.5, True, "seguindo")
+    assert (b["inicio"], b["fim"]) == (0.0, 120.0) and not {"s", "segue", "estado"} & set(b)       # parado: o vídeo todo, como antes
+    assert (c["s"], c["inicio"], c["fim"]) == (118.5, 118.5, 120.0)
+    assert "só vai até" in recusa(p, {**area, "s": 300, "segue": True})
+
+
+def test_mudar_o_borrao_sem_apagar_e_por_de_novo():
+    p = faz(proj(), {"op": "desfoque.inserir", "video": "V1", "x": .1, "y": .2, "w": .3, "h": .1, "s": 40, "segue": True})
+    d = p["desfoques"][0]
+    d.update(estado="pronto", trilha=[[38.0, .1, .2, .3, .1], [46.0, .4, .2, .3, .1]], inicio=38.0, fim=46.0)       # o preparo achou o caminho
+    r = ops.registrar(p, [{"op": "desfoque.mudar", "id": "d1", "inicio": 39}])
+    e = r["projeto"]["desfoques"][0]
+    assert (e["id"], e["inicio"], e["fim"], e["estado"]) == ("d1", 39.0, 46.0, "pronto") and e["trilha"] == d["trilha"]      # encurtou: serve
+    assert ops.desfazer(r["projeto"])["projeto"]["desfoques"] == [d]
+    e = faz(p, {"op": "desfoque.mudar", "id": "d1", "fim": 50})["desfoques"][0]
+    assert e["estado"] == "seguindo" and e["trilha"] == d["trilha"]                                 # esticou: o que já achou continua valendo
+    r = ops.registrar(p, [{"op": "desfoque.mudar", "id": "d1", "x": .8, "s": 44}])
+    e = r["projeto"]["desfoques"][0]
+    assert (e["x"], e["w"], e["s"], e["estado"]) == (.8, .2, 44.0, "seguindo") and "trilha" not in e
+    assert ops.desfazer(r["projeto"])["projeto"]["desfoques"] == [d]
+    e = faz(p, {"op": "desfoque.mudar", "id": "d1", "segue": False})["desfoques"][0]
+    assert not {"segue", "s", "trilha", "estado"} & set(e)
+    assert "antes do começo" in recusa(p, {"op": "desfoque.mudar", "id": "d1", "inicio": 60})
+    assert "o que mudar" in recusa(p, {"op": "desfoque.mudar", "id": "d1"}) and recusa(p, {"op": "desfoque.mudar", "id": "d9", "fim": 3})
+
+
+def test_resumo_da_altura_e_do_tamanho_da_legenda_em_palavras():
+    def diz(p, chave, v):
+        return ops.registrar(p, [{"op": "regra.definir", "chave": f"legenda.{chave}", "valor": v}])["pedido"]["resumo"]
+    p = proj()
+    assert [diz(p, "altura", v) for v in (20, 50, 62, 90)] == [
+        "Legenda mais para cima, no alto da tela", "Legenda mais para cima, no meio da tela", "Legenda mais para cima, embaixo",
+        "Legenda mais para baixo, embaixo"]
+    q = faz(p, {"op": "regra.definir", "chave": "legenda.altura", "valor": 20})
+    assert diz(q, "altura", 30) == "Legenda mais para baixo, no alto da tela"
+    assert (diz(p, "tamanho", 130), diz(p, "tamanho", 80)) == ("Legenda maior (130%)", "Legenda menor (80%)")
+
+
+def test_pergunta_que_ja_recebeu_outra_fala_so_responde_pelo_botao():
+    p = ops.pendurar(proj(), {"tipo": "confirmar", "resumo": "", "pergunta": "Tiro 30 s?", "ops": [cortar("V1", 10, 40)]}, frase_pedida="tira a água")["projeto"]
+    q = ops.so_botao(p)
+    assert q["pendencias"][0]["so_botao"] is True and "so_botao" not in p["pendencias"][0] and ops.so_botao(q) is None
+    r = ops.trocar_pendencia(q, q["pendencias"][0]["id"], {"tipo": "escolher", "pergunta": "Qual destas?", "opcoes": []})
+    assert "so_botao" not in r["pendencias"][0]                     # pergunta nova no mesmo cartão: vale a próxima fala
+    espera = ops.pendurar(proj(), {"tipo": "esperando", "resumo": "Faço quando ouvir."})["projeto"]
+    assert ops.so_botao(espera) is None                             # quem espera a fala não é pergunta
+
+
+def test_resumo_diz_qual_cor():
+    nomes = {"#FFFFFF": "branca", "#fff": "branca", "#FFD400": "amarela", "#3EE58A": "verde", "#FF4040": "vermelha", "#3FA9FF": "azul", "#000000": "preta",
+             "#FF8A1F": "laranja", "#FF6EC7": "rosa", "#B8BDC4": "cinza", "#C8A2F0": "lilás"}
+    for cor, nome in nomes.items():
+        assert ops.nome_da_cor(cor).split("-")[0] == nome, (cor, ops.nome_da_cor(cor))
+    r = ops.registrar(proj(), [{"op": "regra.definir", "chave": "legenda.cor", "valor": "#FFD400"}])
+    assert r["pedido"]["resumo"] == "Cor da legenda: amarela"
+
+
+def test_voltar_a_proteger_mesmo_sem_o_pedido_antigo():
+    c = {"video": "V1", "inicio": 5, "fim": 8}
+    p = faz(proj(), {"op": "placa.ignorar", **c, "x": .1, "y": .1, "w": .2, "h": .1}, {"op": "dado.ignorar", **c})
+    p["pedidos"] = []                       # a lista de pedidos é curta: o antigo já saiu
+    r = ops.registrar(p, [{"op": "placa.voltar", "id": "p1"}, {"op": "dado.voltar", "id": "b1"}])
+    q = r["projeto"]
+    assert not q["placas_ignoradas"] and not q["dados_ignorados"] and r["pedido"]["resumo"].startswith("Voltou a borrar uma placa")
+    assert ops.confirma([{"op": "placa.voltar", "id": "p1"}], p, por="mao") is None                 # proteger de novo não pergunta
+    volta = ops.desfazer(q)["projeto"]
+    assert volta["placas_ignoradas"] == p["placas_ignoradas"] and volta["dados_ignorados"] == p["dados_ignorados"]
+
+
+def test_zoom_mirado_num_ponto():
+    z = {"op": "efeito.inserir", "tipo": "zoom", "video": "V1", "inicio": 5}
+    p = faz(proj(), {**z, "x_pct": 80}, {**z, "inicio": 20}, {**z, "tipo": "tremor", "inicio": 30, "x_pct": 10, "y_pct": 10})
+    assert [(i.get("x_pct"), i.get("y_pct")) for i in p["itens"]] == [(80.0, 40.0), (None, None), (None, None)]
+    p = faz(p, {"op": "efeito.mudar", "id": "i2", "x_pct": 25, "y_pct": 130})
+    assert (p["itens"][1]["x_pct"], p["itens"][1]["y_pct"]) == (25.0, 100.0)
+
+
+def test_mover_a_imagem_num_pedaco_e_no_video_todo():
+    livre = {"op": "enquadramento.definir", "video": "V1", "modo": "livre", "x_pct": 30, "escala": 1.5}
+    r1 = ops.registrar(proj(), [{**livre, "inicio": 10, "fim": 30}])
+    p = r1["projeto"]
+    assert r1["pedido"]["resumo"].startswith("Moveu a imagem")
+    assert p["enquadramento"] == {"V1": {"partes": [{"id": "q1", "video": "V1", "inicio": 10.0, "fim": 30.0, "modo": "livre", "x_pct": 30.0,
+                                                    "y_pct": 50.0, "escala": 1.5}]}}
+    p = ops.registrar(p, [{"op": "enquadramento.definir", "video": "V1", "modo": "rosto", "inicio": 18, "fim": 20}])["projeto"]      # por cima
+    assert [(x["inicio"], x["fim"], x["modo"]) for x in p["enquadramento"]["V1"]["partes"]] == [(10, 18, "livre"), (20, 30, "livre"), (18, 20, "rosto")]
+    p = ops.registrar(p, [{**livre, "video": "V2"}])["projeto"]                                 # o vídeo todo, à mão
+    assert [(x["inicio"], x["fim"]) for x in p["enquadramento"]["V2"]["partes"]] == [(0.0, 60.5)]
+    tudo = ops.registrar(p, [{"op": "enquadramento.definir", "video": "V1", "modo": "cinema"}])["projeto"]
+    assert tudo["enquadramento"]["V1"] == {"modo": "cinema"} and limpo(ops.desfazer(tudo)["projeto"]) == limpo(p)
+    q = ops.desfazer(p, 1)["projeto"]                               # tira o 1º sem levar o 2º nem o do outro vídeo
+    assert [(x["inicio"], x["fim"], x["modo"]) for x in q["enquadramento"]["V1"]["partes"]] == [(18, 20, "rosto")] and "V2" in q["enquadramento"]
+    q = ops.desfazer(ops.desfazer(q, 2)["projeto"], 3)["projeto"]
+    assert q["enquadramento"] == {}
+    assert "meio segundo" in recusa(p, {**livre, "inicio": 5, "fim": 5.2})
+
+
+def test_primeiro_pedido_do_projeto_e_trazer_um_video():
+    """Sem nenhum pedido antes, o vídeo novo não pode virar "o começo": Ctrl+Z tira."""
+    p = ops.trazer_videos(proj(), [V4])["projeto"]
+    assert ops.desfazer(p)["projeto"]["trechos"] == proj()["trechos"]
 
 
 def test_pedido_antigo_que_saiu_da_lista_continua_valendo(monkeypatch):
@@ -358,6 +527,12 @@ def test_midia_ref_nunca_sai_da_pasta():
     for ruim in ("../config.json", "C:\\Users\\x\\a.mp3", "/etc/passwd", "a/../../b", "", " a", "a\x00b", "\\\\pc\\x"):
         recusa(proj(), {**m, "ref": ruim})
     p = faz(proj(), {**m, "ref": "destaq/sons/a1.m4a", "papel": "narracao", "linha": 12.4, "inicio": 0, "fim": 31.2})
+    r = ops.registrar(p, [{"op": "midia.mudar", "id": "i1", "linha": 14.4, "comeco": 2.0, "dur": 20, "video": "V2", "inicio": 9}])
+    i = r["projeto"]["itens"][0]                                    # aparar a narração: o lugar na cena não entra na conta
+    assert (i["linha"], i["comeco"], i["dur"], i["video"], i["inicio"], i["fim"]) == (14.4, 2.0, 20.0, "V1", 0.0, 20.0)
+    assert limpo(ops.desfazer(r["projeto"])["projeto"]) == limpo(p)
+    assert faz(p, {"op": "midia.mudar", "id": "i1", "dur": 0})["itens"][0]["dur"] == ops.MENOR_NARRACAO
+    assert "Faltou" in recusa(p, {"op": "midia.mudar", "id": "i1", "inicio": 5, "fim": 8})
     assert p["itens"][0]["linha"] == 12.4 and p["itens"][0]["dur"] == 31.2 and "pos" not in p["itens"][0]
 
 
@@ -419,6 +594,7 @@ def test_nao_existe_operacao_que_desligue_protecao():
     r = ops.executar(faz(proj(), texto()), [{"op": "_tirar", "lista": "itens", "id": "i1"}])
     assert r["recusadas"] and r["projeto"]["itens"]
     assert "placa" in ops.confirma([{"op": "placa.ignorar"}], proj(), por="mao")
+    assert "dado pessoal" in ops.confirma([{"op": "dado.ignorar"}], proj(), por="mao")
 
 
 # ------------------------------------------------------------------------------------------------ confirmar, resumo
@@ -443,9 +619,12 @@ def test_resumo_de_toda_operacao_sem_termo_tecnico():
             {"op": "midia.inserir", "origem": "meme", "ref": "p_1", "midia": "som", "nome": "Risada", "video": "V1", "inicio": 8},
             {"op": "musica.inserir", "faixa": "f1", "nome": "Batida"}, {"op": "fala.riscar", "video": "V1", "inicio": 3, "fim": 4, "texto": "né"},
             {"op": "desfoque.inserir", "video": "V1", "x": .1, "y": .1, "w": .2, "h": .2}, cortar("V1", 30, 40),
-            {"op": "regra.definir", "chave": "legenda.ligada", "valor": True})
+            {"op": "placa.ignorar", "video": "V1", "inicio": 1, "fim": 2, "x": .1, "y": .1, "w": .2, "h": .2},
+            {"op": "dado.ignorar", "video": "V1", "inicio": 1, "fim": 2}, {"op": "regra.definir", "chave": "legenda.ligada", "valor": True})
+    p["videos"].append(V4)
     tempo = {"video": "V1", "inicio": 50.0, "fim": 60.0}
     casos = {
+        "video.inserir": {"video": "V4"},
         "texto.inserir": texto("OI", a=50), "texto.mudar": {"id": "i1", "texto": "B"}, "efeito.inserir": {"tipo": "velocidade", "velocidade": 8, **tempo},
         "efeito.mudar": {"id": "i2", "intensidade": "forte"}, "midia.inserir": {"origem": "som", "ref": "pop", "midia": "som", **tempo},
         "midia.mudar": {"id": "i3", "mudo": True}, "item.mover": {"id": "i1", "inicio": 60}, "item.ligar": {"id": "i1", "ligado": False},
@@ -457,7 +636,8 @@ def test_resumo_de_toda_operacao_sem_termo_tecnico():
         "musica.mudar": {"id": "m1", "volume": "alto"}, "musica.apagar": {"id": "m1"}, "legenda.trocar": {**tempo, "de": "a", "para": "b"},
         "legenda.esconder": tempo, "regra.definir": {"chave": "legenda.dinheiro", "valor": {"cor": "#fff", "prefixo": True}},
         "regra.apagar": {"chave": "legenda.ligada"}, "desfoque.inserir": {**tempo, "x": 0, "y": 0, "w": .5, "h": .5}, "desfoque.apagar": {"id": "d1"},
-        "placa.ignorar": {**tempo, "x": 0, "y": 0, "w": .5, "h": .5}, "enquadramento.definir": {"video": "V1", "modo": "rosto"},
+        "desfoque.mudar": {"id": "d1", "fim": 9}, "placa.voltar": {"id": "p1"}, "dado.voltar": {"id": "b1"},
+        "dado.ignorar": tempo, "placa.ignorar": {**tempo, "x": 0, "y": 0, "w": .5, "h": .5}, "enquadramento.definir": {"video": "V1", "modo": "rosto"},
         "formato.definir": {"formato": "horizontal"}, "projeto.renomear": {"nome": "Corre"},
     }
     assert set(casos) == set(ops.OPS)
@@ -723,7 +903,8 @@ def _sorteia(rng, p):
         {"op": "pausas.definir", "jeito": rng.choice(["manter", "acelerar", "cortar"])}, {"op": "legenda.esconder", **tempo, "ligado": rng.random() < .6},
         {"op": "legenda.trocar", **tempo, "de": "a", "para": "b"}, {"op": "musica.inserir", "faixa": "f", **tempo}, {"op": "musica.apagar", "id": m},
         {"op": "musica.mudar", "id": m, "volume": "alto", **tempo}, {"op": "regra.definir", "chave": "legenda.tamanho", "valor": rng.randint(1, 300)},
-        {"op": "regra.apagar", "chave": "legenda.tamanho"}, {"op": "desfoque.inserir", **tempo, **cx}, {"op": "enquadramento.definir", "video": v["id"], "modo": "rosto"},
+        {"op": "regra.apagar", "chave": "legenda.tamanho"}, {"op": "desfoque.inserir", **tempo, **cx}, {"op": "desfoque.mudar", "id": f"d{rng.randint(1, 4)}", "fim": 30, "s": 4}, {"op": "placa.voltar", "id": "p1"}, {"op": "dado.voltar", "id": "b1"},
+        {"op": "enquadramento.definir", "video": v["id"], "modo": "livre", "x_pct": 20, **tempo}, {"op": "enquadramento.definir", "video": v["id"], "modo": "rosto"},
         {"op": "formato.definir", "formato": rng.choice(["vertical", "horizontal"])}, {"op": "projeto.renomear", "nome": str(a)},
         {"op": "lixo"}, None, {"op": "trecho.cortar", "video": 3, "inicio": "x", "fim": None},
     ])
@@ -731,6 +912,7 @@ def _sorteia(rng, p):
 
 def _confere(p):
     json.dumps(p, allow_nan=False)
+    p = ops.copiar(p)                       # olhar uma lista vazia cria a lista: não mexer no projeto de verdade
     ids = [t["id"] for t in p["trechos"]]
     assert ids and len(ids) == len(set(ids))
     for t in p["trechos"]:
@@ -739,7 +921,7 @@ def _confere(p):
     for vid, cop in {(t["video"], ops._copia(t)) for t in p["trechos"]}:       # a mesma cena só toca duas vezes se for cópia
         fam = sorted((t["inicio"], t["fim"]) for t in ops.familia(p, vid, cop))
         assert all(x[1] <= y[0] + ops._PERTO for x, y in zip(fam, fam[1:])), (vid, cop, fam)
-    for nome in ops.LISTAS:
+    for nome in ops._listas(p):
         ids = [o["id"] for o in ops._lista(p, nome)]
         assert len(ids) == len(set(ids)), nome
         for o in ops._lista(p, nome):
@@ -867,6 +1049,50 @@ def test_acaso_desfazer_e_como_se_nunca_tivesse_existido(semente):
 
 
 @pytest.mark.parametrize("semente", range(40))
+def test_acaso_com_videos_que_chegam_depois(semente):
+    """Vídeos trazidos no meio da edição, com cortes, cópias e mudanças de ordem dentro deles, desfeitos em qualquer ordem."""
+    rng = random.Random(9000 + semente)
+    novos = [V4, {"id": "V5", "nome": "e.mp4", "dur": 18.5}]
+    p, traz = proj(), {}
+    p0 = p["trechos"]
+    for _ in range(14):
+        if novos and rng.random() < 0.3:
+            v = novos.pop()
+            r = ops.trazer_videos(p, [v], antes_de=rng.choice([None] + [t["id"] for t in p["trechos"]]))
+            traz[r["pedido"]["n"]] = v["id"]
+        else:
+            t = rng.choice(p["trechos"])
+            a = round(rng.uniform(t["inicio"], t["fim"] - 0.05), 3)
+            r = ops.registrar(p, [rng.choice([
+                cortar(t["video"], a, round(a + rng.choice([0.5, 3, 9]), 3)), {"op": "trecho.dividir", "trecho": t["id"], "em": a},
+                {"op": "trecho.aparar", "trecho": t["id"], "fim": a + 0.2}, {"op": "trecho.copiar", "trecho": t["id"], "antes_de": None},
+                {"op": "trecho.devolver", "video": t["video"], "inicio": max(0, a - 5), "fim": a + 5},
+                {"op": "trecho.mover", "trecho": t["id"], "antes_de": rng.choice([None] + [x["id"] for x in p["trechos"]])}])])
+        p = r["projeto"]
+        _confere(p)
+    def aparece(q):                                                 # a ordem dos pedaços pode mudar; o que aparece, não
+        return {k: ops._cobre(q, *k) for k in {(t["video"], ops._copia(t)) for t in q["trechos"]}}
+    cheio = aparece(p)
+    ns = [x["n"] for x in p["pedidos"]]
+    for _ in range(40):
+        n = rng.choice(ns)
+        lig = next(x for x in p["pedidos"] if x["n"] == n)["ligado"]
+        p = (ops.desfazer if lig else ops.refazer)(p, n)["projeto"]
+        _confere(p)
+        for x in p["pedidos"]:                                      # sem o pedido que o trouxe, nada do original aparece
+            if x["n"] in traz and not x["ligado"]:
+                assert not ops.familia(p, traz[x["n"]]) or len(p["trechos"]) == 1, (semente, n)
+    for n in reversed(ns):
+        if next(x for x in p["pedidos"] if x["n"] == n)["ligado"]:
+            p = ops.desfazer(p, n)["projeto"]
+    assert p["trechos"] == p0
+    for n in ns:
+        p = ops.refazer(p, n)["projeto"]
+    fim = aparece(p)
+    assert set(fim) == set(cheio) and not any(_longe(fim[k], cheio[k]) for k in cheio), (cheio, fim)
+
+
+@pytest.mark.parametrize("semente", range(40))
 def test_acaso_nada_se_perde_sem_ninguem_ter_pedido(semente):
     """Com dividir, mover, aparar e copiar no meio: some do vídeo só o que um pedido que vale mandou tirar."""
     rng = random.Random(4000 + semente)
@@ -937,4 +1163,5 @@ def test_casos_compartilhados_com_a_tela():
         sys.path.remove(str(pasta))
     assert json.loads((pasta / "ops.json").read_text(encoding="utf-8")) == json.loads(json.dumps(gerar_ops.gerar()))
     usadas = {o["op"] for c in gerar_ops.CASOS for lista in c[1:] for o in lista}
-    assert set(ops.OPS) <= usadas | {"trecho.cortar"}, set(ops.OPS) - usadas
+    # video.inserir só nasce no servidor (POST /videos): a tela nunca faz essa conta
+    assert set(ops.OPS) <= usadas | {"trecho.cortar", "video.inserir"}, set(ops.OPS) - usadas

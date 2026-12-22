@@ -128,11 +128,16 @@ def montar(item: dict, trs: dict | None = None, cfg: dict | None = None, duracao
         tema = canais.tema(cfg, cfg["canal"])
     neutro = tema != "motorista" and bool((cfg or {}).get("canal"))
 
+    lote = {}
+
     def da_fala(texto):
         """1.7.4: fora do canal de motorista, a parte mais forte do que pode ser público (sem endereço, telefone, nome…)."""
         if not neutro:
             return _da_fala(texto)
-        return heuristica.nome_de_capitulo([f for f in re.split(r"(?<=[.!?…])\s+", texto) if heuristica.frase_publica(f, cfg)])
+        if not lote:
+            lote.update(heuristica.contexto_do_lote(list((trs or {}).values()), cfg))
+        return heuristica.capitulo_da_fala([{"texto": f} for f in re.split(r"(?<=[.!?…])\s+", texto)],
+                                           lambda s: heuristica.nivel_publico(s["texto"], cfg, lote))
     trechos = item.get("trechos") or []
     reais = item.get("inicios_trechos")
     real = isinstance(reais, list) and len(reais) == len(trechos) and bool(trechos)

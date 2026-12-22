@@ -125,7 +125,9 @@ indicado. Todos os tempos (`inicio`, `fim`) são do **vídeo original** (`video`
   (`legendas.palavra_duvidosa`), decidida na seleção para aparecer na revisão e poder ser liberada. Nunca é duvidosa:
   hotword e "jeito de falar" do canal, palavra que a pessoa repete no lote e palavrão. No plano 2 o render só obedece
   a lista; no plano antigo ele ainda decide sozinho, mas respeita `ocultar_liberado`.
-- Nomes: `config.canais[i].nomes_liberados: [str]` nunca são bipados. `GET/POST /api/canais/{canal}/nomes_liberados`
+- Nomes: `config.canais[i].nomes_liberados: [str]` nunca são bipados. 1.7.4: canal novo (`POST /api/canais`) nasce com
+  uma cópia dos do canal padrão, e a tela ("Adicionar nome", em Nomes liberados) usa o mesmo POST que a revisão ("Liberar
+  sempre"): nome de pessoa de 2 a 40 letras, repetido não duplica, resposta `{nomes}`. `GET/POST /api/canais/{canal}/nomes_liberados`
   (`{nome}`) e `DELETE ...?nome=`; 400 se o nome não for de pessoa, 404 canal inexistente. Opção do lote
   `opcoes.cenas_encenadas: true` (novelinhas com conhecidos): nome dito não é bipado; endereço, telefone, CPF, placa e
   CEP continuam sempre bipados.
@@ -714,6 +716,23 @@ Só na **Edição completa** (os cortes já ficam abaixo de 1min30).
 - Pacote do canal: leva `logo/logo.png`, `vistas/*.jpg` (+ `vistas` no pacote.json) e a `censura`; o resultado da
   importação traz `logo_png` e `vistas`. Meta do dia: `selo_serie.dias_em {dia: timestamp}`; no mesmo dia vale o
   anotado por último.
+
+## Canais e originais (1.7.4) — `canais_api.py`, `pipeline.originais_sumiram`, `privacidade.tem_contato`
+- `POST /api/canais {nome, padrao?}` e `POST /api/boas-vindas {nome_canal, seu_nome?}`: o nome digitado vai para
+  `identidade.nome` ("Nome que aparece no vídeo") e `identidade.marca_dagua` (até 40 letras, sem partir palavra);
+  `identidade.arroba` fica `""`. Os dois só entram no vídeo se a pessoa ligar a identidade ou a marca d'água.
+- "SEU CANAL" e "@seucanal" (o provisório até a 1.7.3) vão como `""` em `GET /api/config`, `/api/canais`,
+  `/api/canais/{id}/detalhes` e `/api/aparencia`. O que está gravado num canal antigo não muda. Única exceção: marca
+  d'água já LIGADA com "SEU CANAL" continua indo assim, para a tela avisar.
+- Marca d'água de canal que segue o estilo geral: a `identidade.marca_dagua` dele (se vazia, a do estilo geral).
+- `Lote.originais_apagados`: true só se algum vídeo listado não existe mais no disco (a marca do `lote.json` só vale no
+  lote sem vídeos listados).
+- `PUT /api/lotes/{lote}/capitulos` confere a `chave` com a mesma lista do GET (nomes tirados da fala).
+- `opcoes.pedido` no prompt do Claude: "PEDIDO DE QUEM CUIDA DO CANAL"; no canal de motorista, "PEDIDO DA DONA DO CANAL".
+- Fim da análise (`mensagem`): "5 cortes sugeridos (2 com mais de 1 min)…"; canal que não pede corte longo: "5 cortes
+  sugeridos…".
+- `privacidade.tem_contato(texto)`: celular (junto, com o 9 separado ou com pontos), telefone fixo ou e-mail; para o que é
+  escrito e público. O bipe vale para o celular; fixo e e-mail não ganham bipe.
 
 ## Erros
 Respostas de erro: status 4xx/5xx com `{detail: "mensagem em português"}`.

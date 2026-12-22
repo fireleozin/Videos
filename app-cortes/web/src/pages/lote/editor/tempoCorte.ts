@@ -3,6 +3,8 @@
 import type { Corte, Trecho } from '../../../api/types'
 import type { EdicaoEfeito, TipoEfeito } from '../../../api/tiposEditor'
 import { cor } from '../../../lib/tema'
+import { resumoPlacas } from '../../../lib/placas'
+import type { PadraoPlacas } from '../../../lib/placas'
 
 export interface Bloco { k: number; video: string; inicio: number; fim: number; t0: number; dur: number }
 
@@ -99,12 +101,13 @@ export function contarEfeitos(c: Corte): number {
   return (c.edicoes ?? []).filter((e) => e.ligado !== false).length + (c.extras ?? []).length
 }
 
-export function resumoEditor(c: Corte): string {
+export function resumoEditor(c: Corte, placas?: PadraoPlacas): string {
   const ef = contarEfeitos(c)
   const bo = (c.desfoques ?? []).filter((d) => d.ligado !== false).length
   const partes = []
   if (ef) partes.push(`${ef} ${ef === 1 ? 'efeito' : 'efeitos'}`)
   if (bo) partes.push(`${bo} ${bo === 1 ? 'área desfocada' : 'áreas desfocadas'}`)
-  if (c.placas_auto) partes.push('placas desfocadas')
+  const pl = resumoPlacas(c, placas)
+  if (pl) partes.push(pl)
   return partes.join(' · ')
 }

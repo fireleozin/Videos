@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../api/client'
 import type { OpcoesCanal } from '../api/client'
 import { avisarOpcoesCanal } from '../lib/contexto'
+import { PLACAS_PODE_ESCAPAR } from '../lib/placas'
 import { DetectorPlacas } from './DetectorPlacas'
 import { useToast } from './Toast'
 import { ErroCarregar, Esqueleto, Interruptor } from './ui'
@@ -49,7 +50,8 @@ export function PrivacidadeCanal({ canal, nomeCanal, motorista = false }: { cana
     <div className="divide-y divide-linha">
       <Interruptor ligado={op.desfocar_placas} desativado={salvando === 'desfocar_placas'} mudar={(v) => void mudar('desfocar_placas', v)}
         rotulo={`Desfocar placas de carro${padrao('desfocar_placas')}`}
-        descricao="Desde o primeiro quadro, em cortes e na edição completa. Cada lote pode mudar no Estúdio e cada corte em Editar › Desfoque." />
+        descricao={motorista ? 'Desde o primeiro quadro, em cortes e na edição completa. Cada lote pode mudar no Estúdio e cada corte em Editar › Desfoque.'
+          : `${PLACAS_PODE_ESCAPAR} Dá para mudar em cada lote, no Estúdio.`} />
       <Interruptor ligado={op.bipe_palavrao} desativado={salvando === 'bipe_palavrao'} mudar={(v) => void mudar('bipe_palavrao', v)}
         rotulo={`Bipe no palavrão${padrao('bipe_palavrao')}`}
         descricao="A voz some na palavra e entra o bipe; a legenda mostra a palavra com asterisco (C*RALHO)." />

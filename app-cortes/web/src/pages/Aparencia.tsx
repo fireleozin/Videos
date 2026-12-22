@@ -362,16 +362,16 @@ export default function AparenciaPagina() {
             {aba === 'identidade' && (
               <div className="space-y-4">
                 {identidadeProvisoria && (
-                  <Aviso tipo="alerta" icone={AlertTriangle} titulo="O nome do canal ainda é o provisório"
+                  <Aviso tipo="alerta" icone={AlertTriangle} titulo={nomeCanal ? 'Falta o @ do canal' : 'O nome do canal ainda é o provisório'}
                     acao={<Link to="/configuracoes?aba=canal#canal" className="inline-flex h-8 items-center gap-1.5 rounded-[10px] border border-linha bg-painel2 px-2.5 text-[13px] font-medium text-texto hover:border-linha2 hover:bg-painel3"><Pencil className="h-3.5 w-3.5" />Definir agora</Link>}>
-                    Defina o nome e o @ deste canal (Configurações › Canal) para poder ligar a identidade no vídeo. Até lá, a prévia não mostra a identidade.
+                    {nomeCanal ? 'Escreva o @' : 'Defina o nome e o @'} deste canal (Configurações › Canal) para poder ligar a identidade no vídeo. Até lá, a prévia não mostra a identidade.
                   </Aviso>
                 )}
                 {/* com o nome provisório a chave fica desligada (e travada): nada de "SEU CANAL" num vídeo de verdade */}
                 <Interruptor ligado={a.identidade.mostrar && !identidadeProvisoria} mudar={(v) => set((x) => { x.identidade.mostrar = v })}
                   desativado={identidadeProvisoria}
                   rotulo="Mostrar a identidade do canal no vídeo"
-                  descricao={identidadeProvisoria ? 'Fica desligada até o nome e o @ serem definidos.' : 'Foto, nome e @ no canto de baixo.'} />
+                  descricao={identidadeProvisoria ? (nomeCanal ? 'Fica desligada até o @ ser definido.' : 'Fica desligada até o nome e o @ serem definidos.') : 'Foto, nome e @ no canto de baixo.'} />
                 <div className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-xl border border-linha p-4">
                   <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-full border-2 border-linha2 bg-primario">
                     {a.identidade.avatar_url ? <img src={a.identidade.avatar_url} alt="Foto do canal" className="h-full w-full object-cover" />

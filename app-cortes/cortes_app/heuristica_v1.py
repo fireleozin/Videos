@@ -5,6 +5,7 @@ palavras e expressões típicas de momento forte, perguntas/exclamações. Voz d
 é ignorada. Pior que o Claude, mas funciona sem internet e sem limite de uso.
 """
 import re
+from itertools import groupby
 
 import numpy as np
 
@@ -29,11 +30,37 @@ def _pontos_palavras(texto: str) -> int:
 
 
 def _segmentos_uteis(tr: dict, neutro: bool = False) -> list:
-    """Segmentos com fala, sem a voz do GPS (neutro: canal que não é de motorista, heuristica.GPS_NEUTRO)."""
-    voz_gps = GPS
-    if neutro:
-        from .heuristica import GPS_NEUTRO as voz_gps
-    return [s for s in tr["segmentos"] if s["texto"].strip() and not voz_gps.search(s["texto"])]
+    """Segmentos com fala, sem a voz do GPS. neutro (canal que não é de motorista): sai só a FRASE do GPS
+    (heuristica.palavras_de_gps); o segmento que mistura GPS e fala fica com a fala. "desde" e "ate" dizem onde a voz do
+    GPS acaba e começa, para a cena não passar por cima dela."""
+    segs = [s for s in tr["segmentos"] if s["texto"].strip()]
+    if not neutro:
+        return [s for s in segs if not GPS.search(s["texto"])]
+    from .heuristica import palavras_de_gps
+    pal, gps = tr.get("palavras") or [], palavras_de_gps(tr)
+    if not gps:
+        return segs
+    out, k = [], 0
+    for s in segs:
+        while k < len(pal) and pal[k][0] < s["ini"] - 0.05:
+            k += 1
+        dentro = []
+        while k < len(pal) and pal[k][0] < s["fim"]:
+            dentro.append(k)
+            k += 1
+        if not gps.intersection(dentro):
+            out.append(dict(s))
+            continue
+        for ehgps, grupo in groupby(dentro, key=lambda x: x in gps):
+            g = list(grupo)
+            if not ehgps:
+                out.append({**s, "ini": pal[g[0]][0], "fim": pausas._fim_real(pal[g[-1]]),
+                            "texto": " ".join(str(pal[x][2]).strip() for x in g)})
+    voz = [(pal[x][0], pausas._fim_real(pal[x])) for x in sorted(gps)]
+    for s in out:
+        s["desde"] = max((b for a, b in voz if a < s["ini"]), default=0.0)
+        s["ate"] = min((a for a, b in voz if a >= s["fim"] - 0.05), default=float("inf"))
+    return out
 
 
 def _janelas(segs: list, dur_min: float, dur_max: float) -> list:
@@ -253,14 +280,16 @@ def escolher_edicao(videos: list, cfg: dict, nome=None) -> dict:
                 cenas.append({"video": v["id"], "inicio": round(dur / 2 - 1.5, 2), "fim": round(dur / 2 + 1.5, 2), "capitulo": cap})
             continue
         cap = (nome(v, segs) if nome else _nome_capitulo(segs)) or cap
-        ini, fim = segs[0]["ini"], segs[0]["fim"]
+        pedacos = [[segs[0], segs[0]]]          # [primeiro, último] segmento de cada cena
         for s in segs[1:]:
-            if s["ini"] - fim <= 2.5:
-                fim = s["fim"]
+            ult = pedacos[-1][1]
+            if s["ini"] - ult["fim"] <= 2.5 and s["ini"] <= ult.get("ate", s["ini"]):
+                pedacos[-1][1] = s
             else:
-                cenas.append({"video": v["id"], "inicio": round(max(ini - 0.2, 0), 2), "fim": round(fim + 0.4, 2), "capitulo": cap})
-                ini, fim = s["ini"], s["fim"]
-        cenas.append({"video": v["id"], "inicio": round(max(ini - 0.2, 0), 2), "fim": round(fim + 0.4, 2), "capitulo": cap})
+                pedacos.append([s, s])
+        for a, b in pedacos:
+            cenas.append({"video": v["id"], "inicio": round(max(a["ini"] - 0.2, a.get("desde", 0)), 2),
+                          "fim": round(min(b["fim"] + 0.4, b.get("ate", b["fim"] + 0.4)), 2), "capitulo": cap})
     # junta capítulos curtos com o seguinte (o YouTube pede capítulos de 10 s+; muitos capítulos cansam)
     blocos = []
     for c in cenas:

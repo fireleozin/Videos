@@ -118,7 +118,7 @@ export const NOMES_TIPO: Record<TipoVideo, string> = {
 }
 
 export const TEXTO_TIPO: Record<TipoVideo, string> = {
-  conversa: 'Só as falas, sem as pausas. Para conversa, desabafo e quem fala para a câmera. É o jeito de sempre.',
+  conversa: 'Só as falas, sem as pausas. Para conversa, desabafo e quem fala para a câmera.',
   vlog: 'As falas e, entre elas, cenas curtas sem fala (2 a 4 s) com imagem boa. Imagem parada, escura ou repetida fica de fora.',
   montado: 'O vídeo já vem editado. Nada é cortado: o app só encaixa a narração nas cenas (acelera ou desacelera um pouco) e põe a legenda.',
   bruto: 'Gravação crua. Para cada frase da narração, o app escolhe o pedaço da gravação na ordem certa, pulando imagem ruim.',
@@ -164,7 +164,10 @@ async function mock<T>(metodo: string, caminho: string, corpo?: unknown): Promis
     mockEstado = { ...mockEstado, ...m, ancoras: mockEstado.ancoras.map((a) => ({ ...a, ...(m.ancoras?.find((x) => x.id === a.id) ?? {}) })) }
     delete (mockEstado as Partial<MudancaNarracao>).nova_ancora
   }
-  return JSON.parse(JSON.stringify(mockEstado)) as T
+  // como o motor: as placas da narração vêm da escolha feita no Estúdio para o lote
+  const lote = metodo === 'GET' ? /^\/api\/lotes\/([^/]+)\/narracao$/.exec(caminho)?.[1] : undefined
+  const escolha = lote ? (await pedir<{ opcoes?: { desfocar_placas?: boolean } }>('GET', `/api/lotes/${lote}`).catch(() => null))?.opcoes?.desfocar_placas : undefined
+  return JSON.parse(JSON.stringify({ ...mockEstado, placas: escolha ?? mockEstado.placas })) as T
 }
 
 function chamar<T>(metodo: string, caminho: string, corpo?: unknown): Promise<T> {

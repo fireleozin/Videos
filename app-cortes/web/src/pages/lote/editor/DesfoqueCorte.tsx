@@ -8,6 +8,8 @@ import { Botao, BotaoIcone, Interruptor, Segmentado, Selecao } from '../../../co
 import { useToast } from '../../../components/Toast'
 import { cx, mmss } from '../../../lib/formato'
 import { usePalco } from '../../../lib/tema'
+import { placasDoCorte, textoPlacas } from '../../../lib/placas'
+import type { PadraoPlacas } from '../../../lib/placas'
 import { blocos, novoId, paraCorte, paraOrigem } from './tempoCorte'
 
 export const MOTIVOS: { valor: MotivoDesfoque; rotulo: string }[] = [
@@ -26,10 +28,10 @@ const ativaEm = (a: AreaDesfoque, video: string, s: number) => a.video === video
 
 /** H5 + P14: desenhar retângulos para borrar (tela do app, placa, rosto sem autorização), placas achadas sozinhas
  *  para conferir e o lembrete "passageiro autorizou?". */
-export function DesfoqueCorte({ c, loteId, videos, tempo, ir, mudar, placasCanal, motorista = false }: {
+export function DesfoqueCorte({ c, loteId, videos, tempo, ir, mudar, placasLote, motorista = false }: {
   c: Corte
-  /** padrão do canal para as placas; vale quando o corte não escolheu */
-  placasCanal?: boolean
+  /** o que vale para as placas neste lote; vale quando o corte não escolheu */
+  placasLote?: PadraoPlacas
   /** 1.7.2: passageiro e cena encenada só no canal Motorista de app */
   motorista?: boolean
   loteId: string
@@ -102,7 +104,7 @@ export function DesfoqueCorte({ c, loteId, videos, tempo, ir, mudar, placasCanal
   const [progresso, setProgresso] = useState<number | null>(null)
   /** recusa do app (409) em português simples, à vista ao lado do botão */
   const [recusa, setRecusa] = useState<string | null>(null)
-  const placasLigadas = c.placas_auto ?? !!placasCanal
+  const placasLigadas = !!placasDoCorte(c, placasLote)
   const vivo = useRef(true)
   useEffect(() => () => { vivo.current = false }, [])
   /** acompanha a procura até terminar (ela roda em segundo plano no app) */
@@ -240,8 +242,8 @@ export function DesfoqueCorte({ c, loteId, videos, tempo, ir, mudar, placasCanal
       {/* placas automáticas */}
       <div className="rounded-xl border border-linha bg-painel2/40 p-3">
         <Interruptor compacto ligado={placasLigadas} mudar={(v) => mudar((x) => { x.placas_auto = v })}
-          rotulo={<>Desfocar placas de carro sozinho{c.placas_auto == null && <span className="ml-2 text-[12px] font-normal text-texto3">padrão do canal</span>}</>}
-          descricao={`${placasCanal ? 'Ligado neste canal: as placas saem desfocadas desde o primeiro quadro.' : 'Desligado neste canal.'} Nunca é perfeito: confira as caixas abaixo e na prévia.`} />
+          rotulo={<>Desfocar placas de carro sozinho{c.placas_auto == null && <span className="ml-2 text-[12px] font-normal text-texto3">{placasLote?.de === 'lote' ? 'padrão deste lote' : 'padrão do canal'}</span>}</>}
+          descricao={`${textoPlacas(c, placasLote)} Nunca é perfeito: placa pequena ou que ocupa quase a tela toda pode escapar. Confira as caixas abaixo e na prévia.`} />
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <Botao tam="sm" icone={procurando ? Loader2 : ScanSearch} carregando={procurando} onClick={procurar}>Procurar placas agora</Botao>
           {progresso !== null && (

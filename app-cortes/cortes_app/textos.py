@@ -144,25 +144,50 @@ def frame(texto: str, s: dict, tema: str | None = "motorista") -> str:
     return f
 
 
+def _frame_neutro(t: str, s: dict) -> str:
+    """Canal que não é de motorista: frames genéricos (sem corrida/dinâmico/categoria do app)."""
+    v = s["valores"]
+    # 1.7.4: só quando a pergunta é mesmo sobre um valor ("chuta aí quanto eu ganhei"), não qualquer "chuta aí"
+    if _tem(t, r"quanto (será que |vocês acham que |você acha que )?eu (ganhei|fatur)") or (
+            _perto(t, r"chut(a|e) a[íi]|qual (que )?é o chute", r"\bquanto\b", 60) and _tem(t, r"\breais\b|r\$|\bganh")):
+        return "publico_faturamento"
+    if _tem(t, r"fechamento", r"faturamento", r"\bfaturei\b", r"resultado do dia") and v:
+        return "fechamento"
+    if _tem(t, r"n[ãa]o é f[áa]cil", r"\bquebrado\b", r"cansa[çc]o") and (s["horas"] or v):
+        return "desabafo"
+    if _tem(t, r"vim parar", r"olha onde eu") and (s["lugar"] or s["km"]):
+        return "lugar"
+    if _tem(t, r"\bmeta\b"):
+        return "meta"
+    if _tem(t, r"\berrei\b"):
+        return "erro"
+    return ""
+
+
+def _frame_solto_motorista(t: str, s: dict) -> str:
+    """Capítulo SEM nome do roteiro no canal de motorista (`capitulo` com solto=True). São as regras gerais da 1.7.3
+    copiadas palavra por palavra: os capítulos desse canal não podem mudar. O que evoluir nos outros canais vai em
+    _frame_neutro, nunca aqui."""
+    if _tem(t, r"chut(a|e) a[íi]", r"qual (que )?é o chute", r"quanto (será que|vocês acham que) eu (ganhei|fatur)"):
+        return "publico_faturamento"
+    if _tem(t, r"fechamento", r"faturamento", r"\bfaturei\b", r"resultado do dia") and s["valores"]:
+        return "fechamento"
+    if _tem(t, r"n[ãa]o é f[áa]cil", r"\bquebrado\b", r"cansa[çc]o") and (s["horas"] or s["valores"]):
+        return "desabafo"
+    if _tem(t, r"vim parar", r"olha onde eu") and (s["lugar"] or s["km"]):
+        return "lugar"
+    if _tem(t, r"\bmeta\b"):
+        return "meta"
+    if _tem(t, r"\berrei\b"):
+        return "erro"
+    return ""
+
+
 def _frame(texto: str, s: dict, tema: str | None) -> str:
+    if tema != "motorista":
+        return _frame_neutro(texto, s)
     t = texto
     v = s["valores"]
-    if tema != "motorista":          # canal genérico: frames genéricos (sem corrida/dinâmico/categoria do app)
-        # 1.7.4: só quando a pergunta é mesmo sobre um valor ("chuta aí quanto eu ganhei"), não qualquer "chuta aí"
-        if _tem(t, r"quanto (será que |vocês acham que |você acha que )?eu (ganhei|fatur)") or (
-                _perto(t, r"chut(a|e) a[íi]|qual (que )?é o chute", r"\bquanto\b", 60) and _tem(t, r"\breais\b|r\$|\bganh")):
-            return "publico_faturamento"
-        if _tem(t, r"fechamento", r"faturamento", r"\bfaturei\b", r"resultado do dia") and v:
-            return "fechamento"
-        if _tem(t, r"n[ãa]o é f[áa]cil", r"\bquebrado\b", r"cansa[çc]o") and (s["horas"] or v):
-            return "desabafo"
-        if _tem(t, r"vim parar", r"olha onde eu") and (s["lugar"] or s["km"]):
-            return "lugar"
-        if _tem(t, r"\bmeta\b"):
-            return "meta"
-        if _tem(t, r"\berrei\b"):
-            return "erro"
-        return ""
     if _tem(t, r"chut(a|e) a[íi]", r"qual (que )?é o chute", r"quanto será que eu fatur"):
         return "publico_faturamento"
     if _perto(t, r"veio uma (viagem|corrida)|tocou uma|peguei uma viagem", r"\d+ ?(e \w+ )?(reais|conto)", 120) and v:
@@ -196,27 +221,46 @@ def _frame(texto: str, s: dict, tema: str | None) -> str:
     return ""
 
 
+# 1.7.4: a frase que fez o tipo de história aparecer (canal que não é de motorista)
+_GATILHO = {"fechamento": re.compile(r"fechamento|faturamento|\bfaturei\b|resultado do dia", re.I),
+            "publico_faturamento": re.compile(r"\bquanto\b", re.I), "meta": re.compile(r"\bmeta\b", re.I),
+            "desabafo": re.compile(r"n[ãa]o é f[áa]cil|\bquebrado\b|cansa[çc]o", re.I),
+            "lugar": re.compile(r"\bvim parar|olha onde eu", re.I), "erro": re.compile(r"\berrei\b", re.I)}
+_MESES = r"janeiro|fevereiro|mar[çc]o|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro"
+_DE_HOJE = re.compile(r"\bhoje\b(?! em dia)|\b(?:d|n|ness|nest|dess|dest)[oe] dia\b(?! \d)", re.I)
+_OUTRO_PRAZO = re.compile(rf"\b(?:m[êe]s|meses|anos?|anual|mensal|semanas?|semanal|semestre|trimestre|bimestre|{_MESES}|"
+                          r"at[ée] o (?:fim|final|dia|natal))\b", re.I)
+
+
+def _frase_do_tipo(f: str, texto: str) -> str:
+    """A frase da fala que disparou o tipo de história `f`; das várias, a que fala de hoje."""
+    fs = [x for x in re.split(r"(?<=[.!?…])\s+", texto) if f in _GATILHO and _GATILHO[f].search(x)]
+    return next((x for x in fs if do_dia(x)), fs[0] if fs else "")
+
+
+def do_dia(frase: str) -> bool:
+    """A frase fala mesmo do dia de hoje? "No ano passado eu faturei", "no total do mês" e "juntar até dezembro" não são
+    "o resultado do dia" nem "a meta do dia"."""
+    return bool(_DE_HOJE.search(frase)) and not _OUTRO_PRAZO.search(frase)
+
+
 def _moldes_neutros(f: str, s: dict, texto: str) -> list:
-    """1.7.4: ganchos de quem NÃO é motorista de app. Antes vários saíam dos moldes de corrida com um remendo ("Fui
-    parar em X com uma corrida", "Fechamento do dia: R$ 300 no app"). Aqui só entra o que vale para qualquer canal e o
-    que a própria pessoa disse (valor, distância, lugar)."""
-    v = s["valores"]
-    V = _brl(max(v)) if v else None
-    KM = f"{int(s['km'])} km" if s["km"] else None
-    LUG = s["lugar"]
+    """1.7.4: ganchos de quem NÃO é motorista de app. Só repetem o que a pessoa disse, na frase em que ela disse: o
+    valor, o lugar e "do dia" vêm todos da mesma frase (_frase_do_tipo). Sem isso não há molde, só a fala."""
+    fr = _frase_do_tipo(f, texto)
+    sf = slots(fr)
+    V = _brl(max(sf["valores"])) if sf["valores"] else None
+    KM, LUG, hoje = f"{int(sf['km'])} km" if sf["km"] else None, sf["lugar"], do_dia(fr)
     m = {
-        "fechamento": [f"O resultado do dia: {V}" if V else None, "O resultado do dia"],
+        "fechamento": [f"O resultado do dia: {V}" if V and hoje else None],
         "publico_faturamento": ["Quanto você acha que deu?"],
-        "desabafo": ["O lado que ninguém mostra",
-                     "No vídeo parece fácil. Na vida real não" if _tem(texto, r"parece") else None,
-                     f"{KM} e o corpo sentiu" if KM else None],
-        "lugar": ["Olha onde eu vim parar",
-                  f"Vim parar em {LUG}, a {KM} de casa" if LUG and KM else None,
-                  f"Fui parar em {LUG}" if LUG else None],
-        "meta": [f"Meta do dia: {V}. Será que dá?" if V else None,
-                 "Hoje eu vou dobrar a meta" if _tem(texto, r"dobr") else None,
-                 "Será que eu bato a meta hoje?"],
-        "erro": ["Errei feio aqui", "Deu ruim: eu errei"],
+        "desabafo": ["No vídeo parece fácil. Na vida real não" if _tem(fr, r"v[íi]deo parece (?:f[áa]cil|simples)") else None],
+        "lugar": (["Olha onde eu vim parar",
+                   f"Vim parar em {LUG}, a {KM} de casa" if LUG and KM and _tem(fr, r"\bde casa\b") else None]
+                  if _tem(fr, r"\bvim parar") else []),
+        "meta": [f"Meta do dia: {V}. Será que dá?" if V and hoje else None,
+                 "Hoje eu vou dobrar a meta" if hoje and _tem(fr, r"\bvou dobrar") else None,
+                 "Será que eu bato a meta hoje?" if hoje else None],
     }.get(f, [])
     return [x for x in m if x and len(x) <= LIMITE]
 
@@ -284,8 +328,14 @@ VICIOS_NEUTRO = re.compile(
     r",?\s*\bné\b\??|,\s*(?:tá|certo|entendeu|tá ligado)\s*\?|"          # "ficou bom, né?"
     r"\btipo assim\b,?|\bó\b,?|(?<!por )(?<!até )\baí\b(?=\s+\w)", re.I)    # "chuta aí quanto" (não "está aí!")
 # "Fala galera, hoje eu vou…" → "Hoje eu vou…" ("Fala sério, que absurdo" fica)
-_SAUDACAO = re.compile(r"^(?:(?:bom dia|boa (?:tarde|noite)|oi+|ol[áa]|e a[íi]|fala|salve|al[ôo])(?:\s*,?\s*(?:gente|galera|"
-                       r"pessoal|rapaziada|turma|povo|fam[íi]lia|meu povo|meus amigos)\b\s*[,!.]*|\s*[,!]+)\s*)+(?=\w)", re.I)
+_SAUDACAO = re.compile(r"^(?:(?:bom dia|boa (?:tarde|noite)|oi+(?: oi+)*|ol[áa]|e a[íi]|fala|salve(?: salve)*|al[ôo](?: al[ôo])*)"
+                       r"(?:\s*,?\s*(?:(?:minha |meu |meus |minhas )?(?:gente|galer(?:a|inha)|pessoal|rapaziada|turma|povo|fam[íi]lia|"
+                       r"amig[oa]s|amores|menin[oa]s|time|na[çc][ãa]o|tropa|mulherada|queridos|queridas|brasil))"
+                       r"(?: (?:d[oa]|aqui do) (?:canal|youtube|tiktok|insta(?:gram)?|brasil|internet))?\b\s*[,!.]*|\s*[,!]+)\s*)+(?=\w)",
+                       re.I)
+# o resto do cumprimento ("Beleza? Chegou o celular novo!" → "Chegou o celular novo!")
+_TUDO_BEM = re.compile(r"^(?:(?:tudo (?:bem|bom|certo|joia)|beleza)(?: (?:com voc[êe]s?|por a[íi]|gente|pessoal|galera))?"
+                       r"\s*[?!.,]+\s*)+(?=\w)", re.I)
 # só cumprimento: não é título, gancho nem nome de capítulo
 CUMPRIMENTO = re.compile(r"^(?:tudo (?:bem|bom|certo|joia)|beleza|voltei|cheguei|como (?:é que )?(?:voc[êe]s? )?(?:est[ãa]o|"
                          r"t[ãa]o|vai|v[ãa]o))\b.{0,20}$|^(?:bom dia|boa (?:tarde|noite)|oi+|ol[áa]|e a[íi]|fala|salve)\b.{0,14}$|"
@@ -294,8 +344,6 @@ CUMPRIMENTO = re.compile(r"^(?:tudo (?:bem|bom|certo|joia)|beleza|voltei|cheguei
 _COMECO_NEUTRO = re.compile(r"^(?:(?:e aí|e|ou|mas|então|porque|opa)[, ]+|(?:bom|no (?:final|fim)(?: das contas)?|enfim|"
                             r"na verdade|por outro lado|sinceramente),\s*|que\s+(?=(?:eu|a gente|ele|ela|eles|elas|você|"
                             r"vocês|o|a|os|as|um|uma|não|já|só|se|isso|esse|essa)\b))+", re.I)
-# frase longa cortada: para antes da emenda ("O voo atrasou 4 horas e eu perdi" → "O voo atrasou 4 horas")
-_EMENDA = re.compile(r"^(.{15,})\s(?:e|mas|porque|pois|para|pra|quando|enquanto)\s.*$", re.I)
 _FRACO_FIM_EXTRA = {"minha", "minhas", "sua", "suas", "seu", "seus", "nossas", "nossos", "dele", "dela"}
 _FRACO_FIM = {"pelo", "pela", "de", "da", "do", "das", "dos", "que", "a", "o", "e", "com", "pra", "para", "no", "na",
               "em", "um", "uma", "os", "as", "se", "eu", "mas", "ou", "por", "aí", "tá", "é", "nem", "nosso", "meu"}
@@ -306,20 +354,172 @@ _PENDURA_CORTE = {"tão", "tao", "muito", "mais", "menos", "bem", "meio", "basta
                   "quase", "tipo", "pelo", "pela", "onde", "quando", "porque", "como", "qual", "quem", "aqui", "ali"}
 
 
+# 1.7.4: o que não pode ficar no fim de uma frase CORTADA (canal que não é de motorista)
+_PENDURA_NEUTRO = _FRACO_FIM | _PENDURA_CORTE | _FRACO_FIM_EXTRA | set(
+    "sobre até sem entre contra desde sob após durante cada todo toda todos todas outro outra outros outras esse essa esses "
+    "essas este esta estes estas aquele aquela nesse nessa neste nesta desse dessa deste desta num numa ao à às aos pro pros "
+    "pras nos nas pelos pelas uns umas algum alguma nenhum nenhuma qualquer me te lhe já só também ainda nunca sempre novo "
+    "nova primeiro primeira último última próximo próxima melhor maior pior menor quanto quantos quantas cujo então ele ela "
+    "eles elas você vocês nós meus tanto tanta uma gente depois antes dentro fora perto longe".split())
+_NUMERO = re.compile(r"^(?:r?\$?\d[\d.,]*|mil|milh[ãa]o|milh[õo]es|bilh[ãa]o|bilh[õo]es|"
+                     + "|".join(sorted(k for k in {**UNID, **DEZ, **CEM} if k not in {"um", "uma"})) + r")$", re.I)
+# verbo no fim pede o que vem depois ("a gente vai jogar", "hoje o carro vale", "um cachorro que engoliu | uma meia"), a não
+# ser o verbo cheio antes de um complemento de lugar ou de tempo ("a corrente quebrou | no meio do nada")
+_VERBO_AUX = re.compile(
+    r"^(?:vou|vai|vamos|v[ãa]o|vem|vim|quer|quero|queria|tem|t[êe]m|tenho|tinha|tinham|teve|tive|houve|h[áa]|faz|fazia|fez|"
+    r"pode|podia|posso|deve|devia|precisa|precisam|preciso|fala|falam|diz|dizem|disse|acha|acham|acho|sabe|sabia|sei|deixa|"
+    r"deixam|leva|levam|fica|ficam|custa|custam|parece|usa|mostra|pega|bota|coloca|traz|trouxe|chama|chamam|era|eram|foi|"
+    r"foram|é|s[ãa]o|t[áa]|t[ãa]o|t[ôo]|est[áa]|est[ãa]o|estou|estava|tava|sou|fui|seria|teria|daria|poderia|merece|merecia|"
+    r"existe|ia|iam|vale|valem|vira|sobe|bebe|d[áa]|d[ãa]o|passa|paga|pagam|cabe|cai|sai|chega|come[çc]a|continua|rende|dura|"
+    r"demora|esquece|aguenta|promete|resolve|gosta|gostam)$", re.I)
+_VERBO_CHEIO = re.compile(
+    r"^(?!(?:rei|lei|frei|museu|pneu|europeu|judeu|mulher|colher|lugar|celular|popular|familiar|particular|jantar|a[çc][úu]car|"
+    r"azar|altar|escolar|poder|prazer|lazer|lindo|comando|bando|quando|aqui|ali)$)(?:deu|viu|veio|vi|li|comi|"
+    r"\w{2,}(?:ei|ou|eu|iu|ando|endo|indo|ar|er|ir|ava|avam|aram|eram|iram)|\w{3,}[bcdfglmnprstvz]i)$", re.I)
+# "deixa | pra amanhã", "é | porque eu quis": aqui a emenda faz parte da ideia ("daria | para quem está começando" não)
+_PEDE_EMENDA = set("é era eram são foi foram tá tão está estão tava estava vou vai vamos vão ia quer quero deixa deixar deixo dá "
+                   "serve olha leva levou demora falta precisa preciso".split())
+_COMPLEMENTO = set("no na nos nas em com por pelo pela ao à aos às até depois antes quando durante desde sem".split())
+_EMENDAS = re.compile(r"\s(e|mas|porque|pois|para|pra|quando|enquanto)\s", re.I)
+
+
+# "Agora eu vou falar | com vocês sobre…": cortada aí, a frase não diz nada
+_SO_ANUNCIO = re.compile(r"^(?:(?:agora|hoje|aqui|aí|então|depois|primeiro)\s+)*(?:(?:eu|a gente|n[óo]s)\s+)?(?:s[óo]\s+|j[áa]\s+)?"
+                         r"(?:vou|vai|vamos|quero|queria|preciso|posso|vim|resolvi)\s+(?:(?:te|lhes?|me|voltar a|come[çc]ar a)\s+)?"
+                         r"(?:falar|contar|dizer|mostrar|explicar|ensinar|fazer|conversar|come[çc]ar)$", re.I)
+
+
+def _so_palavra(w: str) -> str:
+    return w.lower().strip(",.?!;:\"'()")
+
+
+def _e_verbo(w: str) -> bool:
+    p = _so_palavra(w)
+    return bool(_VERBO_AUX.match(p) or _VERBO_CHEIO.match(p))
+
+
+def _pendurada(w: str, seguinte: str) -> bool:
+    """A palavra `w`, no fim de uma frase cortada antes de `seguinte`, deixa a ideia no ar?"""
+    p = _so_palavra(w)
+    return (p in _PENDURA_NEUTRO or bool(_VERBO_AUX.match(p))
+            or (bool(_VERBO_CHEIO.match(p)) and _so_palavra(seguinte) not in _COMPLEMENTO)
+            or (w[:1].isupper() and not w.isupper() and seguinte[:1].isupper()))       # "Gran | Turismo"
+
+
+_ORACAO = re.compile(r"[,;]\s|\s(?:que|e|mas|porque|se|quando|onde|como)\s", re.I)
+
+
+def _aparar(ps: list, seguinte: str) -> list:
+    """Frase cortada no meio (`ps`, antes da palavra `seguinte`) sem o que ficou no ar: preposição, número partido
+    ("cento | e oitenta"), verbo sem o que ele pede e a oração que perdeu o verbo ("…que o cara | ia pagar")."""
+    ps, verbo = list(ps), False
+    while ps:
+        if _pendurada(ps[-1], seguinte) or _NUMERO.match(_so_palavra(ps[-1])):
+            verbo = verbo or _e_verbo(ps[-1])
+            seguinte = ps.pop()
+            continue
+        t = " ".join(ps)
+        k = max((m.start() for m in _ORACAO.finditer(t)), default=0)
+        if not verbo or any(_e_verbo(w) for w in t[k:].split()):
+            break
+        ps, seguinte = t[:k].rstrip(" ,;").split(), t[k:].split()[0]
+    return ps
+
+
+def _sem_gritar(t: str) -> str:
+    """Fala que veio toda em maiúsculas ("HOJE EU VOU FAZER PÃO") em letra normal; sigla no meio da frase fica."""
+    letras = [c for c in t if c.isalpha()]
+    if len(t.split()) >= 3 and len(letras) >= 8 and sum(c.isupper() for c in letras) >= 0.9 * len(letras):
+        return _maiuscula(t.lower())
+    return t
+
+
+def _recortar(f: str, limite: int = LIMITE) -> tuple:
+    """(texto, situação) da fala virando título num canal que não é de motorista. Situação: "inteira" (coube),
+    "parte" (parou numa vírgula ou antes de "mas", "porque", "e"), "cortada" (parou no meio, mas ainda faz sentido) e
+    "quebrada" (não dá para cortar sem deixar a ideia no ar)."""
+    f = " ".join(f.split())
+    normal = _sem_gritar(f)
+    if normal != f or f[:1].islower():            # veio sem maiúscula nenhuma: devolve a do lugar ("são paulo")
+        for l in LUGARES:
+            normal = re.sub(rf"\b{l.lower()}\b", l, normal)
+    f = normal
+    completa = fim_de_frase(f)                    # "A prova está aí!", "Quem fez fui eu!": o fim não está pendurado
+    f = _TUDO_BEM.sub("", _SAUDACAO.sub("", re.sub(r"\bdeus\b", "Deus", f)))
+    f = re.sub(r",?\s*\b(?:né|tá|certo|entendeu|tá ligado)\s*\?\s+(?=[A-ZÀ-Ý])", ". ", f)      # "é a calda, tá? Uma xícara"
+    f = _SAUDACAO.sub("", VICIOS_NEUTRO.sub("", f).lstrip(" ,"))                               # "Pessoal, bom dia, hoje…"
+    f = re.sub(r"\s+([,?!.])", r"\1", re.sub(r"\s{2,}", " ", f)).strip(" ,.;:-")
+    f = re.sub(r",\s*,", ",", _COMECO_NEUTRO.sub("", f).strip(" ,"))
+    if limite == LIMITE and LIMITE < len(f) <= LIMITE + 4:
+        limite = len(f)                           # até ~46 letras quando isso completa a frase
+    if len(f) <= limite:
+        ps = f.split()
+        while ps and not completa and _so_palavra(ps[-1]) in _FRACO_FIM:
+            ps.pop()
+        ultima = _so_palavra(ps[-1]) if ps else ""
+        # "O meu vizinho chama" (nem com ponto: o que vinha depois era o nome dele)
+        no_ar = ultima == "chama" or (not completa and bool(_VERBO_AUX.match(ultima)))
+        return (_maiuscula(" ".join(ps).strip(" ,;:-")),
+                "quebrada" if no_ar else "inteira" if len(ps) == len(f.split()) else "cortada")
+    c = f[:limite + 1].rsplit(" ", 1)[0]
+    if re.match(r"[,;:?!.](?:\s|$)", f[limite:]) and not c.endswith(f[limite]):      # a frase parava bem ali
+        c = f[:limite]
+    fins = [m.start() for m in re.finditer(r"[,?!;:.](?=\s|$)", f[:len(c) + 1]) if m.start() >= 18]
+    if fins:                                      # fim de uma frase, senão a última vírgula (se sobrar texto bom)
+        fim = max([k for k in fins if f[k] in ".?!"] or fins)
+        t = f[:fim + (f[fim] in "?!")]
+        if not _so_palavra(t.split()[-1]) in _FRACO_FIM:
+            return _maiuscula(t.strip(" ,;:-")), "parte"
+    for m in reversed(list(_EMENDAS.finditer(c + " "))):
+        antes, depois = c[:m.start()].split(), f[m.end():].split() or [""]
+        if m.start() < max(15, 0.4 * len(c)) or not antes:
+            break
+        if m.group(1).lower() == "e" and _NUMERO.match(_so_palavra(antes[-1])) and _NUMERO.match(_so_palavra(depois[0])):
+            continue                              # "cento | e oitenta": é um número só
+        ultima = _so_palavra(antes[-1])
+        if ultima in _PENDURA_NEUTRO - {"aqui", "ali"} | _PEDE_EMENDA or re.search(r"\w{2}[aei]ndo$", ultima) or (
+                m.group(1).lower() in ("para", "pra") and re.search(r"\w{2}[aei]r$", ultima)):       # "mostrar | pra vocês a"
+            continue
+        return _maiuscula(" ".join(antes).strip(" ,;:-")), "parte"
+    ps = _aparar(c.split(), (f[len(c):].split() or [""])[0])
+    if len(ps) >= 3 and len(" ".join(ps)) >= 15 and not _SO_ANUNCIO.match(" ".join(ps)):
+        return _maiuscula(" ".join(ps).strip(" ,;:-")), "cortada"
+    ps = c.split()
+    while ps and _so_palavra(ps[-1]) in _FRACO_FIM | _PENDURA_CORTE | _FRACO_FIM_EXTRA:
+        ps.pop()
+    return _maiuscula(" ".join(ps).strip(" ,;:-")), "quebrada"
+
+
+_ESPANTO = re.compile(r"^\W*(?:(?:ai|oh?|nossa|caramba|caraca|gente|que isso|meu(?: pai)?|deus|senhora?|do c[ée]u|misericórdia|jesus|"
+                      r"cristo|pelo amor de)\b\W*)+$", re.I)
+
+
+def repetida(t: str) -> bool:
+    """Só a mesma coisa de novo ("Olha isso, olha isso!") ou só o espanto ("Meu Deus do céu!"): não diz nada como título,
+    descrição nem capítulo."""
+    return len({_so_palavra(w) for w in t.split()}) < 3 or bool(_ESPANTO.match(t))
+
+
+def frase_dita(t: str) -> str:
+    """A frase inteira como foi dita, para a descrição de um canal que não é de motorista: sem cumprimento, muleta e
+    conjunção do começo, com a primeira letra maiúscula e o ponto final de volta."""
+    g = _recortar(t, 9999)[0]
+    fim = re.search(r"[.!?…]+\s*$", t.strip())
+    return g + (fim.group(0).strip()[:3] if fim and g and g[-1].isalnum() else "")
+
+
 def limpar(f: str, limite: int = LIMITE, minusculas: bool = True, neutro: bool = False) -> str:
     """A fala virando título: sem muleta, sem conjunção no começo, cortada em palavra inteira até `limite` letras.
-    neutro: canal que não é de motorista (VICIOS_NEUTRO)."""
+    neutro: canal que não é de motorista (_recortar: as maiúsculas da fala ficam como vieram)."""
+    if neutro:
+        return _recortar(f, limite)[0]
     if minusculas:                 # "nosso KM Isso" -> "isso"
         f = re.sub(r"(?<=[a-zà-ú,]) ([A-ZÀ-Ú])(?=[a-zà-ú])", lambda m: " " + m.group(1).lower(), f)
     for l in LUGARES:
         f = re.sub(rf"\b{l.lower()}\b", l, f)
-    completa = neutro and fim_de_frase(f)         # "A prova está aí!", "Quem fez fui eu!": o fim não está pendurado
-    if neutro:
-        f = _SAUDACAO.sub("", re.sub(r"\bdeus\b", "Deus", f))
-    f = (VICIOS_NEUTRO if neutro else VICIOS).sub("", f)
+    f = VICIOS.sub("", f)
     f = re.sub(r"\s+([,?!.])", r"\1", re.sub(r"\s{2,}", " ", f)).strip(" ,.;:-")
-    f = (_COMECO_NEUTRO.sub("", f) if neutro else
-         re.sub(r"^(e|ou|mas|então|bom|opa|e aí|porque|que)[, ]+", "", f, flags=re.I)).strip(" ,")
+    f = re.sub(r"^(e|ou|mas|então|bom|opa|e aí|porque|que)[, ]+", "", f, flags=re.I).strip(" ,")
     f = re.sub(r",\s*,", ",", f)
     if limite == LIMITE and LIMITE < len(f) <= LIMITE + 4:
         limite = len(f)                           # até ~46 letras quando isso completa a frase
@@ -331,31 +531,60 @@ def limpar(f: str, limite: int = LIMITE, minusculas: bool = True, neutro: bool =
         m = max(f.rfind(","), f.rfind("?"), f.rfind("!"), f.rfind(";"))
         if m >= 18:
             f = f[:m + (1 if f[m] in "?!" else 0)]
-        elif neutro and (em := _EMENDA.match(f)) and len(em.group(1)) >= 0.4 * len(f):
-            f = em.group(1)
     ps = f.split()
-    while ps and (cortado or not completa) and ps[-1].lower().strip(",.?!") in (
+    while ps and ps[-1].lower().strip(",.?!") in (
             _FRACO_FIM | (_PENDURA_CORTE | _FRACO_FIM_EXTRA if cortado else set())):
         ps.pop()
     f = " ".join(ps).strip(" ,;:-")
     return f[:1].upper() + f[1:] if f else f
 
 
+def _pontos_frase(fr: dict, g: str) -> float:
+    novidade = 1.5 if re.search(r"\b(nova|novo|come[çc]a|primeira vez|amanh[ãa]|novidade|mudan[çc]a|jornada)\b",
+                                fr["texto"], re.I) else 0
+    return (fr["pos"] - fr["neg"] + (1 if re.search(r"\d", g) else 0) + (1 if "?" in fr["texto"] else 0) + novidade)
+
+
 def _frase_forte(c: dict, neutro: bool = False) -> list:
+    if neutro:
+        return _fortes_neutro(c)
     out = []
     for fr in c["frases"]:
         if fr["gps"]:
             continue
-        g = limpar(fr["texto"], neutro=neutro)
-        if len(g) < 12 or (neutro and CUMPRIMENTO.search(g)):
+        g = limpar(fr["texto"])
+        if len(g) < 12:
             continue
-        cabe = len(limpar(fr["texto"], 999, neutro=neutro)) <= LIMITE + 4
-        novidade = 1.5 if re.search(r"\b(nova|novo|come[çc]a|primeira vez|amanh[ãa]|novidade|mudan[çc]a|jornada)\b",
-                                    fr["texto"], re.I) else 0
-        out.append((fr["pos"] - fr["neg"] + (1 if re.search(r"\d", g) else 0) + (1 if "?" in fr["texto"] else 0)
-                    + (1.5 if cabe else 0) + novidade, g))
+        cabe = len(limpar(fr["texto"], 999)) <= LIMITE + 4
+        out.append((_pontos_frase(fr, g) + (1.5 if cabe else 0), g))
     out.sort(key=lambda x: -x[0])
     return [g for _, g in out]
+
+
+# "No meu primeiro ano de empresa eu faturei 2 milhões de reais" não cabe; de "eu" em diante cabe e diz tudo
+_DEPOIS_DO_EU = re.compile(r"^(?:n[oa]s?|em|com|de|depois|antes|ontem|hoje|agora|amanh[ãa]|por|para|pra)\b[^,.;:!?]{2,40}?\s"
+                           r"(?=(?:eu|a gente|n[óo]s)\s)", re.I)
+_PESO_CORTE = {"inteira": 2.5, "parte": 1.0, "cortada": -1.5}
+
+
+def _fortes_neutro(c: dict) -> list:
+    """Ganchos tirados da fala num canal que não é de motorista, do melhor para o pior: a frase que cabe INTEIRA vale mais;
+    a que só caberia quebrada fica de fora. Sem repetidas, sem conversa com quem assiste ("deixa nos comentários") e com
+    as que podem ter o nome de alguém ("duvida", heuristica.nivel_publico) por último."""
+    out, vistos = [], set()
+    for n, fr in enumerate(c["frases"]):
+        t = fr["texto"]
+        if fr["gps"] or _FORA_EDICAO.search(t):
+            continue
+        g, corte = _recortar(t)
+        if corte in ("cortada", "quebrada") and (m := _DEPOIS_DO_EU.match(t)):
+            g2, corte2 = _recortar(t[m.end():])
+            if corte2 in ("inteira", "parte"):
+                g, corte = g2, "parte"
+        if corte == "quebrada" or len(g) < 12 or repetida(g) or CUMPRIMENTO.search(g):
+            continue
+        out.append((bool(fr.get("duvida")), -_pontos_frase(fr, g) - _PESO_CORTE[corte], n, g))
+    return [g for *_, g in sorted(out) if not (g.lower().rstrip("!?. ") in vistos or vistos.add(g.lower().rstrip("!?. ")))]
 
 
 # ------------------------------------------------------------------ descrição e hashtags
@@ -383,13 +612,9 @@ TAGS = {
 }
 
 
-DESC_GENERICO = {
-    "fechamento": "RESULTADO DO DIA: {H_TXT}{V_TXT}. VALEU A PENA OU NÃO?",
-    "publico_faturamento": "CHUTA AÍ NOS COMENTÁRIOS QUANTO DEU",
-    "desabafo": "{H_TXT}NA LUTA. NO VÍDEO PARECE FÁCIL, MAS NÃO É",
-    "lugar": "OLHA ONDE EU VIM PARAR{LUG_TXT}",
-    "meta": "A META DE HOJE TÁ DADA. SERÁ QUE EU CONSIGO?",
-}
+# 1.7.4: fora do canal de motorista a descrição é a própria fala, em letra normal (frase_dita). Só a pergunta ao público
+# tem molde, porque quem pergunta "chuta quanto eu ganhei" quer mesmo o palpite nos comentários
+DESC_GENERICO = {"publico_faturamento": "Chuta aí nos comentários quanto deu"}
 
 
 # descrição de reserva (sempre pronta para postar: nunca um pedaço de frase)
@@ -403,24 +628,26 @@ DESC_RESERVA = {
 }
 PERGUNTAS_GENERICAS = ["E VOCÊ, JÁ PASSOU POR ISSO? CONTA AQUI NOS COMENTÁRIOS", "O QUE VOCÊ FARIA NO MEU LUGAR?",
                        "COMENTA AÍ O QUE VOCÊ ACHOU", "MANDA PRA QUEM PRECISA VER ISSO"]
+# 1.7.4: as mesmas, sem gritar, nos canais que não são de motorista
+PERGUNTAS_NEUTRAS = ["E você, já passou por isso? Conta aqui nos comentários", "O que você faria no meu lugar?",
+                     "Comenta aí o que você achou", "Manda pra quem precisa ver isso"]
 
 
 def descricoes_reserva(f: str, tema: str | None = "motorista") -> list:
     """Descrições prontas (molde do tipo de história do tema + perguntas genéricas), na ordem de preferência."""
-    return (DESC_RESERVA.get(f, []) if tema == "motorista" else []) + PERGUNTAS_GENERICAS
+    return DESC_RESERVA.get(f, []) + PERGUNTAS_GENERICAS if tema == "motorista" else list(PERGUNTAS_NEUTRAS)
 
 
 def descricao(f: str, s: dict, humor: bool, tema: str | None = "motorista", texto_ctx: str = "") -> str:
+    if tema != "motorista":                    # 1.7.4: sem molde com valor nem "do dia", sem maiúsculas e sem KKKKK
+        return DESC_GENERICO.get(f, "")
     v = s["valores"]
     rep = {"V": _brl(max(v)) if v else "VALOR ALTO", "PRA": f" PRA {s['lugar'].upper()}" if s["lugar"] else "",
            "H_TXT": f"{s['horas']} HORAS " if s["horas"] else "", "V_TXT": f"E {_brl(max(v))} NO APP" if v else "",
            "KM_TXT": f"{int(s['km'])} KM" if s["km"] else "MUITOS KM",
            "LUG_TXT": f": {s['lugar'].upper()}" if s["lugar"] else ""}
-    if tema != "motorista":                    # 1.7.4: "E R$ 300 NO APP" é do motorista; aqui, só o valor
-        rep["V_TXT"] = f"{'E ' if s['horas'] else ''}{_brl(max(v))}" if v else ""
-    d = DESC.get(f) if tema == "motorista" else DESC_GENERICO.get(f)
-    if f == "dinamico_sobe" and tema == "motorista" and texto_ctx and re.search(r"corrid\w* (curta|pequen|ruim)", texto_ctx,
-                                                                                  re.I):
+    d = DESC.get(f)
+    if f == "dinamico_sobe" and texto_ctx and re.search(r"corrid\w* (curta|pequen|ruim)", texto_ctx, re.I):
         d = DESC_RESERVA["dinamico_sobe"][0]
     if f == "abastecer" and not v:             # "quanto gasta" só quando ele fala o valor
         d = "PARADA PRA ABASTECER NO MEIO DO DIA"
@@ -450,37 +677,63 @@ GANCHO_RUIM = re.compile(r"^(enquanto|porque|pois|que|quando|se|embora|como|caso
                          r"esse foi o v[íi]deo|deixa (seu|o) like|se inscreve|at[ée] o pr[óo]ximo|tamo junto", re.I)
 
 
-GANCHO_RESERVA = "Olha no que deu"      # 1.7.4: nenhuma frase do corte pode aparecer escrita (heuristica.frase_publica)
+# 1.7.4: quando nenhuma frase do corte pode aparecer escrita (heuristica.nivel_publico) ou nenhuma serve. Vários, para
+# dois cortes do mesmo lote não saírem com o mesmo (reserva_livre)
+GANCHOS_RESERVA = ["Olha no que deu", "Assiste até o final", "Presta atenção nessa parte", "Não pula essa parte",
+                   "Escuta só isso aqui", "Repara nesse momento"]
+GANCHO_RESERVA = GANCHOS_RESERVA[0]
+# o corte fala da vida de outra pessoa: nem "ele" (pode ser ela, ou a própria mãe), nem o que foi contado
+HISTORIAS_RESERVA = ["Uma história que merece ser ouvida", "Escuta essa história até o final",
+                     "Essa história fica com a gente", "Uma história de verdade"]
+
+
+def reserva_livre(usados: set, reservas: list | None = None) -> str:
+    """O primeiro texto de reserva que o lote ainda não usou (`usados` em minúsculas)."""
+    todos = reservas or GANCHOS_RESERVA
+    k = 1
+    while True:
+        for r in todos:
+            t = r if k == 1 else f"{r} ({k})"
+            if t.lower() not in usados:
+                return t
+        k += 1
 
 
 def _descricao_inteira(c: dict, f: str, tema: str | None, humor: bool) -> str:
     """Descrição sem molde: a frase mais forte do corte se ela for COMPLETA (termina em . ! ?), senão a descrição
     de reserva do tipo de história ou uma pergunta genérica. Nunca um pedaço de frase."""
+    neutro = tema != "motorista"
     for fr in sorted([x for x in c.get("frases") or [] if not x.get("gps") and not x.get("lixo")],
-                     key=lambda x: -(x.get("pos", 0) - x.get("neg", 0))):
+                     key=lambda x: (bool(neutro and x.get("duvida")), -(x.get("pos", 0) - x.get("neg", 0)))):
         if fim_de_frase(fr["texto"]) and len(fr["texto"].split()) >= 6:
-            d = limpar(fr["texto"], 110, neutro=tema != "motorista").upper()
-            if len(d) >= 15 and not GANCHO_RUIM.search(d) and not (tema != "motorista" and CUMPRIMENTO.search(d)):
+            if neutro:                         # como foi dita: sem gritar e sem KKKKK
+                d = frase_dita(fr["texto"])
+                if 15 <= len(d) <= 160 and len({_so_palavra(w) for w in d.split()}) >= 4 and not GANCHO_RUIM.search(d) and not CUMPRIMENTO.search(d):
+                    return d
+                continue
+            d = limpar(fr["texto"], 110).upper()
+            if len(d) >= 15 and not GANCHO_RUIM.search(d):
                 return d + (" KKKKK" if humor else "")
     return descricoes_reserva(f, tema)[0]
-
-
-_FALA_ANTES = {"publico_faturamento": re.compile(r"\bquanto\b", re.I), "erro": re.compile(r"\berrei\b", re.I)}
 
 
 def gerar(c: dict, base_tags: str = "", tema: str | None = "motorista") -> dict:
     texto = c["texto"]
     s = slots(texto)
     f = frame(texto, s, tema)
+    neutro = tema != "motorista"
+    if neutro and s["lugar"] and not re.search(rf"\b(?:em|n[oa]|pr[ao]|para|de|d[oa]|até|por|pela|pelo|(?:cheg|volt|bem[- ]vind)\w* a|"
+                                               rf"(?:fui|foi|vou|vai|vamos|ir) a) {re.escape(s['lugar'])}\b", texto, re.I):
+        s = dict(s, lugar=None)                # "A Brasília eu vendi" (o carro), "todos os santos": não vira hashtag
     opcoes = _moldes(f, s, texto, tema) if f else []
-    fortes = _frase_forte(c, tema != "motorista")
-    if tema != "motorista" and f in _FALA_ANTES:       # 1.7.4: a frase que a pessoa disse vale mais que o molde
-        opcoes = [g for g in fortes if _FALA_ANTES[f].search(g)][:1] + opcoes
+    fortes = _frase_forte(c, neutro)
+    if neutro and f:                           # 1.7.4: a frase que a pessoa disse vale mais que o molde
+        opcoes = list(dict.fromkeys([g for g in fortes if _GATILHO[f].search(g)][:1] + opcoes))
     opcoes += [g for g in fortes if g not in opcoes]
-    opcoes = opcoes or [c.get("gancho_reserva") or limpar(texto, neutro=tema != "motorista")]
+    opcoes = opcoes or [GANCHO_RESERVA if neutro else limpar(texto)]
     # gancho nunca começa com oração subordinada ("Enquanto…", "Porque…") nem é fórmula de encerramento
     boas = [o for o in opcoes if not GANCHO_RUIM.search(o)]
-    opcoes = boas or opcoes
+    opcoes = boas or ([GANCHO_RESERVA] if neutro else opcoes)
     humor = bool(c.get("risada", 0) >= 0.3 or c["lex"].get("humor"))
     return {"gancho": opcoes[0], "alternativos": opcoes[1:3], "extras": opcoes[3:6], "frame": f, "slots": s,
             "descricao": descricao(f, s, humor, tema, texto) or _descricao_inteira(c, f, tema, humor),
@@ -506,7 +759,7 @@ _ENSINA = re.compile(r"\b(?:vou|vamos|vim|quero|resolvi)\s+(?:(?:te|lhes?|vos)\s
                      rf"(?:ensinar|aprender)\s+{_A_QUEM}(?:a|como)|(?:mostrar|explicar)\s+{_A_QUEM}como)"
                      rf"\s+(?:se\s+)?{_VERBO}", re.I)
 _SOBRE = re.compile(r"\b(?:(?P<papo>conversa|papo|epis[óo]dio)|assunto|v[íi]deo|tema|(?:vou|vamos|quero)(?: \w+)? falar)"
-                    r"(?:\s+(?:de|hoje|é|vai|ser|um|pouco|aqui))*\s+sobre\s+"
+                    r"(?:\s+(?:de|hoje|é|vai|ser|um|pouco|aqui|com|voc[êe]s?))*\s+sobre\s+"
                     r"(?!(?:isso|ele|ela|eles|elas|tudo|que)\b)(?P<o>\S.*)", re.I)
 _RECEITA = re.compile(r"\b(?P<o>(?:receita|passo a passo)\s+d[eoa]s?\s+\S.*?)(?=\s+(?:é|foi|que|fica|ficou|t[áa]|"
                       r"est[áa]|do jeito|e eu|a gente|para|pra)\b|[.,;:!?]|$)", re.I)
@@ -514,7 +767,7 @@ _PLANO = re.compile(r"^(?:hoje|agora)\b.*\b(?:vou|vamos|a gente vai|meta|dia de|
                     r"\b(?:desafio|minha meta)\b", re.I)
 # conversa com quem assiste e abertura: não é título nem descrição
 _FORA_EDICAO = re.compile(r"bem[- ]vind|coment[áa]rio|se inscrev|\blike\b|sininho|pr[óo]ximo v[íi]deo|pr[óo]xima vez|"
-                          r"segue (o|a|l[áa])|compartilh|me segu|link na|voltando ao", re.I)
+                          r"segue (o|a|l[áa])|compartilh|me segu|link na|voltando ao|^\W*(?:ent[ãa]o,? )?vamos come[çc]ar\b", re.I)
 
 
 # "Ela custou 90 reais": sozinha, ninguém sabe do que é
@@ -525,14 +778,20 @@ def _maiuscula(t: str) -> str:
     return t[:1].upper() + t[1:] if t else t
 
 
+# "Eu nunca vou ensinar vocês a roubar", "minha mãe não me passou a receita": o contrário do que o título diria
+_NEGADO = re.compile(r"\b(?:n[ãa]o|nunca|jamais|nem|ningu[ée]m)\s+(?:[^\s,.;:!?]+\s+){0,4}$", re.I)
+
+
 def _titulo_do_assunto(texto: str) -> str:
     """Título tirado da frase em que a pessoa anuncia o assunto, ou "" (não achou)."""
+    texto = _sem_gritar(texto)
     for rx, molde in ((_ENSINA, "Como {}"), (_RECEITA, "{}"), (_SOBRE, "{}")):
         m = rx.search(texto)
-        if not m:
+        if not m or _NEGADO.search(texto[:m.start()]):
             continue
-        o = limpar(m.group("o"), LIMITE_TITULO_EDICAO - 5, minusculas=False, neutro=True)
-        if len(o.split()) >= 2 and len(o) >= 10:
+        o = m.group("o") if rx is not _SOBRE else re.split(r"[,;:.!?](?:\s|$)", m.group("o"))[0] + "."
+        o, corte = _recortar(o, LIMITE_TITULO_EDICAO - 5)
+        if corte != "quebrada" and len(o.split()) >= 2 and len(o) >= 10:
             t = _maiuscula(molde.format(o[:1].lower() + o[1:] if molde != "{}" else o))
             if rx is _SOBRE and m.group("papo") and len(t) <= 40:      # "Começar do zero" sozinho é curto demais
                 t += ": a conversa completa"
@@ -551,37 +810,38 @@ def edicao_da_fala(frases: list) -> dict:
         t = _maiuscula(re.sub(r"^que isso[,!.]?\s+", "", t, flags=re.I))      # "Que isso, eu não acredito" (só a reação)
         if len(t.split()) < 4 or t.endswith(("...", "…")):
             continue
-        inteira = fim_de_frase(t)
-        if not titulos and n < 40:
+        inteira, duvida = fim_de_frase(t), bool(fr.get("duvida"))
+        if not titulos and n < 40 and not duvida:
             a = _titulo_do_assunto(t)
             if a:
                 titulos.append(a)
-                assunto_txt = t if inteira and len(t) <= 160 and not _FORA_EDICAO.search(t) else ""
+                assunto_txt = t if inteira and not duvida and len(t) <= 160 and not _FORA_EDICAO.search(t) else ""
                 continue
         if _FORA_EDICAO.search(t):
             continue
-        g = limpar(t, LIMITE_TITULO_EDICAO, minusculas=False, neutro=True)
-        if len(g) < 15 or GANCHO_RUIM.search(g) or CUMPRIMENTO.search(g):
+        g, corte = _recortar(t, LIMITE_TITULO_EDICAO)
+        if corte == "quebrada" or len(g) < 15 or repetida(g) or GANCHO_RUIM.search(g) or CUMPRIMENTO.search(g):
             continue
-        cabe = inteira and len(limpar(t, 999, minusculas=False, neutro=True)) <= LIMITE_TITULO_EDICAO + 4
+        cabe = inteira and (corte == "inteira" or len(_recortar(t, 999)[0]) <= LIMITE_TITULO_EDICAO + 4)
         pontos = (fr.get("pos", 0) - fr.get("neg", 0) + 1.0 * bool(re.search(r"\d", g)) + 1.5 * ("?" in t) + 1.0 * ("!" in t)
                   + 2.5 * cabe + 2.0 * bool(_PLANO.search(t)) + (1.0 if 25 <= len(g) <= 60 else 0.0)
-                  - 4.0 * bool(_SOLTA.match(g)))
-        cands.append((pontos, n, g, t if inteira and 20 <= len(t) <= 160 else ""))
-    fortes = sorted(cands, key=lambda c: (-c[0], c[1]))
+                  - 4.0 * bool(_SOLTA.match(g)) - 1.5 * (corte == "cortada"))
+        cands.append((duvida, -pontos, n, g, frase_dita(t) if inteira and 20 <= len(t) <= 160 else ""))
+    fortes = [c for c in sorted(cands) if -c[1] >= 1.5]        # a dúvida (pode ter nome de gente) fica por último
     vistos = {t.lower() for t in titulos}
-    for c in fortes:
-        if len(titulos) >= 3 or c[0] < 1.5:
+    for _, _, _, g, _ in fortes:
+        if len(titulos) >= 3:
             break
-        if c[2].lower() not in vistos:
-            vistos.add(c[2].lower())
-            titulos.append(c[2])
-    # descrição: o assunto e até 2 frases fortes COMPLETAS (nunca pedaço de frase), na ordem do vídeo
-    frases_desc = sorted([c for c in fortes if c[3] and c[0] >= 1.5 and not c[3].endswith("?")
-                          and not _SOLTA.match(c[2])][:4 if assunto_txt else 3],
-                         key=lambda c: c[1])
-    corpo = ([assunto_txt] if assunto_txt else []) + [c[3] for c in frases_desc if c[2] != (titulos or [""])[0]][:2]
-    corpo = [_maiuscula(re.sub(r"^(?:e|mas|aí|então|bom|opa)[, ]+", "", t, flags=re.I)) for t in corpo]
+        if g.lower() not in vistos:
+            vistos.add(g.lower())
+            titulos.append(g)
+    # descrição: o assunto e até 2 frases fortes COMPLETAS (nunca pedaço de frase), na ordem do vídeo. Ela vai para o
+    # YouTube sem ninguém escolher: a frase em dúvida só entra se não houver nenhuma outra
+    certas = [c for c in fortes if not c[0]] or fortes
+    frases_desc = sorted([c for c in certas if c[4] and not c[4].endswith("?") and not _SOLTA.match(c[3])]
+                         [:4 if assunto_txt else 3], key=lambda c: c[2])
+    corpo = ([frase_dita(assunto_txt)] if assunto_txt else []) + [c[4] for c in frases_desc if c[3] != (titulos or [""])[0]][:2]
+    corpo = [t for k, t in enumerate(corpo) if not repetida(t) and t not in corpo[:k]]
     if not titulos:
         return {"titulos": list(EDICAO_RESERVA["titulos"]), "descricao": EDICAO_RESERVA["descricao"]}
     titulos += [t for t in EDICAO_RESERVA["titulos"] if t.lower() not in vistos][:3 - len(titulos)]
@@ -597,23 +857,24 @@ CAP = {"corrida_valor": "Corrida de {V}{PRA}", "fechamento": "Fechamento do dia"
        "passageiro_dinheiro": "Papo com o passageiro"}
 # 1.7.4: canal que não é de motorista. Só os tipos que dizem mesmo do que é a parte ("Errei o caminho" saía numa receita
 # por causa de um "eu errei" no meio); nos outros o nome vem da fala (heuristica_v1._nome_capitulo, capitulos._da_fala)
-CAP_GENERICO = {"fechamento": "O resultado do dia", "lugar": "Olha onde eu vim parar", "meta": "A meta do dia"}
+CAP_GENERICO = {"fechamento": ("O resultado do dia", do_dia), "meta": ("A meta do dia", do_dia),
+                "lugar": ("Olha onde eu vim parar", lambda fr: _tem(fr, r"\bvim parar"))}
 
 
 def capitulo(texto: str, posicao: str = "", tema: str | None = "motorista", solto: bool = False) -> str:
     """Nome de capítulo ≤ 32 caracteres. posicao: 'primeiro' | 'ultimo' | ''.
     solto: grupo que chegou sem nome do roteiro (capitulos.montar). No canal motorista ele sempre foi lido pelas regras
-    gerais (sem corrida/dinâmico) e continua assim, para os capítulos desse canal não mudarem."""
+    gerais da 1.7.3 (sem corrida/dinâmico) e continua assim: _frame_solto_motorista."""
     if re.search(r"bem[- ]vind|iniciando|come[çc]ando", texto, re.I) and posicao == "primeiro":
         return "Começando o dia" if tema == "motorista" else "Abertura"
     if re.search(r"deixa (seu|o) like|se inscreve|pr[óo]ximo v[íi]deo", texto, re.I):
         return "Encerramento"
     s = slots(texto)
-    f = frame(texto, s, None if solto else tema)
     if tema != "motorista":
-        return CAP_GENERICO.get(f, "")
-    if solto and _tem(texto, r"chut(a|e) a[íi]", r"qual (que )?é o chute"):
-        f = "publico_faturamento"
+        f = frame(texto, s, tema)
+        nome, dito = CAP_GENERICO.get(f, ("", None))
+        return nome if nome and dito(_frase_do_tipo(f, texto)) else ""
+    f = _frame_solto_motorista(texto, s) if solto else frame(texto, s, tema)
     if f in CAP:
         rep = {"V": _brl(max(s["valores"])) if s["valores"] else "", "PRA": f" pra {s['lugar']}" if s["lugar"] else "",
                "H": str(s["horas"] or ""), "LUG": s["lugar"] or "", "KM": f"{int(s['km'])} km" if s["km"] else ""}

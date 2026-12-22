@@ -193,7 +193,7 @@ export function PainelOQueFez({ c, padroes, mudar, aoOuvir, avisarDesfazer, aoCo
       {(podas.length > 0 || devolvidas.length > 0) && (
         <Grupo titulo="Partes tiradas (repetições)"
           acao={podas.length > 1 && <Botao tam="sm" variante="fantasma" onClick={() => fazer(`${podas.length} partes devolvidas ao corte.`, devolverTodas)}>Devolver todas</Botao>}>
-          <p className="mb-1 text-[12px] leading-[18px] text-texto3">Quando ele repete a frase, gagueja, enrola (“é…”) ou promete algo que não aparece no vídeo, o app tira e emenda. Ouça e devolva se fizer falta.</p>
+          <p className="mb-1 text-[12px] leading-[18px] text-texto3">Quando alguém repete a frase, gagueja, enrola (“é…”) ou promete algo que não aparece no vídeo, o app tira e emenda. Ouça e devolva se fizer falta.</p>
           <ul className="divide-y divide-linha">
             {podas.map((p, i) => (
               <ItemDesfazer key={`${p.video}-${p.inicio}`} tempo={p.inicio} texto={p.texto} detalhe={motivoPoda(p.motivo)}

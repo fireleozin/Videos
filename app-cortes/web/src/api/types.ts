@@ -724,6 +724,8 @@ export interface Edicao {
   legendas: boolean
   tirar_pausas: boolean
   desfocar: boolean
+  /** placas deste vídeo (sem o campo: a escolha do lote e, sem ela, a do canal) */
+  placas_auto?: boolean
   modo: Enquadramento
   trechos: Trecho[]
   duracao: number

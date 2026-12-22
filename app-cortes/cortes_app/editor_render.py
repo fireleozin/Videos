@@ -56,7 +56,10 @@ REDUZ_ALVO_ROSTO_PX = 11.0   # 1.7.4 (crítico visual da 1.7.3): área de ROSTO 
                              # "rosto") usa uma redução mais suave: ~10-12 px de altura reduzida. Continua
                              # irreconhecível e o rosto grande deixa de virar um bloco chapado (com 5 px sobravam 2-3
                              # tons). Placa, tela do app e "outro" continuam com a forte (texto tem de sumir)
-ROSTO_LARGURA_MAX = 1.2     # largura/altura até onde a área conta como rosto; mais larga que isso, borrão forte
+ROSTO_LARGURA_MAX = 0.93     # largura/altura (da caixa já crescida) até onde a área conta como rosto: a que a pessoa
+                             # desenha quadrada ou mais alta que larga. Mais larga que isso, borrão forte (era 1,2: um
+                             # número curto enchendo uma caixa quase quadrada, "127", dava para adivinhar)
+ROSTO_SIGMA = 2.0            # gblur mínimo do borrão suave de rosto, pelo mesmo motivo
 REDUZ_PISO = (20, 12)        # imagem reduzida nunca menor que isso (gblur num quadro minúsculo deixava a placa VERDE)
 VISTAS = ("estrada", "interior")
 LIMIAR_VISTA = 0.45          # correlação mínima com o quadro de referência para usar o recorte da vista
@@ -655,6 +658,7 @@ def _borrar_mascara(areas: list, inf, r: str, pasta: str, fps: float) -> str:
     fixas = [a for a in areas if a.get("t0") is None]
     tempo = sorted((a for a in areas if a.get("t0") is not None), key=lambda a: float(a["t0"]))
     faixas: dict = {}
+    suaves = set()               # faixas com rosto: o gblur mínimo do rosto (ROSTO_SIGMA)
     for ar in fixas + tempo:
         w = min(max(int(ar["w"] * W) // 2 * 2, 8), W)
         h = min(max(int(ar["h"] * H) // 2 * 2, 8), H)
@@ -663,7 +667,10 @@ def _borrar_mascara(areas: list, inf, r: str, pasta: str, fps: float) -> str:
         # 1.7.4 (crítico): a faixa é escolhida com a altura JÁ crescida, como na fila de overlays (_cadeia_borrar).
         # Antes usava a altura de antes de crescer e a máscara saía ~25% mais fraca que a fila
         x, y, w, h = _crescer_caixa(x, y, w, h, W, H)
-        k = max(0, int(math.ceil(math.log2(_fator_reducao(h, not _so_rosto(ar, w, h)) / REDUZ_MIN) - 1e-9)))
+        rosto = _so_rosto(ar, w, h)
+        k = max(0, int(math.ceil(math.log2(_fator_reducao(h, not rosto) / REDUZ_MIN) - 1e-9)))
+        if rosto:
+            suaves.add(k)
         F = max(int(min(w, h) * 0.35), 6) // 2 * 2
         faixas.setdefault(k, []).append((x, y, w, h, F, ar.get("t0"), ar.get("t1")))
     fps = min(float(fps or 30.0), 120.0)
@@ -673,7 +680,7 @@ def _borrar_mascara(areas: list, inf, r: str, pasta: str, fps: float) -> str:
     ant = f"{r}m"
     for i, k in enumerate(ks):
         nome, (cx0, cy0, cw, ch) = _gravar_mascara(faixas[k], W, H, fps, f"{r}f{k}", pasta)
-        pw, ph, sigma = _reducao(cw, ch, 0, REDUZ_MIN * 2 ** k)
+        pw, ph, sigma = _reducao(cw, ch, 0, REDUZ_MIN * 2 ** k, forte=k not in suaves)
         gb = f"gblur=sigma={sigma}," if pw >= REDUZ_PISO[0] and ph >= REDUZ_PISO[1] else ""
         txt += (f";[{r}b{k}]crop={cw}:{ch}:{cx0}:{cy0},scale={pw}:{ph}:flags=area,{gb}"
                 f"scale={cw}:{ch}:flags=bicubic[{r}z{k}];"
@@ -764,7 +771,7 @@ def _so_rosto(ar: dict, w: float, h: float) -> bool:
     """1.7.4: área que é só rosto de outra pessoa (borrão suave). Placa junto (ou sem marca) = borrão forte.
     `w` e `h` em PIXELS (as frações enganam num quadro 16:9). Só vale para caixa com formato de rosto: o borrão suave
     mira ~11 px de ALTURA, então numa caixa larga (duas pessoas, o para-brisa) sobrava resolução na horizontal e uma
-    placa dentro dela ficava legível (crítico visual). Até 1,2 de largura/altura o texto sai ilegível."""
+    placa dentro dela ficava legível (crítico visual). Rosto é mais alto que largo: caixa mais larga que alta usa o forte."""
     return bool(ar.get("rosto")) and not ar.get("placa") and w <= ROSTO_LARGURA_MAX * h
 
 
@@ -785,7 +792,7 @@ def _reducao(w2: int, h2: int, h_caixa: float, fator: float | None = None, forte
         pw = max(pw, min(w2, REDUZ_PISO[0]) // 2 * 2, 2)
         ph = max(ph, min(h2, REDUZ_PISO[1]) // 2 * 2, 2)
         sigma = 2.5
-    return pw, ph, sigma
+    return pw, ph, sigma if forte else max(sigma, ROSTO_SIGMA)
 
 
 def _crescer_caixa(x: int, y: int, w: int, h: int, W: int, H: int) -> tuple:
@@ -855,7 +862,9 @@ def _cadeia_borrar(areas: list, inf, r: str) -> str:
                      f"geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='255*clip({expr},0,1)',")
         partes.append((f"{corte}crop={w2}:{h2}:{x0}:{y0},scale={pw}:{ph}:flags=area,"
                        f"{gb}{macio}scale={w2}:{h2}:flags=bicubic{pad}",
-                       f"overlay={x0}:{y0}{':eof_action=pass' if corte else ''}{en}"))
+                       # repeat (quem limita o tempo é o enable): na narração os tempos são os do arquivo, o tpad arredonda e
+                       # o último pedaço acabava 1 quadro antes do vídeo: a placa ficava nítida no fim (1.7.4)
+                       f"overlay={x0}:{y0}{':eof_action=repeat' if corte else ''}{en}"))
     if not partes:
         return ""
     # 1.6.2.3: a fonte é dividida UMA vez (split=N+1) e os pedaços borrados entram numa fila de overlays.
@@ -1006,7 +1015,8 @@ def _ramo(atual: str, k: int, t0: float, t1: float, cadeia: str, filtros: list) 
     """Aplica `cadeia` só em [t0, t1]: o pedaço é recortado, transformado e volta por cima do vídeo."""
     filtros.append(f"{atual}split=2[edb{k}][edf{k}]")
     # tpad (como nas placas, 1.6.3): sem os quadros vazios antes do efeito, o overlay segurava na memória o vídeo inteiro
-    # até t0 (~92 MB por segundo em 1080p) e o ffmpeg ficava "parado" para o vigia
+    # até t0 (~92 MB por segundo em 1080p) e o ffmpeg ficava "parado" para o vigia. O vídeo que entra aqui tem de estar na
+    # grade de quadros (filtro fps): fora dela pisca um quadro preto quando o efeito começa
     filtros.append(f"[edf{k}]{cadeia},format=yuv420p,setpts=PTS-STARTPTS,"
                    f"tpad=start_duration={t0:.4f}:color=black[edr{k}]")
     filtros.append(f"[edb{k}][edr{k}]overlay=0:0:eof_action=pass:enable='between(t,{t0:.4f},{t1:.4f})'[ed{k}]")
@@ -1030,6 +1040,12 @@ def filtros_antes_legenda(corte: dict, info_trechos: list, atual: str, entradas:
     esc = ow / 1080
     k = 0
     ordem = {"congelar": 0, "zoom": 1, "tremor": 2, "transicao": 3, "pronto": 4}
+    if any(x["tipo"] in ordem for x in eds):
+        # 1.7.4 (crítico): o vídeo que sai do concat (cenas emendadas, blocos .mkv) tem tempos quebrados, e o tpad do _ramo
+        # conta em quadros inteiros: o último quadro preto dele ainda valia quando o efeito ligava (a tela piscava preta).
+        # Na grade de quadros, o recorte, o tpad e o overlay arredondam para o mesmo quadro
+        filtros.append(f"{atual}fps={fps}[edg]")
+        atual = "[edg]"
     for e in sorted((x for x in eds if x["tipo"] in ordem), key=lambda x: (ordem[x["tipo"]], x["inicio"])):
         try:
             if e["tipo"] == "transicao":
@@ -1320,16 +1336,22 @@ def garantir_palavroes(corte: dict, transcricoes: dict, cfg: dict) -> int:
     oc = list(corte.get("ocultar")) if isinstance(corte.get("ocultar"), list) else []
     lib = corte.get("ocultar_liberado") if isinstance(corte.get("ocultar_liberado"), list) else []
 
-    def ja_tem(lista, vid, ini):
+    novos = []
+
+    def ja_tem(lista, vid, serve):
         for x in lista:
             try:
-                if isinstance(x, dict) and x.get("video") in (None, vid) and x.get("acao", "bipar") == "bipar" \
-                        and abs(float(x.get("inicio", x.get("ini"))) - ini) < 0.6:
+                if isinstance(x, dict) and x.get("video") in (None, vid) and x.get("acao", "bipar") == "bipar" and serve(x):
                     return True
-            except (TypeError, ValueError):
+            except (KeyError, TypeError, ValueError):
                 continue
         return False
-    novos = []
+
+    def coberto(vid, ini):                  # cada palavrão conta sozinho: "caralho porra" são dois bipes
+        return ja_tem(oc + novos, vid, lambda x: float(x.get("inicio", x.get("ini"))) <= ini + 0.06 and float(x["fim"]) >= ini + 0.1)
+
+    def liberado(vid, ini):                 # a mesma folga do renderizar._liberado
+        return ja_tem(lib, vid, lambda x: abs(float(x.get("inicio", x.get("ini"))) - ini) < 0.6)
     for t in corte.get("trechos") or []:
         vid = t.get("video")
         try:
@@ -1341,10 +1363,12 @@ def garantir_palavroes(corte: dict, transcricoes: dict, cfg: dict) -> int:
                 w0, w1 = float(w[0]), float(w[1])
             except (TypeError, ValueError, IndexError):
                 continue
-            if not (a - 0.05 <= w0 < b) or not e_palavrao(str(w[2]), cfg):
+            # o trecho também pode começar no meio do palavrão: o resto dele (0,1 s ou mais) ainda se ouve
+            dentro = a - 0.05 <= w0 < b or (w0 < a and pausas._fim_real((w0, w1, w[2])) - a >= 0.1)
+            if not dentro or not e_palavrao(str(w[2]), cfg):
                 continue
             ini = round(max(0.0, w0 - 0.04), 2)
-            if ja_tem(oc + novos, vid, ini) or ja_tem(lib, vid, ini):
+            if coberto(vid, ini) or liberado(vid, ini):
                 continue
             novos.append({"video": vid, "inicio": ini, "fim": round(w1 + 0.04, 2), "motivo": "palavrao",
                           "acao": "bipar", "texto": str(w[2])})

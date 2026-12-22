@@ -20,7 +20,7 @@ export const NOMES_LEGENDA: Record<string, { nome: string; texto: string }> = {
 }
 
 export const NOMES_GANCHO: Record<string, { nome: string; texto: string }> = {
-  atual: { nome: 'Caixa colorida', texto: 'O de sempre: texto escuro numa caixa colorida.' },
+  atual: { nome: 'Caixa colorida', texto: 'Texto escuro numa caixa colorida.' },
   palavra_destaque: { nome: 'Palavra em destaque', texto: 'Letras grandes brancas com contorno; a palavra forte em amarelo.' },
   fita: { nome: 'Fita', texto: 'Duas faixas inclinadas, preta e amarela, como fita de aviso.' },
   pergunta: { nome: 'Pergunta', texto: 'Caixa branca arredondada, escrito como a pessoa fala.' },
