@@ -336,3 +336,14 @@ def test_sem_sobra_de_texto_de_um_dono_so():
             if ruim.search(texto):
                 achados.append(f"{nome}:{n}: {linha.strip()[:160]}")
     assert not achados, "\n".join(achados)
+
+
+def test_revisao_comeca_pelos_cortes_e_menu_curto():
+    """O primeiro corte aparece ao abrir: o que vale para o lote inteiro fica em "Opções do lote", fechado; as telas pouco usadas, em "Extras"."""
+    f = _fonte("pages/lote/RevisaoCortes.tsx")
+    assert "const [opcoesAbertas, setOpcoesAbertas] = useState(false)" in f
+    bloco = re.search(r'<section id="opcoes-lote".*?</section>', f, re.S).group(0)
+    assert all(x in bloco for x in ("<PedidoDoLote", "<MusicaDoLote", "<BuscaFala", "Selo do desafio neste lote", "Meus trechos", "Vistas da GoPro"))
+    assert f.index("<PedidoDoLote") > f.index("aviso_pedido && (") or "!opcoesAbertas && plano.aviso_pedido" in f
+    menu = _fonte("components/Layout.tsx")
+    assert all(f"para: '/{x}'" in menu for x in ("memes", "musica", "efeitos", "voz", "referencias")) and "EXTRAS.some((x) => pathname.startsWith(x.para))" in menu

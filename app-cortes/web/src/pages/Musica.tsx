@@ -97,7 +97,7 @@ function Resultado({ r, podeBaixar, aoBaixar, baixando }: { r: ResultadoBusca; p
 export default function Musica() {
   const toast = useToast()
   const confirmar = useConfirmar()
-  useTrilha([{ rotulo: 'Acervo' }, { rotulo: 'Música' }])
+  useTrilha([{ rotulo: 'Extras' }, { rotulo: 'Música' }])
   usePararAoSair()
   const [q, setQ] = useSearchParams()
   const canais = useCanais()

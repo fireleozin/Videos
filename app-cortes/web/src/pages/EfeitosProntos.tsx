@@ -222,7 +222,7 @@ function ResultadoPack({ rel, fechar }: { rel: RelatorioPack | null; fechar: () 
 
 // ------------------------------------------------------------------ página
 export default function EfeitosProntos() {
-  useTrilha([{ rotulo: 'Acervo' }, { rotulo: 'Efeitos prontos' }])
+  useTrilha([{ rotulo: 'Extras' }, { rotulo: 'Efeitos prontos' }])
   const toast = useToast()
   const confirmar = useConfirmar()
   const { dados, carregando, erro, setDados, recarregar } = useDados(apiEfeitos.biblioteca, [],

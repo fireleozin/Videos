@@ -71,6 +71,35 @@ function Secao({ titulo, children }: { titulo: string; children: ReactNode }) {
   )
 }
 
+const EXTRAS: { para: string; icone: LucideIcon; rotulo: string }[] = [
+  { para: '/memes', icone: Laugh, rotulo: 'Memes' },
+  { para: '/musica', icone: Music2, rotulo: 'Música' },
+  { para: '/efeitos', icone: Sparkles, rotulo: 'Efeitos prontos' },
+  { para: '/voz', icone: Mic, rotulo: 'Clonar voz' },
+  { para: '/referencias', icone: Target, rotulo: 'Referências' },
+]
+
+/** O que não é do dia a dia fica recolhido. Dentro de uma dessas telas, o grupo aparece aberto. */
+function Extras() {
+  const { pathname } = useLocation()
+  const aqui = EXTRAS.some((x) => pathname.startsWith(x.para))
+  const [aberto, setAberto] = useState(() => { try { return localStorage.getItem('menu-extras') === '1' } catch { return false } })
+  const mostra = aberto || aqui
+  const trocar = () => {
+    setAberto(!mostra)
+    try { localStorage.setItem('menu-extras', mostra ? '0' : '1') } catch { /* só lembrança */ }
+  }
+  return (
+    <div className="mt-3 baixa:mt-2 mini:mt-1.5">
+      <button type="button" onClick={trocar} aria-expanded={mostra} aria-controls="menu-extras" title="Memes, Música, Efeitos prontos, Clonar voz e Referências"
+        className="flex h-9 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[14px] text-texto2 hover:bg-painel2 hover:text-texto baixa:h-[30px] mini:h-7">
+        <ChevronRight className={cx('h-[17px] w-[17px] shrink-0 text-texto3 transition-transform', mostra && 'rotate-90')} />Extras
+      </button>
+      {mostra && <div id="menu-extras" className="space-y-0.5">{EXTRAS.map((x) => <Item key={x.para} {...x} />)}</div>}
+    </div>
+  )
+}
+
 const rotuloDisco = (n: string) => (/^[a-z]:\\?$/i.test(n) ? `Disco ${n[0].toUpperCase()}` : 'Disco do app')
 const letraDisco = (n: string) => (/^[a-z]:/i.test(n) ? `${n[0].toUpperCase()}:` : 'Disco')
 
@@ -165,19 +194,15 @@ function BarraLateral() {
           <Item para="/lotes" icone={Layers} rotulo="Meus lotes" contador={atividade?.aguardando_revisao} alerta
             titulo={atividade?.aguardando_revisao ? `${atividade.aguardando_revisao} esperando sua revisão` : undefined} />
           <Item para="/cortes" icone={Film} rotulo="Meus cortes" contador={atividade?.n_cortes} />
-          <Item para="/memes" icone={Laugh} rotulo="Memes" />
-          <Item para="/musica" icone={Music2} rotulo="Música" />
-          <Item para="/efeitos" icone={Sparkles} rotulo="Efeitos prontos" />
-          <Item para="/voz" icone={Mic} rotulo="Clonar voz" />
         </Secao>
         <Secao titulo="Compartilhar">
           <Item para="/publicar" icone={Send} rotulo="Publicar" />
         </Secao>
         <Secao titulo="Ajustes">
-          <Item para="/referencias" icone={Target} rotulo="Referências" />
           <Item para="/aparencia" icone={Palette} rotulo="Estilo dos vídeos" />
           <Item para="/configuracoes" icone={Settings} rotulo="Configurações" />
         </Secao>
+        <Extras />
       </nav>
 
       <div className="mt-2 shrink-0 border-t border-linha pt-2 baixa:mt-1.5 baixa:pt-1.5"><Armazenamento /></div>

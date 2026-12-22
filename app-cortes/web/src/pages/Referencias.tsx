@@ -232,7 +232,7 @@ function AvisoParciais({ refs, canal, recarregar, semIA }: { refs: Referencia[];
 }
 
 export default function Referencias() {
-  useTrilha([{ rotulo: 'Ajustes' }, { rotulo: 'Referências' }])
+  useTrilha([{ rotulo: 'Extras' }, { rotulo: 'Referências' }])
   const toast = useToast()
   const [q, setQ] = useSearchParams()
   const canais = useCanais()
