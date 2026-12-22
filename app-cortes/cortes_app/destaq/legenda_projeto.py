@@ -156,6 +156,76 @@ def montar_palavras(corte: dict, pecas: list, falas: dict, cfg: dict, outras_voz
     return palavras, duvidosas, outras
 
 
+# ------------------------------------------------------------------ narração gravada (contrato 8.1)
+BURACO_NARRACAO_S = 1.0          # buraco maior que isso entre as frases da narração: volta a legenda da cena
+
+
+def narracoes(corte: dict) -> list:
+    """Os itens de narração que tocam: ligados, com som e com a gravação pronta."""
+    return [e for e in corte.get("edicoes") or [] if isinstance(e, dict) and e.get("tipo") == "midia"
+            and e.get("papel") == "narracao" and e.get("ligado") is not False and e.get("mudo") is not True
+            and e.get("estado") not in ("esperando", "erro") and tempo._f(e.get("linha")) is not None]
+
+
+def _relogio(calc: dict) -> tuple:
+    """(montado -> final, final -> montado ou None no replay), em segundos. A narração não acelera com a cena: toca em
+    velocidade normal a partir do instante em que a `linha` dela aparece no vídeo pronto."""
+    fps, partes, em = calc["fps"], [], 0
+    for x, y, _v, n, que in calc["passadas"]:
+        partes.append((x / fps, y / fps, em / fps, (em + n) / fps, que == "replay"))
+        em += n
+
+    def final(m):
+        for x, y, a, b, rep in partes:
+            if not rep and m < y:
+                return a + (m - x) * (b - a) / (y - x)
+        return em / fps
+
+    def montado(f):
+        for x, y, a, b, rep in partes:
+            if f < b:
+                return None if rep else x + (f - a) * (y - x) / (b - a)
+        return None
+    return final, montado
+
+
+def por_narracao(corte: dict, calc: dict, falas: dict, cfg: dict, palavras: list, duvidosas: list, outras: list) -> tuple:
+    """Onde a narração fala, a legenda é a dela. falas[id do item] = palavras no tempo da gravação. Sem narração com fala,
+    devolve as mesmas listas."""
+    novas, blocos = [], []
+    final, montado = _relogio(calc)
+    for k, e in enumerate(narracoes(corte)):
+        ws = falas.get(str(e.get("id"))) or []
+        if not ws:
+            continue
+        comeco, dur = max(tempo._f(e.get("comeco"), 0.0), 0.0), tempo._f(e.get("dur"), 1e9)
+        base = final(max(tempo._f(e["linha"]), 0.0)) - comeco
+        for w in legendas.aplicar_trocas(ws, corte.get("legenda_trocas"), str(e["id"]), cfg=cfg):
+            a, b = float(w[0]), max(float(w[1]), float(w[0]) + 0.05)
+            fim = max(float(tempo.fim_real(w)), a + 0.05)
+            if not comeco <= (a + fim) / 2 < comeco + dur:
+                continue
+            m0, m1, mf = montado(base + max(a, comeco)), montado(base + b - 1e-4), montado(base + fim - 1e-4)
+            if m0 is None:                                     # caiu no replay: a imagem ali é repetida
+                continue
+            m1, mf = m1 if m1 and m1 > m0 else m0 + 0.1, mf if mf and mf > m0 else m0 + 0.1
+            novas.append((m0, m1, legendas.mascarar_palavrao(str(w[2]), cfg), 1_000_000 + k))
+            blocos.append((m0, mf))
+    if not novas:
+        return palavras, duvidosas, outras
+    juntos: list = []
+    for a, b in sorted(blocos):
+        if juntos and a - juntos[-1][1] <= BURACO_NARRACAO_S:
+            juntos[-1][1] = max(juntos[-1][1], b)
+        else:
+            juntos.append([a, b])
+
+    def livre(x):
+        return not any(x[0] < b and x[1] > a for a, b in juntos)
+    return (sorted([w for w in palavras if livre(w)] + novas, key=lambda w: w[0]), [d for d in duvidosas if livre(d)],
+            [o for o in outras if livre(o)])
+
+
 # ------------------------------------------------------------------ enquadramento gravado
 def _da_base(corte: dict, video: str) -> dict:
     b = (corte.get("base") if isinstance(corte.get("base"), dict) else {}).get(video)
@@ -221,6 +291,7 @@ def escrever(corte: dict, trechos: list, calc: dict, falas: dict, cfg: dict, ap:
     fps = calc["fps"]
     pecas = _pecas(calc, trechos)
     palavras, duvidosas, outras = montar_palavras(corte, pecas, falas, cfg, outras_vozes or {})
+    palavras, duvidosas, outras = por_narracao(corte, calc, falas, cfg, palavras, duvidosas, outras)
     planos, rostos, exato = planos_e_rostos(corte, pecas, em_pe)
     if not exato and analisado:
         planos, rostos = analisado()

@@ -3016,7 +3016,9 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     emojis_leg = []                  # emojis da palavra-chave (legenda com "emoji" ligado), em px de W x H
     if manter:                       # Destaq Cut: a mesma função que faz a legenda ao vivo da tela
         leg_proj = legenda_projeto.escrever(
-            corte, trechos_projeto, corte["_calc"], {v: (transcricoes.get(v) or {}).get("palavras") or [] for v in infos}, cfg,
+            corte, trechos_projeto, corte["_calc"],
+            {v: (transcricoes.get(v) or {}).get("palavras") or []
+             for v in [*infos, *(str(e.get("id")) for e in legenda_projeto.narracoes(corte))]}, cfg,
             ap_leg, {v: x.vertical for v, x in infos.items()}, pasta_trabalho / "legendas.ass",
             outras_por_video if memes.get("cor_por_voz", False) else None,
             lambda: (_inicios_planos(info_trechos), _rostos_no_tempo(info_trechos, ow, oh)))
