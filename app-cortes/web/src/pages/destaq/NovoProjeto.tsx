@@ -4,15 +4,17 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, CalendarClock, FolderOpen, MonitorPlay, Plus, ShieldCheck, Smartphone, UploadCloud } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { apiDestaq } from '../../api/destaq'
-import type { Formato } from '../../api/tiposDestaq'
-import { Aviso, Botao, Campo, Pagina, Segmentado, Selecao } from '../../components/ui'
+import type { Formato, ResumoProjeto } from '../../api/tiposDestaq'
+import { Aviso, Botao, Campo, Interruptor, Pagina, Segmentado, Selecao } from '../../components/ui'
 import { useCanais, useOpcoesCanal } from '../../lib/contexto'
 import { cx, duracaoLonga, plural } from '../../lib/formato'
+import { useDados } from '../../lib/hooks'
 import { AvisoRecusados, ListaVideos, OutrosJeitos, useVideosEscolhidos } from './EscolhaVideos'
 import type { Video } from './EscolhaVideos'
+import { AvisoCopia } from './AvisoCopia'
 import { escolherCopia } from './escolherVideos'
 
-interface Rascunho { videos: Video[]; naMao: boolean; formato: Formato | null; canal: string; nome: string }
+interface Rascunho { videos: Video[]; naMao: boolean; formato: Formato | null; canal: string; nome: string; igual: boolean }
 
 // ir a outra tela e voltar não perde o que já foi escolhido (só enquanto o app está aberto)
 let rascunho: Rascunho | null = null
@@ -32,7 +34,12 @@ export function NovoProjeto({ voltar }: { voltar: () => void }) {
   const [criando, setCriando] = useState(false)
 
   const canal = canalEscolhido || canais?.padrao || ''
-  useEffect(() => { rascunho = { videos: videos.filter((v) => v.estado === 'pronto'), naMao, formato: formatoEscolhido, canal: canalEscolhido, nome } }, [videos, naMao, formatoEscolhido, canalEscolhido, nome])
+  // "Começar igual ao último": o projeto mais novo do mesmo canal. Sem saber de que canal ele é, só com um canal no app
+  const { dados: lista } = useDados(apiDestaq.listar, [])
+  const [igual, setIgual] = useState(rascunho?.igual ?? false)
+  const ultimo = useMemo(() => (lista?.projetos ?? []).filter((p) => (p.canal === undefined ? (canais?.canais.length ?? 2) < 2 : (p.canal || canais?.padrao || '') === canal))
+    .reduce<ResumoProjeto | null>((m, p) => (!m || p.quando > m.quando ? p : m), null), [lista, canais, canal])
+  useEffect(() => { rascunho = { videos: videos.filter((v) => v.estado === 'pronto'), naMao, formato: formatoEscolhido, canal: canalEscolhido, nome, igual } }, [videos, naMao, formatoEscolhido, canalEscolhido, nome, igual])
   useEffect(() => { if (soltosNaLista.length) { const f = soltosNaLista; soltosNaLista = []; enviar(f) } }, [enviar])
 
   // ---------------------------------------------------------------- contas da tela
@@ -54,7 +61,7 @@ export function NovoProjeto({ voltar }: { voltar: () => void }) {
     setCriando(true); setErro('')
     try {
       const { id } = await apiDestaq.criar({
-        arquivos: v.arquivos, links: v.links, nome: nome.trim() || nomeSugerido, formato, canal,
+        arquivos: v.arquivos, links: v.links, nome: nome.trim() || nomeSugerido, formato, canal, ...(igual && ultimo ? { como: ultimo.id } : {}),
       })
       v.limpar(); setNome('')
       rascunho = null
@@ -81,6 +88,7 @@ export function NovoProjeto({ voltar }: { voltar: () => void }) {
         {v.elemento}
         <div className="grid items-start gap-5 min-[1000px]:grid-cols-[minmax(0,1fr)_300px] min-[1280px]:grid-cols-[minmax(0,1fr)_340px]">
           <section aria-label="Vídeos" className="min-w-0">
+            <AvisoCopia v={v} className="mb-4" />
             {videos.length === 0 ? (
               <div className={cx('rounded-card border border-dashed p-5 transition-colors min-[700px]:p-7', arrastando ? 'border-primario-borda bg-primario-fundo' : 'border-linha2 bg-painel')}>
                 <div className="flex flex-col items-center py-3 text-center">
@@ -127,6 +135,12 @@ export function NovoProjeto({ voltar }: { voltar: () => void }) {
               </Campo>
             )}
             <LinhaProtecoes canal={canal} />
+            {ultimo && (
+              <div className="mt-4 curta:mt-3 max-[999px]:[&_button]:min-h-11" data-igual>
+                <Interruptor compacto ligado={igual} mudar={setIgual} rotulo="Começar igual ao último"
+                  descricao={<>Usa a legenda, as pausas, a música do vídeo todo e o enquadramento de <span className="font-medium text-texto [overflow-wrap:anywhere]">{ultimo.nome}</span>. Textos e cortes, não.</>} />
+              </div>
+            )}
             <Campo rotulo="Nome (se quiser)" htmlFor="dc-nome" className="mt-4 curta:mt-3">
               <input id="dc-nome" className="campo max-[999px]:h-11" value={nome} maxLength={80} placeholder={nomeSugerido} autoComplete="off" onChange={(e) => setNome(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void comecar() }} />
             </Campo>

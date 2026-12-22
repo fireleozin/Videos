@@ -61,7 +61,7 @@ async () => {        // o que a 1.0 acrescentou às respostas
     const x = await op([{ op: 'fala.riscar', video: 'V1', inicio: 10, fim: 10.6, texto: 'x' }, { op: 'midia.inserir', video: 'V1', inicio: 20, origem: 'pronto', ref: 'fumaca', midia: 'imagem', nome: 'Fumaça' }])
     await new Promise((ok) => setTimeout(ok, x.voltar_em_s * 1000))
     const y = await A.estado('exemplo', x.projeto.rev), c = await chat('muda a cor da legenda'), z = await A.estado('exemplo', y.rev + 99), { pausas, ...daTela } = montarEdl(y.projeto, { fala })
-    return { fps: a.projeto.fps, tempo: [a, x, y, c, z].map((q) => q.tempo?.total_final), igual: JSON.stringify(daTela) === JSON.stringify(y.tempo), vazio: (await A.estado('exemplo', z.rev)).tempo, volta: x.voltar_em_s, antes: x.projeto.riscos[0].emenda ?? null, depois: y.projeto.riscos[0].emenda, item: y.projeto.itens[0] }
+    return { fps: a.projeto.fps, tempo: [a, x, y, c, z].map((q) => q.tempo?.total_final), igual: JSON.stringify(daTela) === JSON.stringify({ ...y.tempo, marca: undefined }), vazio: (await A.estado('exemplo', z.rev)).tempo, volta: x.voltar_em_s, antes: x.projeto.riscos[0].emenda ?? null, depois: y.projeto.riscos[0].emenda, item: y.projeto.itens[0] }
   })
   t.conferir('tempo ao lado do projeto, igual à conta da tela', r.fps === 30 && r.tempo.every((x) => x > 0) && r.igual && r.vazio === undefined, J([r.tempo, r.igual]))
   t.conferir('voltar_em_s: a emenda e o lugar do meme chegam depois', r.volta > 0 && r.antes === null && r.depois.length === 2 && r.item.pos.modo === 'auto' && r.item.pos.x_pct > 0 && r.item.pos.larg_pct > 0, J([r.volta, r.depois, r.item.pos]))
@@ -100,6 +100,18 @@ async () => {        // o que a 1.1 acrescentou
   t.conferir('ou perde o alvo, e o Gerar avisa', r.perdeu.estado === 'perdeu' && r.avisos.some((x) => /perdeu o alvo/.test(x)), J([r.perdeu.estado, r.avisos]))
   t.conferir('voltar_em_s vem no /estado até acabar', r.voltas.length >= 3 && r.voltas.every((x) => x > 0), J(r.voltas))
   r = await p.evaluate(async () => {
+    const id = (await A.abrir('exemplo')).projeto.desfoques[0].id, m = (x) => op([{ op: 'desfoque.mudar', id, ...x }]).then((y) => y.projeto.desfoques[0])
+    const curto = await m({ fim: 24 }), longo = await m({ fim: 30 }), outro = await op([{ op: 'desfoque.mudar', id, s: 22, area_no_quadro: { x: 0.5, y: 0.5, w: 0.1, h: 0.1 } }])
+    await op([{ op: 'placa.ignorar', video: 'V1', inicio: 1, fim: 2, x: 0.1, y: 0.1, w: 0.1, h: 0.1 }, { op: 'dado.ignorar', video: 'V1', inicio: 5, fim: 6 }]); const a = (await A.abrir('exemplo')).projeto
+    const v = await op([{ op: 'placa.voltar', id: a.placas_ignoradas[0].id }, { op: 'dado.voltar', id: a.dados_ignorados[0].id }]), volta = await A.desfazer('exemplo', outro.pedido.n, uid())
+    const s = await chat('blablabla'), n = await chat('quando eu falar trezelhos dá um zoom'), f = await A.responder('exemplo', n.pendencia, 'o1', '', uid()), leg = await chat('legenda maior')
+    return { curto, longo, outro: outro.projeto.desfoques[0], v: [v.recusadas.length, v.projeto.placas_ignoradas.length, v.projeto.dados_ignorados.length], volta: volta.projeto.desfoques.find((x) => x.id === id), s: [s.resposta.tipo, s.pendencia, s.resposta.opcoes], n: [n.resposta.tipo, n.resposta.opcoes], ir: [f.resposta, leg.resposta].map((x) => [x.tipo, x.ir_para]) }
+  })
+  t.conferir('mudar o borrão: encurta, estica e marca de novo pela rota', r.curto.estado === 'pronto' && r.curto.quadros.length > 10 && r.longo.estado === 'seguindo' && r.longo.quadros.length > 10 && r.outro.x === 0.5 && r.outro.s === 22 && r.outro.quadros.length === 2, J([r.curto, r.longo, r.outro]).slice(0, 300))
+  t.conferir('voltar a proteger; desfazer fora de ordem devolve o borrão de antes', J(r.v) === J([0, 0, 0]) && r.volta?.x === 0.1 && r.volta.fim === 30, J([r.v, r.volta]).slice(0, 300))
+  t.conferir('não entendi e não achei trazem até 3 caminhos', r.s[0] === 'nao_sei' && r.s[1] === null && r.s[2].length === 3 && r.n[0] === 'nao_achei' && r.n[1].length > 0 && r.n[1].length <= 3 && [...r.s[2], ...r.n[1]].every((o) => o.ops.length), J([r.s, r.n]))
+  t.conferir('todo "aplicado" diz para onde ir', r.ir.every(([x, y]) => x === 'aplicado' && !!y?.video && y.s >= 0), J(r.ir))
+  r = await p.evaluate(async () => {
     const cod = (x) => x.then(() => 200, (e) => [e.status, e.message]), texto = { uid: 'cheio', rev_base: 0, por: 'mao', grupo: null, ops: [{ op: 'texto.inserir', video: 'V1', inicio: 3, texto: 'UMA VEZ' }] }
     window.__destaq.discoCheio = true
     const a = await cod(A.ops('exemplo', texto)), b = await cod(chat('dá um zoom aqui')), ler = await cod(A.estado('exemplo', 0))
@@ -125,7 +137,7 @@ async () => {        // o que a 1.1 acrescentou
     const gerar = async (seguro) => { await A.gerar('exemplo', false, null, seguro); for (;;) { const y = (await A.estado('exemplo', 0)).render; if (y.estado !== 'gerando') return y.estado } }
     return { n, l: [l.apagados, l.projetos.some((y) => y.id === id)], x: x.projetos, l2: [l2.apagados, l2.projetos.some((y) => y.id === id)], g: [await gerar(false), await gerar(true)], aq: await A.aquecerDitado() }
   })
-  t.conferir('começar igual ao último', r.n.rev === 0 && r.n.regras[0]?.valor === '#FFD84D' && r.n.pausas.jeito === 'acelerar' && !r.n.pausas.excecoes.length && J(r.n.musicas.map((m) => m.faixa)) === J(['a.mp3']) && r.n.enquadramento.V2.modo === 'rosto' && !r.n.pedidos.length, J([r.n.rev, r.n.regras, r.n.pausas, r.n.musicas, r.n.enquadramento]))
+  t.conferir('começar igual ao último', r.n.rev === 0 && r.n.regras.some((x) => x.valor === '#FFD84D') && r.n.pausas.jeito === 'acelerar' && !r.n.pausas.excecoes.length && J(r.n.musicas.map((m) => m.faixa)) === J(['a.mp3']) && r.n.enquadramento.V2.modo === 'rosto' && !r.n.pedidos.length, J([r.n.rev, r.n.regras, r.n.pausas, r.n.musicas, r.n.enquadramento]))
   t.conferir('apagados: conta, lista com 30 dias e volta', J([r.l, r.l2]) === J([[1, false], [0, true]]) && r.x[0].dias === 30 && r.x[0].nome === 'Igual' && !!r.x[0].apagado_em, J([r.l, r.x, r.l2]))
   t.conferir('modo seguro termina o que travava; aquecer o ditado', J(r.g) === J(['erro', 'pronto']) && r.aq.ok, J(r.g)); await p.context().close()
   p = await pagina('cenario=destaq-fala-erro')

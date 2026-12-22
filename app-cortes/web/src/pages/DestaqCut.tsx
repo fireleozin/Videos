@@ -1,10 +1,10 @@
 // Destaq Cut: a lista de projetos e a tela de projeto novo (?novo=1). O editor é pages/destaq/Projeto.tsx.
 import { porcento } from '../lib/destaq/porcento'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, Clock, Loader2, Play, Plus, Search, Send, Trash2, X } from 'lucide-react'
+import { AlertTriangle, ChevronDown, ChevronUp, Clock, Loader2, Play, Plus, RotateCcw, Search, Send, Trash2, X } from 'lucide-react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { apiDestaq } from '../api/destaq'
-import type { ResumoProjeto } from '../api/tiposDestaq'
+import type { ProjetoApagado, ResumoProjeto } from '../api/tiposDestaq'
 import { useTrilha } from '../components/Layout'
 import { MenuMais } from '../components/MenuMais'
 import { Miniatura } from '../components/Midia'
@@ -50,7 +50,7 @@ function Lista({ comecar }: { comecar: () => void }) {
     if (!(await confirmar({ titulo: `Apagar "${p.nome}"?`, texto: 'Os vídeos originais não são apagados. O projeto fica 30 dias na lixeira antes de sumir de vez.', confirmar: 'Apagar projeto', perigo: true }))) return
     try {
       await apiDestaq.apagar(p.id)
-      setDados((d) => (d ? { projetos: d.projetos.filter((x) => x.id !== p.id) } : d))
+      setDados((d) => (d ? { ...d, projetos: d.projetos.filter((x) => x.id !== p.id), apagados: (d.apagados ?? 0) + 1 } : d))
       mostrar(`"${p.nome}" foi para a lixeira.`, () => void apiDestaq.restaurar(p.id).then(() => recarregar()).catch(toast.erro))
     } catch (e) { toast.erro(e) }
   }
@@ -85,9 +85,38 @@ function Lista({ comecar }: { comecar: () => void }) {
         )}
         {comBusca && !achados.length && <Vazio icone={Search} titulo={`Nenhum projeto com "${busca.trim()}"`} texto="Confira o nome ou limpe a busca." acao={<Botao onClick={() => setBusca('')}>Limpar a busca</Botao>} />}
         {achados.length > 0 && <ul className={GRADE} aria-label="Projetos">{achados.map((p) => <Projeto key={p.id} p={p} apagar={() => void apagar(p)} />)}</ul>}
+        {(dados?.apagados ?? 0) > 0 && <Apagados n={dados!.apagados!} voltou={recarregar} />}
       </Pagina>
       {elemento}
     </div>
+  )
+}
+/** A lixeira, no fim da lista: o que ainda dá para trazer de volta e quantos dias faltam. */
+function Apagados({ n, voltou }: { n: number; voltou: () => void }) {
+  const toast = useToast()
+  const [aberto, setAberto] = useState(false)
+  const [indo, setIndo] = useState<string | null>(null)
+  const { dados, erro, recarregar } = useDados(() => (aberto ? apiDestaq.apagados() : Promise.resolve(undefined)), [aberto, n])
+  async function trazer(p: ProjetoApagado) {
+    setIndo(p.id)
+    try { await apiDestaq.restaurar(p.id); toast.ok(`"${p.nome}" voltou para a lista.`); voltou() } catch (e) { toast.erro(e); void recarregar() } finally { setIndo(null) }
+  }
+  const some = (d: number) => (d <= 0 ? 'some hoje' : d === 1 ? 'some amanhã' : `some em ${d} dias`)
+  return (
+    <section className="mt-8" aria-label="Projetos apagados">
+      <Botao variante="fantasma" icone={Trash2} aria-expanded={aberto} className="max-[999px]:h-11" onClick={() => setAberto(!aberto)}>Apagados ({n}){aberto ? <ChevronUp className="h-4 w-4" aria-hidden /> : <ChevronDown className="h-4 w-4" aria-hidden />}</Botao>
+      {aberto && (erro && !dados ? <ErroCarregar compacto className="mt-3" titulo="Não consegui mostrar os apagados" erro={erro} tentar={recarregar} />
+        : !dados ? <Esqueleto className="mt-3 h-14" /> : (
+          <ul aria-label="Apagados" className="cartao mt-3 max-w-[640px] divide-y divide-linha overflow-hidden">
+            {dados.projetos.map((p) => (
+              <li key={p.id} className="flex items-center gap-3 px-4 py-2.5">
+                <span className="min-w-0 flex-1"><span className="block truncate text-[14px] font-medium text-texto" title={p.nome}>{p.nome}</span><span className="num block text-[12px] leading-4 text-texto2">{some(p.dias)}</span></span>
+                <Botao tam="sm" icone={RotateCcw} className="max-[999px]:!h-11" aria-label={`Trazer de volta ${p.nome}`} carregando={indo === p.id} disabled={indo !== null} onClick={() => void trazer(p)}>Trazer de volta</Botao>
+              </li>
+            ))}
+          </ul>
+        ))}
+    </section>
   )
 }
 const GRADE = 'grid grid-cols-1 gap-3 min-[700px]:grid-cols-[repeat(auto-fill,minmax(270px,1fr))] min-[700px]:gap-5'
@@ -145,6 +174,7 @@ function Convite({ comecar }: { comecar: () => void }) {
         <h2 className="text-balance text-[30px] font-extrabold leading-[1.1] tracking-[-0.035em] text-texto min-[1280px]:text-[38px]">Fale o que quer e o vídeo muda</h2>
         <p className="mt-3 max-w-[46ch] text-[15px] leading-6 text-texto2">Escolha os vídeos e vá pedindo a edição no chat, do seu jeito. O app não corta nada sozinho, e tudo dá para desfazer.</p>
         <Botao variante="primario" tam="lg" icone={Plus} className="mt-6" onClick={comecar}>Começar um projeto</Botao>
+        <p className="mt-3 max-w-[46ch] text-[13px] leading-5 text-texto2">Edite aqui no PC. Do celular, por enquanto, você manda os vídeos.</p>
       </div>
       <div aria-hidden className="flex items-center justify-center gap-4 rounded-2xl border border-linha bg-fundo p-5 min-[700px]:gap-6">
         <div className="flex min-w-0 max-w-[230px] flex-1 flex-col gap-2.5 text-[13px] leading-[18px]">

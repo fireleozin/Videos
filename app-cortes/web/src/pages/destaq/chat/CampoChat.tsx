@@ -5,6 +5,7 @@ import { ArrowUp, Info, Loader2, MapPin, MousePointer2, X } from 'lucide-react'
 import { apiDestaq } from '../../../api/destaq'
 import type { CorpoChat } from '../../../api/destaq'
 import { BotaoMicrofone } from '../../../components/CampoPedido'
+import type { Demora } from '../../../components/CampoPedido'
 import { useToast } from '../../../components/Toast'
 import { Botao, BotaoIcone, Interruptor } from '../../../components/ui'
 import { cx } from '../../../lib/formato'
@@ -18,6 +19,13 @@ import { aoDevolverFrase } from './perguntas'
 const MAX = 1500
 const semFoco = (e: React.MouseEvent) => e.preventDefault()
 type Agulha = CorpoChat['agulha']
+/** O app carrega o que usa para ouvir assim que o projeto abre, e solta depois de 10 min parado: quem fala não espera. */
+let aquecidoEm = 0
+function aquecer() {
+  if (Date.now() - aquecidoEm < 540000) return
+  aquecidoEm = Date.now()
+  void apiDestaq.aquecerDitado().catch(() => { aquecidoEm = 0 })
+}
 export interface CampoChatRef { focar: () => void }
 
 export const CampoChat = forwardRef<CampoChatRef, {
@@ -34,6 +42,8 @@ export const CampoChat = forwardRef<CampoChatRef, {
   /** recado do app sobre o que ouviu (gravação cortada, som baixo): fica até a pessoa mandar ou gravar de novo */
   const [recado, setRecado] = useState<string | null>(null)
   const [ouvindo, setOuvindo] = useState(false)
+  const [demora, setDemora] = useState<Demora | null>(null)
+  useEffect(aquecer, [id])
   // o que está no campo veio do microfone: é a hora de perguntar se da próxima vez pode ir direto
   const [falado, setFalado] = useState(false)
   // o ponto do vídeo de quando o microfone abriu: "aqui" é lá, mesmo que a pessoa ande com o vídeo depois
@@ -99,11 +109,11 @@ export const CampoChat = forwardRef<CampoChatRef, {
   }
 
   const microfone = (
-    <BotaoMicrofone grande destaque={heroi} soIcone={celular && !heroi} rotulo="Falar" transcrever={apiDestaq.ditado} aoAviso={setAviso}
-      aoComecar={() => { relogio.pausar(); setRecado(null); setOuvindo(true); const a = agulha(); prender(a && { video: a.video, s: a.s }) }}
+    <BotaoMicrofone grande destaque={heroi} soIcone={celular && !heroi} rotulo="Falar" transcrever={apiDestaq.ditado} aoAviso={setAviso} aoDemorar={setDemora}
+      aoComecar={() => { aquecer(); relogio.pausar(); setRecado(null); setOuvindo(true); const a = agulha(); prender(a && { video: a.video, s: a.s }) }}
       aoTerminar={() => setOuvindo(false)}
       aoTexto={(t, recadoDoApp) => {
-        setRecado(t.trim() ? recadoDoApp : recadoDoApp ?? 'Não ouvi nada. Fale mais perto do microfone.')
+        setRecado(t.trim() ? recadoDoApp : recadoDoApp ?? 'Não ouvi nada. Fale mais perto e tente de novo.')
         if (!t.trim()) return
         // com recado, a pessoa confere antes, mesmo com "mandar assim que eu falar"
         const vaiDireto = direto && !recadoDoApp
@@ -150,6 +160,11 @@ export const CampoChat = forwardRef<CampoChatRef, {
             className={cx('!absolute !px-0', celular ? 'bottom-px right-px' : 'bottom-1 right-1', celular ? '!h-11 !w-11' : 'h-9 w-9')} />
         </div>
       </div>
+      {demora && (
+        <div role="status" aria-label="Está demorando" className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[13px] text-texto"><span className="mr-1">Está demorando.</span>
+          <Botao tam="sm" onMouseDown={semFoco} onClick={demora.esperar}>Esperar</Botao>
+          <Botao tam="sm" onMouseDown={semFoco} onClick={() => { demora.escrever(); setTimeout(() => campo.current?.focus(), 60) }}>Escrever</Botao></div>
+      )}
       <div id="dc-chat-aviso" aria-live="polite" className="text-[12px] leading-4">
         {sobra > 0 ? <p className="mt-1 text-atencao"><Info className="mr-1 inline h-3.5 w-3.5 align-[-2px]" aria-hidden />Passou {sobra} {sobra === 1 ? 'letra' : 'letras'}. Mande em duas partes.</p>
           : aviso?.tipo === 'erro' ? <p role="alert" className="mt-1 text-atencao"><Info className="mr-1 inline h-3.5 w-3.5 align-[-2px]" aria-hidden />{aviso.texto}</p>

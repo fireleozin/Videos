@@ -79,6 +79,12 @@ conferir('passou do máximo: fica nele e avisa', r.projeto.itens[0].fim === 5 &&
 
 { const p = projeto(), q = aplicarNaTela(p, [{ op: 'placa.ignorar', video: 'V1', s: 3, ponto_no_quadro: { x: 0.4, y: 0.6 } }]); conferir('placa apontada na imagem: a tela não muda nem recusa', !q.recusadas.length && !q.alvos.length && q.projeto.placas_ignoradas === p.placas_ignoradas) }
 { const p = projeto(), q = aplicarNaTela(p, [{ op: 'desfoque.inserir', video: 'V1', s: 3, segue: true, motivo: 'placa', area_no_quadro: { x: 0.4, y: 0.6, w: 0.1, h: 0.1 } }]); conferir('borrão marcado na imagem: a tela não muda nem recusa', !q.recusadas.length && !q.alvos.length && q.projeto.desfoques === p.desfoques) }
+{ // mudar um borrão na tela: `quadros` é do lugar de antes, e a área apontada no quadro só o servidor resolve
+  const d = { id: 'd1', video: 'V1', inicio: 2, fim: 8, x: 0.1, y: 0.1, w: 0.2, h: 0.2, motivo: 'placa', s: 4, segue: true, estado: 'pronto', quadros: [[2, 0.1, 0.1, 0.2, 0.2]] }, p = projeto({ desfoques: [d] })
+  const m = (x) => aplicarNaTela(p, [{ op: 'desfoque.mudar', id: 'd1', ...x }]).projeto.desfoques[0]
+  conferir('mudar o borrão: encurtar guarda, esticar segue, outra área esquece o caminho', m({ fim: 6 }).estado === 'pronto' && m({ fim: 6 }).quadros === d.quadros && m({ fim: 9 }).estado === 'seguindo' && !!m({ fim: 9 }).quadros && m({ x: 0.3 }).estado === 'seguindo' && !m({ x: 0.3 }).quadros && !('s' in m({ segue: false })) && d.fim === 8)
+  const q = aplicarNaTela(p, [{ op: 'desfoque.mudar', id: 'd1', s: 5, area_no_quadro: { x: 0.4, y: 0.6, w: 0.1, h: 0.1 } }]); conferir('borrão marcado de novo na imagem: a tela não muda nem recusa', !q.recusadas.length && q.projeto.desfoques === p.desfoques)
+}
 { // pedaços de enquadramento: o projeto de entrada fica como era, e só o vídeo mexido muda de objeto
   const mover = (inicio, fim) => ({ op: 'enquadramento.definir', video: 'V1', modo: 'livre', x_pct: 30, y_pct: 50, escala: 2, inicio, fim })
   const p = projeto({ enquadramento: { V2: { modo: 'rosto' } } }), a = aplicarNaTela(p, [mover(2, 9)]).projeto, antes = JSON.stringify(a), b = aplicarNaTela(a, [mover(4, 6)]).projeto

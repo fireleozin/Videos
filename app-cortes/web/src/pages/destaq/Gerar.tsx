@@ -3,10 +3,11 @@
 import { porcento } from '../../lib/destaq/porcento'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { AlertTriangle, CheckCircle2, Clock, Eye, Moon, Play, RotateCcw, Send, Smartphone, Square, Tv, Wand2 } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Clock, Eye, Moon, Play, RotateCcw, Send, ShieldCheck, Smartphone, Square, Tv, Wand2 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { apiDestaq } from '../../api/destaq'
+import type { VideoPronto } from '../../api/destaq'
 import { useOferecerAbrirComWindows } from '../../components/FilaNoite'
 import { BotaoCelular } from '../../components/EnviarCelular'
 import { Video } from '../../components/Midia'
@@ -17,21 +18,40 @@ import { apiFila } from '../../api/fila'
 import { useApp, useCanais } from '../../lib/contexto'
 import { useDados } from '../../lib/hooks'
 import { cx, faltam } from '../../lib/formato'
+import { gravarGuardado, lerGuardado } from '../../lib/guardado'
+import { cortados, janelaFinal } from '../../lib/destaq/edl.ts'
 import type { ControleProjeto } from '../../lib/destaq/controle'
 import type { EstadoRender, PrevisaoGerar } from '../../api/tiposDestaq'
 import { Balao } from './Balao'
 import { useEditor } from './editor'
 import { BotaoReligar } from './EstadosEditor'
-import { duracao, fraseNaoBaixou, nomeItem } from './nomes'
+import { duracao, fraseNaoBaixou, mmssCurto, nomeItem, plural } from './nomes'
 import { BotoesNaoBaixou } from './paineis/NaoBaixou'
 
 type Situacao = 'nada' | 'fila' | 'gerando' | 'erro' | 'pronto' | 'antigo'
+/** A versão que está no vídeo pronto. Acabou de gerar: o andamento sabe antes do projeto, que só chega de novo quando muda. */
+function qualGerada(render: EstadoRender | null, rev: number, gerada: number | null): number | null {
+  return render?.estado === 'pronto' ? Math.max(gerada ?? 0, render.rev ?? rev) : gerada
+}
 function situacao(render: EstadoRender | null, rev: number, gerada: number | null): Situacao {
   if (render?.estado === 'gerando' || render?.estado === 'fila') return render.estado
   if (render?.estado === 'erro') return 'erro'
-  const da = gerada ?? (render?.estado === 'pronto' ? render.rev ?? rev : null)
+  const da = qualGerada(render, rev, gerada)
   return da === null ? 'nada' : da < rev ? 'antigo' : 'pronto'
 }
+type Indo = 'agora' | 'noite' | 'seguro' | null
+type Mandar = (noite: boolean, seguro?: boolean) => Promise<void>
+/** o vídeo pronto já tinha sido postado quando a pessoa mandou gerar outro: `rev` = o que estava pronto */
+interface Postado { rev: number; quando?: string }
+const chavePostado = (id: string) => `destaq-postado:${id}`
+const jaPostado = (v: VideoPronto | null) => !!v && (!!v.postado || Object.values(v.postado_em ?? {}).some(Boolean))
+/** A versão que está pronta agora veio depois de uma que já foi postada? */
+function versaoNova(id: string, gerada: number | null): Postado | null {
+  const x = gerada === null ? null : lerGuardado<Postado | null>(chavePostado(id), null)
+  return x && gerada! > x.rev ? x : null
+}
+const diaMes = (iso?: string) => { const d = iso ? new Date(iso) : null; return d && !isNaN(+d) ? ` em ${d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}` : '' }
+
 /** espera as últimas mudanças chegarem ao app: o vídeo tem de sair com elas */
 function tudoSalvo(c: ControleProjeto): Promise<boolean> {
   const ok = () => c.ler().salvar === 'salvo' && !c.ler().pendentes
@@ -69,6 +89,7 @@ export function BotaoGerar() {
     const acabou = antes.current === 'gerando' && !comPainel.current
     if (acabou && render?.estado === 'pronto') {
       if ((render.rev ?? projeto.rev) < projeto.rev) avisarPronto('Vídeo pronto, sem o que você mudou depois.', () => void mandar(false), { rotulo: 'Gerar de novo', icone: RotateCcw })
+      else if (versaoNova(projeto.id, qualGerada(render, projeto.rev, projeto.rev_gerada))) avisarPronto('Versão nova pronta. A de antes já foi postada.', () => setAberto(true), { rotulo: 'Ver', icone: Eye })
       else avisarPronto('Vídeo pronto. Está em Publicar e aqui no projeto.', () => setAssistindo(true), { rotulo: 'Assistir', icone: Play })
     }
     if (acabou && render?.estado === 'erro') toast.erro('O vídeo não saiu. Clique em "Não gerou" para ver o motivo.')
@@ -150,7 +171,7 @@ function PainelGerar({ s, pct, fechar, assistir }: { s: Situacao; pct: number; f
             <p className="num mt-2 text-[13px] text-texto2"><span className="font-medium text-texto">{pct}%</span>{faltam(render?.eta_s) && ` · ${faltam(render?.eta_s)!.replace('~', 'uns ')}`}</p>
           </>
         ) : <p className="mt-1.5 text-[13px] leading-5 text-texto2">{render?.mensagem || 'Começa assim que chegar a vez dele.'}</p>}
-        <p className="mt-3 text-[13px] leading-5 text-texto2">{s === 'fila' ? 'Pode continuar mexendo. Deixe o app aberto e o PC na tomada.' : 'Pode continuar mexendo ou fechar esta tela: o app avisa quando terminar.'}</p>
+        <p className="mt-3 text-[13px] leading-5 text-texto2">{s === 'fila' ? `${ENTRA_TUDO} Deixe o app aberto e o PC na tomada.` : 'Pode continuar mexendo ou fechar esta tela: o app avisa quando terminar.'}</p>
         {mudou && <Aviso className="mt-3" titulo="Você mudou coisas depois de mandar gerar">Este vídeo sai como estava antes. Quando ele terminar, é só gerar de novo.</Aviso>}
         <div className="mt-4 flex flex-wrap justify-end gap-2">
           <Botao className={alto} icone={Square} carregando={parando} disabled={indo !== null} onClick={() => void parar(s === 'fila')}>{s === 'fila' ? 'Tirar da fila' : 'Parar'}</Botao>
@@ -159,13 +180,14 @@ function PainelGerar({ s, pct, fechar, assistir }: { s: Situacao; pct: number; f
       </>
     )
   }
+  const nova = s === 'pronto' ? versaoNova(id, qualGerada(render, projeto.rev, projeto.rev_gerada)) : null
   if (s === 'pronto') return (
     <>
-      <Titulo icone={CheckCircle2}>Vídeo pronto</Titulo>
-      <p className="mt-1.5 text-[13px] leading-5 text-texto2">Está em Publicar e aqui no projeto. Se mudar alguma coisa aqui, dá para gerar de novo.</p>
+      <Titulo icone={CheckCircle2}>{nova ? 'Versão nova pronta' : 'Vídeo pronto'}</Titulo>
+      <p className="mt-1.5 text-[13px] leading-5 text-texto2">{nova ? `A de antes já foi postada${diaMes(nova.quando)}. Esta só vai para as redes se você publicar de novo.` : 'Está em Publicar e aqui no projeto. Se mudar alguma coisa aqui, dá para gerar de novo.'}</p>
       <div className="mt-4 flex flex-wrap justify-end gap-2">
         <Botao icone={Eye} className={alto} onClick={() => { fechar(); nav(linkVideo(id)) }}>Ver o vídeo</Botao>
-        <Botao variante="primario" icone={Send} className={alto} onClick={() => nav(linkPublicar(id))}>Publicar</Botao>
+        <Botao variante="primario" icone={Send} className={alto} onClick={() => nav(linkPublicar(id))}>{nova ? 'Publicar de novo' : 'Publicar'}</Botao>
       </div>
     </>
   )
@@ -197,18 +219,21 @@ function AntesDeGerar({ fechar, ...b }: { s: Situacao; fechar: () => void } & Re
 }
 
 function useMandarGerar() {
-  const { id, controle } = useEditor()
+  const { id, controle, projeto, render } = useEditor()
   const toast = useToast()
   const oferecer = useOferecerAbrirComWindows()
-  const [indo, setIndo] = useState<'agora' | 'noite' | null>(null)
+  const [indo, setIndo] = useState<Indo>(null)
   const ocupado = useRef(false)
-  async function mandar(aNoite: boolean) {
+  async function mandar(aNoite: boolean, seguro = false) {
     if (ocupado.current) return
     ocupado.current = true
-    setIndo(aNoite ? 'noite' : 'agora')
+    setIndo(aNoite ? 'noite' : seguro ? 'seguro' : 'agora')
     try {
       if (!(await tudoSalvo(controle))) { toast.erro('Suas últimas mudanças ainda não chegaram ao app. Espere um pouco e tente de novo.'); return }
-      await apiDestaq.gerar(id, aNoite)
+      // gerar por cima de um vídeo já postado: quando o novo ficar pronto, a tela lembra disso
+      const era = qualGerada(render, projeto.rev, projeto.rev_gerada), v = era === null ? null : await apiDestaq.pronto(id).catch(() => null)
+      if (era !== null && jaPostado(v)) gravarGuardado(chavePostado(id), { rev: era, quando: v?.postado_quando } satisfies Postado)
+      await apiDestaq.gerar(id, aNoite, null, seguro)
       await controle.consultar()
       if (aNoite) await oferecer()
     } catch (e) { toast.erro(e) } finally { ocupado.current = false; setIndo(null) }
@@ -235,10 +260,11 @@ function useParar() {
   return { parar, parando }
 }
 
+const ENTRA_TUDO = 'Entra tudo o que você mudar até o vídeo começar a ser montado.'
 const uns = (s: number) => { const m = Math.round(s / 60); return m < 1 ? 'menos de 1 min' : m === 1 ? '1 min' : m < 60 ? `uns ${m} min` : `umas ${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}` }
 
 /** Quanto leva, se tem vídeo na frente e quando é "à noite". */
-function Tempo({ previsao }: { previsao?: PrevisaoGerar }) {
+function Tempo({ previsao, semNoite }: { previsao?: PrevisaoGerar; semNoite?: boolean }) {
   const { id } = useEditor()
   const { atividade } = useApp()
   const { dados: noite } = useDados(() => apiFila.ver(), [])
@@ -251,25 +277,28 @@ function Tempo({ previsao }: { previsao?: PrevisaoGerar }) {
   return (
     <ul className="num mt-4 space-y-1.5 text-[13px] leading-[18px] text-texto2" aria-label="Quanto tempo leva">
       <li className="flex gap-2"><Clock className="mt-px h-4 w-4 shrink-0" aria-hidden />{agora}</li>
-      <li className="flex gap-2"><Moon className="mt-px h-4 w-4 shrink-0" aria-hidden />À noite: começa {noite?.comeca ?? 'de madrugada'}, com o PC ligado e o app aberto.</li>
+      {!semNoite && <li className="flex gap-2"><Moon className="mt-px h-4 w-4 shrink-0" aria-hidden />À noite: começa {noite?.comeca ?? 'de madrugada'}, com o PC ligado e o app aberto.</li>}
     </ul>
   )
 }
 
-function Botoes({ s, mandar, indo, previsao }: { s: Situacao; previsao?: PrevisaoGerar; mandar: (noite: boolean) => Promise<void>; indo: 'agora' | 'noite' | null }) {
+function Botoes({ s, mandar, indo, previsao }: { s: Situacao; previsao?: PrevisaoGerar; mandar: Mandar; indo: Indo }) {
   const { edl, salvar, ocupado, largura } = useEditor()
   const celular = largura === 'celular'
   const semVideo = edl.total_final <= 0, fechado = salvar === 'esperando_app'
   return (
     <>
-      {!semVideo && !fechado && <Tempo previsao={previsao} />}
-      <div className="mt-4 flex flex-wrap justify-end gap-2">
-        <Botao icone={Moon} className={cx(celular && '!h-11 flex-1')} disabled={semVideo || fechado || indo === 'agora'} carregando={indo === 'noite'} onClick={() => void mandar(true)}>Gerar à noite</Botao>
-        <Botao variante="primario" icone={s === 'erro' ? RotateCcw : Wand2} className={cx(celular && '!h-11 flex-1')} disabled={semVideo || fechado || indo === 'noite'} carregando={indo === 'agora'} onClick={() => void mandar(false)}>
+      {!semVideo && !fechado && <Tempo previsao={previsao} semNoite={s === 'erro'} />}
+      <div className={cx('mt-4 flex flex-wrap justify-end', s === 'erro' ? 'gap-1.5 [&>button]:px-3' : 'gap-2')}>
+        {/* deu erro: o outro jeito de tentar entra no lugar do "à noite", que erraria igual */}
+        {s === 'erro' ? <Botao icone={ShieldCheck} className={cx(celular && '!h-11 flex-1')} disabled={semVideo || fechado || indo === 'agora'} carregando={indo === 'seguro'} onClick={() => void mandar(false, true)}>Gerar no modo seguro</Botao>
+          : <Botao icone={Moon} className={cx(celular && '!h-11 flex-1')} disabled={semVideo || fechado || indo === 'agora'} carregando={indo === 'noite'} onClick={() => void mandar(true)}>Gerar à noite</Botao>}
+        <Botao variante="primario" icone={s === 'erro' ? RotateCcw : Wand2} className={cx(celular && '!h-11 flex-1')} disabled={semVideo || fechado || indo === 'noite' || indo === 'seguro'} carregando={indo === 'agora'} onClick={() => void mandar(false)}>
           {s === 'erro' ? 'Tentar de novo' : s === 'antigo' ? 'Gerar de novo' : 'Gerar agora'}
         </Botao>
       </div>
-      <p className="mt-2.5 text-right text-[12px] leading-4 text-texto3">{semVideo ? 'Não sobrou vídeo para gerar: devolva algum pedaço.' : fechado ? (ocupado ? 'O app está ocupado. Dá para gerar assim que as suas mudanças entrarem.' : 'O app está fechado. Abra pelo atalho Destaq para gerar.') : 'Dá para continuar mexendo ou fechar esta tela enquanto gera.'}</p>
+      {s === 'erro' && !semVideo && !fechado && <p className="mt-2.5 text-[13px] leading-[18px] text-texto2"><span className="font-medium text-texto">Modo seguro:</span> usa só o processador e demora mais. Tudo o que você pôs continua no vídeo.</p>}
+      <p className="mt-2.5 text-[12px] leading-4 text-texto2">{semVideo ? 'Não sobrou vídeo para gerar: devolva algum pedaço.' : fechado ? (ocupado ? 'O app está ocupado. Dá para gerar assim que as suas mudanças entrarem.' : 'O app está fechado. Abra pelo atalho Destaq para gerar.') : ENTRA_TUDO}</p>
     </>
   )
 }
@@ -308,6 +337,7 @@ function Resumo({ fechar, avisos: doApp }: { fechar: () => void; avisos: string[
         <Dado nome="Formato">{vertical ? <Smartphone className="h-4 w-4 text-texto2" aria-hidden /> : <Tv className="h-4 w-4 text-texto2" aria-hidden />}{vertical ? 'Em pé' : 'Deitado'}<span className="num text-[13px] font-normal text-texto2">{vertical ? '9:16' : '16:9'}</span></Dado>
       </dl>
       {curto && <Aviso tipo="alerta" className="mt-3" titulo="Curto para o TikTok pagar">Neste canal o vídeo precisa passar de 65 segundos, e este tem {duracao(edl.total_final)}.</Aviso>}
+      <OQueVai fechar={fechar} />
       {fora.length + avisos.length > 0 && (
         <section className="mt-4">
           <h4 className="flex items-center gap-1.5 text-[13px] font-medium text-texto"><AlertTriangle className="h-4 w-4 text-atencao" aria-hidden />{fora.length ? 'O que não vai entrar' : 'Antes de gerar'}</h4>
@@ -318,6 +348,34 @@ function Resumo({ fechar, avisos: doApp }: { fechar: () => void; avisos: string[
         </section>
       )}
     </>
+  )
+}
+/** O que entra no vídeo, tirado do projeto: tocar numa linha leva ao lugar. */
+function OQueVai({ fechar }: { fechar: () => void }) {
+  const { projeto, edl, relogio, largura } = useEditor()
+  const textos = projeto.itens.flatMap((i) => { const j = i.tipo === 'texto' && i.ligado ? janelaFinal(edl, i) : null; return j ? [{ id: i.id, texto: (i.texto ?? '').replace(/\s+/g, ' '), em: j[0] }] : [] }).sort((a, b) => a.em - b.em)
+  const musicas = projeto.musicas.flatMap((m) => { const j = m.ligado ? janelaFinal(edl, m) : null; return j ? [{ id: m.id, nome: m.nome || 'Música', em: j[0] }] : [] })
+  const cortes = cortados(projeto, edl), tirou = cortes.reduce((s, c) => s + c.fim - c.inicio, 0)
+  const legenda = projeto.regras.find((r) => r.chave === 'legenda.ligada')?.valor !== false
+  const MOSTRA = 3, linhas: { chave: string; nome: string; texto: string; em?: number }[] = [
+    ...textos.slice(0, MOSTRA).map((x) => ({ chave: x.id, nome: 'Texto', texto: `“${x.texto}”`, em: x.em })),
+    ...(textos.length > MOSTRA ? [{ chave: 'mais', nome: '', texto: `e mais ${plural(textos.length - MOSTRA, 'texto', 'textos')}` }] : []),
+    ...musicas.map((x) => ({ chave: x.id, nome: 'Música', texto: x.nome, em: x.em })),
+    ...(cortes.length ? [{ chave: 'cortes', nome: 'Saiu', texto: `${plural(cortes.length, 'pedaço', 'pedaços')}, ${duracao(tirou)}`, em: cortes[0].final }] : []),
+    { chave: 'legenda', nome: 'Legenda', texto: legenda ? 'ligada' : 'desligada' },
+  ]
+  const alto = largura === 'celular' ? 'min-h-11' : 'min-h-8'
+  return (
+    <section className="mt-4" aria-label="O que vai no vídeo">
+      <h4 className="text-[13px] font-medium text-texto">O que vai no vídeo</h4>
+      <ul className="mt-1">
+        {linhas.map((x) => {
+          const miolo = <><span className="w-14 shrink-0 text-texto2">{x.nome}</span><span className="min-w-0 flex-1 truncate text-texto">{x.texto}</span>{x.em !== undefined && <span className="num shrink-0 text-texto2">{mmssCurto(x.em)}</span>}</>
+          return <li key={x.chave}>{x.em === undefined ? <span className="flex min-h-8 items-center gap-2 text-[13px]">{miolo}</span>
+            : <button type="button" title="Ir para este ponto" onClick={() => { relogio.pausar(); relogio.ir(x.em! + 0.05); fechar() }} className={cx('-mx-2 flex w-[calc(100%+16px)] items-center gap-2 rounded-lg px-2 text-left text-[13px] hover:bg-painel2', alto)}>{miolo}</button>}</li>
+        })}
+      </ul>
+    </section>
   )
 }
 const Dado = ({ nome, children }: { nome: string; children: ReactNode }) => (

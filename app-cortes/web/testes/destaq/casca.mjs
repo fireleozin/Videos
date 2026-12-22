@@ -69,12 +69,12 @@ async () => {        // ocupado na hora de abrir: abre sozinho
   t.conferir('ocupado ao abrir: ainda "abrindo", sem tela de erro', await p.getByRole('status', { name: 'Abrindo o projeto' }).count() === 1 && !(await p.getByText('Não consegui abrir este projeto').count()))
   await p.getByText('O projeto abre sozinho assim que der').waitFor({ timeout: 9000 }); t.conferir('demorou: diz, e abre sozinho', await p.waitForSelector('.dc-grade', { timeout: 9000 }).then(() => true, () => false)); await p.context().close()
 },
-async () => {        // 500: tenta algumas vezes; depois avisa, guarda, e a pessoa decide. 4xx de verdade sai da fila com aviso
+async () => {        // 500: repete uma vez (contrato, seção 9.2); depois avisa, guarda, e a pessoa decide. 4xx de verdade sai da fila com aviso
   const p = await t.editor({ rota: G }), n = async () => (await projeto(p)).trechos.length, antes = await n()
-  await responderErro(p, 'ops', 500, 2, 'Algo deu errado aqui.'); await dividir(p); await p.waitForTimeout(300); t.conferir('500 duas vezes: entra sozinha', await salvou(p) && await n() === antes + 1)
+  await responderErro(p, 'ops', 500, 1, 'Algo deu errado aqui.'); await dividir(p); await p.waitForTimeout(300); t.conferir('500 uma vez: repete e entra sozinha', await salvou(p) && await n() === antes + 1 && await p.evaluate(() => window.__pedidos) === 2, `${await p.evaluate(() => window.__pedidos)} idas`)
   await responderErro(p, 'ops', 500, 99, 'Algo deu errado aqui.'); await dividir(p); await faixa(p, 'naoentrou').waitFor({ timeout: 12000 })
   const idas = await p.evaluate(() => window.__pedidos); await p.waitForTimeout(1500)
-  t.conferir('500 sempre: para de tentar, avisa e não perde', idas === 4 && await p.evaluate(() => window.__pedidos) === 4 && await fila(p) === 1 && !(await p.locator('.dc-topo').getByText('Salvo', { exact: true }).count()), `${idas} idas, ${await fila(p)} guardada`); await t.foto(p, 'nao-entrou')
+  t.conferir('500 sempre: para de tentar, avisa e não perde', idas === 2 && await p.evaluate(() => window.__pedidos) === 2 && await fila(p) === 1 && !(await p.locator('.dc-topo').getByText('Salvo', { exact: true }).count()), `${idas} idas, ${await fila(p)} guardada`); await t.foto(p, 'nao-entrou')
   await responderErro(p, 'ops', 500, 0); await faixa(p, 'naoentrou').getByRole('button', { name: 'Tentar de novo' }).click(); t.conferir('500: "Tentar de novo" guarda', await salvou(p) && await n() === antes + 2 && await fila(p) === 0, `${antes} -> ${await n()}`)
   await responderErro(p, 'ops', 500, 99); await dividir(p); await faixa(p, 'naoentrou').waitFor({ timeout: 12000 }); await responderErro(p, 'ops', 500, 0); await faixa(p, 'naoentrou').getByRole('button', { name: 'Desistir dela' }).click(); await p.waitForTimeout(500)
   t.conferir('500: "Desistir dela" destrava o resto', await salvou(p) && await n() === antes + 2 && await fila(p) === 0)
@@ -106,9 +106,57 @@ async () => {        // a conta do tempo é a do app quando não há nada a cami
   await dividir(p); await salvou(p); await p.waitForTimeout(4000); const k = await p.evaluate(() => window.__estados); t.conferir('voltar_em_s no /estado: segue perguntando até sumir', k === 3, k); await p.context().close()
 },
 ]
+// a janela útil do contrato (seção 14): o quadro em pé e a linha do tempo com duas faixas, como o projeto nasce
+const QUADRO = [[1366, 688, 230, 410, 150], [1093, 534, 150, 270, 130], [1280, 640, 205, 365, 150], [1920, 1000, 340, 600, 220]]
+const medir = (p) => p.evaluate(() => { const r = (x) => { const q = document.querySelector(x).getBoundingClientRect(); return [q.width, q.height].map((v) => Math.round(v * 10) / 10) }; return { quadro: r('.dc-quadro'), linha: r('.dc-linha')[1] } })
+const layout = [
+...QUADRO.map(([largura, altura, l, a, linha]) => async () => {
+  const p = await t.editor({ largura, altura, rota: EX + '?cenario=destaq-limpo' }), m = await medir(p), v = await vazando(p), nome = `${largura}x${altura}`
+  t.conferir(`${nome}: vídeo em pé com ${l}x${a} ou mais`, m.quadro[0] >= l && m.quadro[1] >= a && !v.length, `quadro ${m.quadro.join('x')}, linha do tempo ${m.linha} ${v.join(' ')}`)
+  t.conferir(`${nome}: a linha do tempo nasce com duas faixas`, Math.abs(m.linha - linha) <= 2 && await p.locator('.dc-linha [data-linha] [role="group"]').count() === 2, m.linha); await t.foto(p, `nasce-${largura}`)
+  // preparando: o aviso mora na barra e não tira altura do vídeo
+  const q = await t.editor({ largura, altura, rota: EX + '?cenario=destaq-preparando' }), n = await medir(q)
+  t.conferir(`${nome}: o preparo não tira altura do vídeo`, n.quadro.join() === m.quadro.join() && await q.locator('[data-barra-previa] [data-faixa="preparando"]').isVisible() && !(await vazando(q)).length, n.quadro.join('x')); await t.foto(q, `preparando-${largura}`); await q.context().close()
+  if (largura >= 1280) t.conferir(`${nome}: o painel da esquerda abre em Fala`, await p.locator('#dc-aba-fala').getAttribute('aria-selected') === 'true')
+  await p.context().close()
+}),
+async () => {        // a linha do tempo cresce com o que entra, até 40%; a divisória vai de 120 px a 60%, e fica lembrada
+  const p = await t.editor({ rota: EX + '?cenario=destaq-limpo' }), alt = async () => (await medir(p)).linha, a0 = await alt()
+  const por = (ops) => p.evaluate(async (ops) => { const { apiDestaq } = await import('/src/api/destaq.ts'); await apiDestaq.ops('exemplo', { uid: 'l' + Math.random(), rev_base: 0, por: 'mao', grupo: null, ops }); window.dispatchEvent(new Event('focus')); await new Promise((ok) => setTimeout(ok, 500)) }, ops)
+  await por([{ op: 'texto.inserir', video: 'V1', inicio: 3, fim: 5, texto: 'UM' }]); const a1 = await alt()
+  await por(Array.from({ length: 5 }, (_, k) => ({ op: 'texto.inserir', video: 'V1', inicio: 3, fim: 6, texto: 'T' + k })).concat([{ op: 'efeito.inserir', tipo: 'zoom', video: 'V1', inicio: 3, fim: 5 }, { op: 'midia.inserir', video: 'V1', inicio: 3, fim: 5, origem: 'meme', ref: 'risada1', midia: 'som', nome: 'Risada' }, { op: 'desfoque.inserir', video: 'V1', inicio: 3, fim: 6, x: .1, y: .1, w: .2, h: .2 }])); const a2 = await alt()
+  t.conferir('linha do tempo cresce com o que entra e para em 40%', a1 > a0 + 10 && a2 > a1 && a2 <= 688 * 0.4 + 1, `${a0} -> ${a1} -> ${a2}`); await t.foto(p, 'linha-cresceu')
+  const d = p.getByRole('separator', { name: 'Altura da linha do tempo' }), puxar = async (dy) => { const b = await d.boundingBox(), x = b.x + b.width / 2, y = b.y + b.height / 2; await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x, y + dy, { steps: 5 }); await p.mouse.up(); await p.waitForTimeout(150); return alt() }
+  const alto = await puxar(-600), baixo = await puxar(600); t.conferir('a divisória vai de 120 px a 60%', Math.abs(alto - 688 * 0.6) <= 1 && Math.abs(baixo - 120) <= 1, `${alto} e ${baixo}`)
+  await p.reload(); await p.waitForSelector('.dc-grade'); await p.waitForTimeout(400); t.conferir('a altura escolhida fica lembrada', Math.abs(await alt() - 120) <= 1, await alt())
+  await p.getByRole('separator', { name: 'Altura da linha do tempo' }).dblclick(); await p.waitForTimeout(150); t.conferir('dois cliques: volta a crescer sozinha', await alt() >= 150, await alt()); await p.context().close()
+},
+async () => {        // celular: topo de 48, prévia de 24% no chat e 36% nas outras; o preparo cabe na barra
+  for (const [largura, altura] of [[390, 844], [360, 640], [844, 390]]) {
+    const p = await t.editor({ largura, altura, dedo: true, rota: EX + '?cenario=destaq-preparando' }), nome = `${largura}x${altura}`, r = (x) => p.evaluate((x) => document.querySelector(x).getBoundingClientRect().height, x)
+    const b = await p.locator('[data-barra-previa] [data-faixa="preparando"] button').boundingBox(), topo = await r('.dc-topo'); await t.foto(p, `preparo-celular-${largura}`)
+    t.conferir(`${nome}: o preparo cabe na barra, com 44 px`, b.height >= 44 && b.width >= 44 && Math.round(topo) === 48 && !(await vazando(p)).length && await p.evaluate(() => [...document.querySelectorAll('[data-barra-previa] button')].every((b) => !b.offsetWidth || b.getBoundingClientRect().right <= document.querySelector('.dc-video').getBoundingClientRect().right)), `${b.width}x${b.height}, topo ${topo} ${(await vazando(p)).join(' ')}`)
+    await p.locator('[data-barra-previa] [data-faixa="preparando"] button').tap(); await p.waitForTimeout(200)
+    t.conferir(`${nome}: tocar explica o preparo`, await p.getByRole('dialog').getByText('Já dá para editar e pedir no chat.').isVisible()); await t.foto(p, `preparo-explica-${largura}`); await p.keyboard.press('Escape')
+    if (largura === 390) { const chat = await r('.dc-tela'); await p.locator('#dc-aba-fala').click(); await p.waitForTimeout(200); const fala = await r('.dc-tela'); t.conferir('390x844: prévia com 24% no chat e 36% nas outras', Math.abs(chat - 844 * 0.24) < 2 && Math.abs(fala - 844 * 0.36) < 2, `${chat} e ${fala}`) }
+    await p.context().close()
+  }
+},
+async () => {        // /estado leva onde a pessoa está e a marca da conta; veio só a conta: usa e busca de novo a legenda e a fala
+  const p = await t.editor({ rota: EX + '?cenario=destaq-limpo' })
+  await p.evaluate(async () => { const { apiDestaq } = await import('/src/api/destaq.ts'); window.__idas = []; for (const k of ['estado', 'fala', 'legenda']) { const certo = apiDestaq[k]; apiDestaq[k] = async (...a) => { window.__idas.push([k, ...a.slice(1)]); const r = await certo(...a); if (k === 'estado' && window.__conta) { r.projeto = null; const u = (r.tempo = structuredClone(window.__conta)).passadas.at(-1), m = r.tempo.montagem.at(-1); m.fim -= 5; u.ate -= 5; r.tempo.total_montado -= 5; r.tempo.total_final -= 5; r.tempo.marca = 'nova'; window.__conta = null } return r } } })
+  await p.evaluate(() => { window.__previa.ir(90); window.dispatchEvent(new Event('focus')) }); await p.waitForTimeout(500)
+  const [a] = (await p.evaluate(() => window.__idas)).filter((x) => x[0] === 'estado'); t.conferir('/estado diz onde a pessoa está e a marca da conta', a?.[2]?.video === 'V2' && Math.abs(a[2].s - 8) < 0.1 && typeof a[3] === 'string' && a[3].length > 2, JSON.stringify(a))
+  t.conferir('/estado chega ao app com "em"', await p.evaluate(() => window.__destaq.em) === 'V2:8', await p.evaluate(() => window.__destaq.em))
+  const antes = await p.evaluate(() => window.__previa.duracao)
+  await p.evaluate(async () => { window.__conta = (await (await import('/src/api/destaq.ts')).apiDestaq.abrir('exemplo')).tempo; window.__idas = []; window.dispatchEvent(new Event('focus')) }); await p.waitForTimeout(900)
+  const idas = await p.evaluate(() => window.__idas.map((x) => x[0])), d = await p.evaluate(() => window.__previa.duracao); t.conferir('veio só a conta: ela vale já', Math.abs(antes - d - 5) < 0.05, `${antes} -> ${d}`); t.conferir('veio só a conta: busca de novo a legenda e a fala', idas.filter((x) => x === 'fala').length === 1 && idas.filter((x) => x === 'legenda').length === 1, idas.join())
+  await p.evaluate(() => { window.__idas = []; window.dispatchEvent(new Event('focus')) }); await p.waitForTimeout(500); t.conferir('a marca nova vai na pergunta seguinte', (await p.evaluate(() => window.__idas[0]))?.[3] === 'nova'); await p.context().close()
+},
+]
 if (process.env.SO === 'ocupado') { await emParalelo(ocupados, 3); await t.fim() }
-await emParalelo([
-...ocupados,
+if (process.env.SO === 'layout') { await emParalelo(layout, 3); await t.fim() }
+const resto = [
 ...[[1366, 688], [1920, 1000], [1093, 534], [390, 844], [360, 640]].map(([largura, altura]) => async () => {
   const p = await t.editor({ largura, altura, dedo: largura < 500 })
   const v = await vazando(p)
@@ -333,5 +381,9 @@ async () => {        // no Destaq Cut o botão do menu começa um projeto; nas o
   await p.locator('aside').getByRole('button', { name: /Projeto novo/ }).click(); await p.waitForTimeout(300)
   t.conferir('menu: Projeto novo abre a tela dele', /destaq-cut\?.*novo=1/.test(p.url()), p.url()); await p.context().close()
 },
-], 3)
+]
+// SO=ocupado | layout | resto (ou resto:1/3, resto:2/3…: só aquela parte)
+const [, parte, de] = /^resto(?::(\d+)\/(\d+))?$/.exec(process.env.SO ?? '') ?? []
+if (process.env.SO) await emParalelo(parte ? resto.filter((_, k) => k % Number(de) === Number(parte) - 1) : resto, 3)
+else await emParalelo([...layout, ...ocupados, ...resto], 3)
 await t.fim()

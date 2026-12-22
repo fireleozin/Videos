@@ -1,13 +1,15 @@
 // A barra embaixo do vídeo: tocar, tempo, volume, áreas do TikTok, foco e tela cheia.
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { ChevronDown, Eye, GanttChart, Maximize, Minimize, MoreHorizontal, Pause, Play, Volume1, Volume2, VolumeX } from 'lucide-react'
+import { ChevronDown, Eye, GanttChart, Maximize, Minimize, MoreHorizontal, Move, Pause, Play, Volume1, Volume2, VolumeX } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { Botao, BotaoIcone, Deslizante, Interruptor } from '../../../components/ui'
 import { cx, mmss } from '../../../lib/formato'
 import { Balao } from '../Balao'
 import { useEditor } from '../editor'
 import { Colocar } from '../Colocar'
+import { AvisoBarra } from './AvisoBarra'
+import type { Aviso } from './avisos'
 import { SeloProtecoes } from '../EstadosEditor'
 import { BotaoNome } from '../linha/BotaoNome'
 import { mmssd } from '../nomes'
@@ -44,9 +46,9 @@ export function BotaoTocar({ tocando, rotulo, desligado, aoTocar }: { tocando: b
   )
 }
 
-interface Props { volume: number; setVolume: (v: number) => void; zonas: boolean; setZonas: (v: boolean) => void; cheia: boolean; setCheia: (v: boolean) => void }
-export function BarraPrevia({ volume, setVolume, zonas, setZonas, cheia, setCheia }: Props) {
-  const { relogio, edl, largura, projeto, foco, setFoco, verMomento, linhaAberta, abrirLinha } = useEditor()
+interface Props { volume: number; setVolume: (v: number) => void; zonas: boolean; setZonas: (v: boolean) => void; cheia: boolean; setCheia: (v: boolean) => void; aviso: Aviso | null }
+export function BarraPrevia({ volume, setVolume, zonas, setZonas, cheia, setCheia, aviso }: Props) {
+  const { relogio, edl, largura, projeto, foco, setFoco, verMomento, linhaAberta, abrirLinha, trechoEscolhido } = useEditor()
   const tocando = useTocando()
   const celular = largura === 'celular', vertical = projeto.formato === 'vertical', vazio = edl.total_final <= 0
   const quad = cx('border border-linha/70', celular && '!h-11 !w-11')
@@ -61,17 +63,19 @@ export function BarraPrevia({ volume, setVolume, zonas, setZonas, cheia, setChei
   const Tocar = <BotaoTocar tocando={tocando} rotulo={tocando ? 'Pausar (Espaço)' : 'Tocar (Espaço)'} desligado={vazio} aoTocar={() => relogio.alternar()} />
   const Tempo = <span className={cx('num mx-1 whitespace-nowrap text-[13px] text-texto2', curto && 'min-w-0 shrink overflow-hidden')}><span ref={tempo} className="inline-block min-w-[44px] font-medium text-texto" />{celular ? <span data-total> / {mmss(edl.total_final)}</span> : <> / {mmssd(edl.total_final)}</>}</span>
   const conferir = { disabled: vazio, onClick: verMomento, title: 'Mostra 10 segundos com tudo pronto, igual ao vídeo final', 'aria-label': 'Conferir este momento' }
+  const mover = () => { setCheia(false); window.dispatchEvent(new Event('destaq:mover-imagem')) }
   const tiktok = vertical && <Interruptor rotulo="Mostrar o que os botões do TikTok cobrem" ligado={zonas} mudar={setZonas} />
   if (celular) return (
     <div className="flex h-[52px] shrink-0 items-center gap-1.5 border-t border-linha bg-painel px-2" data-barra-previa>
       {Tocar}{Tempo}
       <span className="flex-1" />
-      {!linhaAberta && <span className="dc-so-em-pe"><SeloProtecoes /></span>}
+      {aviso ? <AvisoBarra a={aviso} /> : trechoEscolhido && !linhaAberta ? <span className="dc-so-em-pe"><BotaoIcone icone={Move} rotulo="Mover a imagem" className={quad} onClick={mover} /></span> : !linhaAberta && <span className="dc-so-em-pe"><SeloProtecoes /></span>}
       <span className="dc-so-em-pe"><Botao tam="sm" icone={Eye} className="!h-11" {...conferir}>Conferir</Botao></span>
       <span className="dc-so-deitado"><BotaoNome icone={Eye} nome="Conferir" className={linhaAberta ? undefined : 'dc-so-com-lugar'} {...conferir} /></span>
       <BotaoBalao icone={MoreHorizontal} rotulo="Mais opções da prévia" classe={quad} largura={320}>
         <div className="space-y-4">
           {!linhaAberta && <div className="dc-so-apertado"><Botao tam="lg" icone={Eye} className="w-full" disabled={vazio} onClick={verMomento}>Conferir este momento</Botao></div>}
+          {trechoEscolhido && <Botao tam="lg" icone={Move} className="w-full" onClick={mover}>Mover a imagem</Botao>}
           {barraVolume}
           {tiktok}
           <Botao tam="lg" icone={cheia ? Minimize : Maximize} className="w-full" onClick={() => setCheia(!cheia)}>{cheia ? 'Sair da tela cheia' : 'Ver em tela cheia'}</Botao>
@@ -84,9 +88,10 @@ export function BarraPrevia({ volume, setVolume, zonas, setZonas, cheia, setChei
   )
   return (
     <div className="grid h-11 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 border-t border-linha bg-painel px-2" data-barra-previa>
-      <div className="flex min-w-0 items-center gap-1">{Tempo}{largura !== 'pc' && <SeloProtecoes />}</div>
+      <div className="flex min-w-0 items-center gap-1">{Tempo}{aviso ? <AvisoBarra a={aviso} /> : largura !== 'pc' && <SeloProtecoes />}</div>
       {Tocar}
       <div className="flex items-center justify-end gap-1">
+        {trechoEscolhido && <Botao tam="sm" icone={Move} title="Escolhe que parte da filmagem aparece neste pedaço" onMouseDown={semRoubarFoco} onClick={mover}>Mover a imagem</Botao>}
         <BotaoBalao icone={Som} rotulo={volume === 0 ? 'Volume da prévia: sem som' : 'Volume da prévia'} classe={quad} largura={240}>{barraVolume}</BotaoBalao>
         <BotaoBalao icone={MoreHorizontal} rotulo="Mais opções da prévia" classe={quad} largura={320}>
           <div className="space-y-4">

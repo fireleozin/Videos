@@ -3,9 +3,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { MOCK } from '../../../api/client'
 import { PlayerBase } from '../../../lib/playerBase'
 import type { Ouvinte } from '../../../lib/playerBase'
+import type { ParteEnquadro } from '../../../api/tiposDestaq'
 import { pedacosFinais } from '../../../lib/destaq/edl.ts'
 import { useEditor } from '../editor'
-import { fonteEm, fontesDoVideo, pedacosDaPrevia } from './pedacos.ts'
+import { fonteEm, fontesDoVideo, ondeMudou, pedacosDaPrevia } from './pedacos.ts'
 import type { Fonte1 } from './pedacos.ts'
 
 export interface PlayerEditor {
@@ -34,8 +35,17 @@ export function usePlayer(): PlayerEditor {
 
   // o preparo chega de 1 em 1 s: só refaz quando algum endereço muda
   const chaveFontes = JSON.stringify([original, Object.entries(preparo).map(([v, p]) => [v, p.base.url, p.base.estado === 'ok', p.base.partes, p.original?.url, p.som?.url])])
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const fontes = useMemo(() => Object.fromEntries(Object.entries(preparo).map(([v, p]) => [v, fontesDoVideo(p, { original, ruins })])), [chaveFontes, ruins])
+  // cada parte da base mostra o enquadramento de quando chegou. Mudou à mão depois disso: ela só vale onde ficou igual
+  const feitaCom = useRef(new Map<string, ParteEnquadro[]>())
+  const chaveEnquadre = JSON.stringify(Object.entries(projeto.enquadramento).map(([v, e]) => [v, e.partes]))
+  const fontes = useMemo(() => {
+    const quais = (v: string) => projeto.enquadramento[v]?.partes ?? []
+    return Object.fromEntries(Object.entries(preparo).map(([v, p]) => {
+      for (const u of [p.base.url, ...(p.base.partes ?? []).map((x) => x.url)]) if (u && !feitaCom.current.has(u)) feitaCom.current.set(u, quais(v))
+      return [v, fontesDoVideo(p, { original, ruins, mudou: (u, de, ate) => ondeMudou(feitaCom.current.get(u) ?? [], quais(v), de, ate) })]
+    }))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chaveFontes, chaveEnquadre, ruins])
   const lista = useMemo(() => pedacosDaPrevia(pedacosFinais(edl), fontes, projeto.volumes), [edl, fontes, projeto.volumes])
 
   const [agora, setAgora] = useState<PlayerEditor['agora']>({ video: '', fonte: 'sem', ruim: false })

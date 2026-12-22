@@ -1,6 +1,8 @@
 // Atalhos do teclado do editor. Não brigam com quem está escrevendo, com janela aberta nem com botão em foco.
 import { useEffect, useRef } from 'react'
+import { useToast } from '../../components/Toast'
 import { opsDeApagar, useEditor } from './editor'
+import { colar, copiar, duplicar } from './linha/copiar'
 import { apararNarracao } from './linha/tempo'
 import { ehNarracao } from './nomes'
 import { mudarDesfoque } from './paineis/AjusteDesfoque'
@@ -15,10 +17,20 @@ export function useAtalhosEditor() {
   const ed = useEditor()
   const ref = useRef(ed)
   ref.current = ed
+  const toast = useToast(), aviso = useRef(toast)
+  aviso.current = toast
   useEffect(() => {
     // a janela aberta é anotada na captura: quando o Esc chega aqui, o Modal já saiu da página
     let comJanela = false
     const anotar = () => { comJanela = !!document.querySelector('[role="dialog"][aria-modal="true"]') }
+    // Ctrl+S: o projeto já se salva sozinho. Em qualquer lugar da tela, a janela de salvar a página nunca abre
+    const salvar = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 's') return
+      e.preventDefault()
+      if (e.repeat) return
+      const { salvar: s, pendentes } = ref.current.controle.ler()
+      aviso.current.info(s === 'esperando_app' || s === 'erro' ? 'Guardado aqui. Entra no projeto assim que der.' : pendentes || s === 'salvando' ? 'Salvando…' : 'Tudo salvo')
+    }
     const f = (e: KeyboardEvent) => {
       if (e.defaultPrevented || comJanela || escrevendo(e)) return
       const x = ref.current, { relogio, edl } = x, k = e.key.toLowerCase()
@@ -26,6 +38,12 @@ export function useAtalhosEditor() {
       // liga e desliga: segurar a tecla vale uma vez só
       if (e.repeat && !e.ctrlKey && !e.metaKey && [' ', 'k', 'f', 's', '?'].includes(k)) { if (k !== ' ' || !(e.target as HTMLElement).closest?.('button, a, [role="button"]')) feito(); return }
       if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+        if (e.shiftKey ? k === 'z' : 'zycvd'.includes(k)) {
+          // com um texto marcado na página, Ctrl+C copia o texto
+          if (k === 'c' && getSelection()?.toString()) return
+          if (e.repeat && 'cvd'.includes(k)) { feito(); return }
+          if (k === 'c' || k === 'v' || k === 'd') { feito(); const r = (k === 'c' ? copiar : k === 'v' ? colar : duplicar)(x); if (r.texto) aviso.current.info(r.texto); return }
+        }
         if (k === 'z') { feito(); if (e.shiftKey) x.controle.refazer(); else x.controle.desfazer() } else if (k === 'y') { feito(); x.controle.refazer() }
         return
       }
@@ -70,7 +88,8 @@ export function useAtalhosEditor() {
       }
     }
     window.addEventListener('keydown', anotar, true)
+    window.addEventListener('keydown', salvar, true)
     window.addEventListener('keydown', f)
-    return () => { window.removeEventListener('keydown', anotar, true); window.removeEventListener('keydown', f) }
+    return () => { window.removeEventListener('keydown', anotar, true); window.removeEventListener('keydown', salvar, true); window.removeEventListener('keydown', f) }
   }, [])
 }

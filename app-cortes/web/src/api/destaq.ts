@@ -14,7 +14,8 @@ const p = (id: string) => `/api/destaq/${encodeURIComponent(id)}`
 const e = encodeURIComponent
 
 export interface CorpoOps { uid: string; rev_base: number; por: QuemFez; grupo: string | null; ops: Op[] }
-export type VideoPronto = Pick<Pronto, 'item_id' | 'url' | 'miniatura_url'>
+/** `postado_quando`: dia em que a pessoa marcou como postado (opcional: sem ele, a tela só diz que já foi) */
+export type VideoPronto = Pick<Pronto, 'item_id' | 'url' | 'miniatura_url' | 'postado_em'> & { postado?: boolean; postado_quando?: string }
 export interface CorpoChat { uid: string; frase: string; agulha: { video: string; s: number } | null; selecionado: string | null }
 export type PerguntaIA = Omit<CorpoChat, 'uid'>
 /** 428: a pessoa ainda não viu o custo desta frase. A tela mostra o cartão do custo com `estimativa` e pede de novo. */
@@ -41,8 +42,9 @@ export const apiDestaq = {
   criar: (n: NovoProjeto) => chamar<{ id: string }>('POST', '/api/destaq', n),
   abrir: (id: string) => chamar<AbrirProjeto>('GET', p(id)),
   /** `em` = onde a pessoa está: o preparo começa por ali */
-  estado: (id: string, rev: number, em?: { video: string; s: number } | null) =>
-    chamar<EstadoProjeto>('GET', `${p(id)}/estado?rev=${rev}${em ? `&em=${e(em.video)}:${Math.round(em.s * 10) / 10}` : ''}`),
+  /** `marca` = a do último `tempo` recebido: se a conta mudou sem o `rev` subir (a fala cresceu), vem `tempo` com `projeto` null */
+  estado: (id: string, rev: number, em?: { video: string; s: number } | null, marca?: string | null) =>
+    chamar<EstadoProjeto>('GET', `${p(id)}/estado?rev=${rev}${em ? `&em=${e(em.video)}:${Math.round(em.s * 10) / 10}` : ''}${marca ? `&tempo=${e(marca)}` : ''}`),
   ops: (id: string, corpo: CorpoOps) => chamar<RespostaOps>('POST', `${p(id)}/ops`, corpo),
   // o `uid` marca o pedido: se a resposta se perdeu e ele vai de novo, o app devolve o que já fez, sem fazer outra vez
   desfazer: (id: string, n: number | null = null, uid?: string) => chamar<RespostaOps>('POST', `${p(id)}/desfazer`, { n, uid }),

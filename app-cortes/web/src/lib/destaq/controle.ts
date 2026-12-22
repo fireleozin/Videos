@@ -8,7 +8,7 @@ import { ErroApi } from '../../api/client'
 import { aplicar, casarIds, comTmp, trocarIds } from './ops'
 
 /** `esperando_app`: o app está fechado, ou ocupado (`ocupado` tem a frase), e a fila se repete sozinha. `erro`: a primeira
- *  mudança da fila não entrou depois de várias tentativas; continua guardada até a pessoa tentar de novo ou desistir dela. */
+ *  mudança da fila não entrou nem repetindo; continua guardada até a pessoa tentar de novo ou desistir dela. */
 type EstadoSalvar = 'salvo' | 'salvando' | 'esperando_app' | 'erro'
 export interface Mensagem {
   id: string; de: 'eu' | 'app'; texto: string; resposta?: RespostaChat; pendencia?: string | null
@@ -41,7 +41,7 @@ export interface Retrato {
 }
 export interface ApiProjeto {
   abrir(id: string): Promise<AbrirProjeto>
-  estado(id: string, rev: number): Promise<EstadoProjeto>
+  estado(id: string, rev: number, em?: CorpoChat['agulha'], marca?: string | null): Promise<EstadoProjeto>
   ops(id: string, c: CorpoOps): Promise<RespostaOps>
   desfazer(id: string, n: number | null, uid: string): Promise<RespostaOps>
   refazer(id: string, n: number | null, uid: string): Promise<RespostaOps>
@@ -75,8 +75,8 @@ const ESPERAS = [500, 1000, 2000, 5000]
 const ESPERAS_OCUPADO = [500, 1000, 2000, 4000, 8000, 15000]
 /** disco cheio não passa sozinho: insistir só atrapalha quem está liberando espaço */
 const ESPERA_DISCO = 60000
-/** erro inesperado do app (500): quantas vezes tenta antes de avisar */
-const TENTATIVAS = 4
+/** erro inesperado do app (500): vai e repete uma vez; depois disso, avisa */
+const TENTATIVAS = 2
 const MAX_CONVERSA = 200
 const semRede = (e: unknown) => e instanceof ErroApi && e.status === 0
 /** ocupado, disco cheio ou reiniciando: a mudança continua boa, só não é a hora dela */
@@ -144,6 +144,10 @@ export class ControleProjeto {
   private tentativa = 0
   /** o tempo que veio com o projeto confirmado */
   private tempo: Tempo | null = null
+  /** a marca da última conta que o app mandou: vai no /estado, e volta conta nova se ela mudou sem o projeto mudar */
+  private marca: string | null = null
+  /** onde a agulha está: o preparo começa por ali (quem sabe é a tela) */
+  onde: (() => CorpoChat['agulha']) | null = null
   private relogioVolta: ReturnType<typeof setTimeout> | undefined
   private voltaEm = 0
   private vezAbrir = 0
@@ -211,7 +215,7 @@ export class ControleProjeto {
       const r = await this.api.abrir(this.id)
       if (g !== this.geracao) return
       this.confirmado = completo(r.projeto)
-      this.tempo = r.tempo ?? null
+      this.guardarTempo(r.tempo)
       this.mudar({ carregando: false, erro: null, erroCodigo: null, preparo: preparoCompleto(r.preparo), protecoes: r.protecoes ?? [], ia: r.ia ?? { pode: false }, previaOriginal: r.previa_original !== false, conversa: this.retrato.conversa.length ? this.retrato.conversa : conversaDe(this.confirmado) })
       this.recuperar()
       this.refazerTela()
@@ -229,6 +233,12 @@ export class ControleProjeto {
       }
       this.mudar({ carregando: false, erro: e instanceof Error ? e.message : String(e), erroCodigo: e instanceof ErroApi ? e.status : null })
     }
+  }
+
+  /** Uma regra do canal saiu: o projeto é lido de novo, porque o `rev` não sobe. Se não der, a tela fica como está. */
+  async reler() {
+    const g = this.geracao, r = await this.api.abrir(this.id)
+    if (g === this.geracao && this.confirmado) this.confirmar(completo(r.projeto), r.tempo)
   }
 
   // ---------------------------------------------------------------- mudanças
@@ -483,8 +493,9 @@ export class ControleProjeto {
     this.mudar({ projeto: null, erro: 'Este projeto não existe mais.', erroCodigo: 404 })
     return true
   }
+  private guardarTempo(t?: Tempo | null) { this.tempo = t ?? null; this.marca = t?.marca ?? null }
   private confirmar(p: Projeto, tempo?: Tempo | null) {
-    if (!this.confirmado || p.rev >= this.confirmado.rev) { this.confirmado = p; this.tempo = tempo ?? null }
+    if (!this.confirmado || p.rev >= this.confirmado.rev) { this.confirmado = p; this.guardarTempo(tempo) }
     this.refazerTela()
   }
   private contarRecusadas(rs: { motivo: string }[], revAntes: number) {
@@ -532,14 +543,16 @@ export class ControleProjeto {
     clearTimeout(this.relogio)
     const g = this.geracao
     try {
-      const r = await this.api.estado(this.id, this.confirmado.rev)
+      const r = await this.api.estado(this.id, this.confirmado.rev, this.onde?.() ?? null, this.marca)
       if (g !== this.geracao) return
       this.mudar({ preparo: preparoCompleto(r.preparo), render: r.render, janela: r.janela })
       this.voltarEm(r.voltar_em_s)
       if (r.projeto && r.projeto.rev > this.confirmado.rev && !this.andando) this.confirmar(completo(r.projeto), r.tempo)
-      else if (!r.projeto && r.tempo && r.rev === this.confirmado.rev) { this.tempo = r.tempo; this.refazerTela() }
+      // a conta mudou com o mesmo projeto: a fala cresceu. A legenda vem junto com a fala (useLegenda)
+      const soTempo = !r.projeto && !!r.tempo && r.rev === this.confirmado.rev && (!r.tempo.marca || r.tempo.marca !== this.marca)
+      if (soTempo) { this.guardarTempo(r.tempo); this.refazerTela() }
       const ate = ateOnde(this.retrato.preparo)
-      if (ate !== this.falaAte) void this.buscarFala(ate)
+      if ((soTempo && this.marca) || ate !== this.falaAte) void this.buscarFala(ate)
       this.agendar()
     } catch (e) {
       if (e instanceof ErroApi && e.status === 404 && g === this.geracao && this.confirmado && await this.sumiu(g)) return
@@ -557,7 +570,8 @@ export class ControleProjeto {
       this.falaVez = 0
       // ouviu mais um pedaço depois da conta do app: as pausas novas só entram na conta da tela
       const antes = this.retrato.fala, sabe = (f: Fala) => JSON.stringify(Object.entries(f).map(([k, v]) => [k, v.estado, v.ate_s]))
-      if (antes && this.tempo && sabe(antes) !== sabe(fala)) this.tempo = null
+      // (com a marca, quem avisa que a conta mudou é o app)
+      if (antes && this.tempo && !this.marca && sabe(antes) !== sabe(fala)) this.tempo = null
       this.mudar({ fala, falaErro: false, ...(this.tempo ? {} : { tempo: null }) })
     } catch {
       if (g !== this.geracao) return

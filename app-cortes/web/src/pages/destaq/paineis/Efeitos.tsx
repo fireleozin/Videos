@@ -20,7 +20,8 @@ export const Cena = ({ id, className }: { id: string; className?: string }) => <
 
 /** Não é efeito com hora e lugar prontos: a pessoa marca a parte em cima da prévia. */
 export const BORRAR = { id: 'borrar', nome: 'Borrar uma parte', dica: 'Você marca no vídeo' }
-export const pedirArea = () => window.dispatchEvent(new Event('destaq:marcar-area'))
+/** `motivo`: o que já se sabe que vai ser borrado (a pessoa está marcando de novo um alvo que se perdeu) */
+export const pedirArea = (detalhe?: { motivo?: string; area?: { x: number; y: number; w: number; h: number } }) => window.dispatchEvent(new CustomEvent('destaq:marcar-area', { detail: detalhe ?? null }))
 
 /** A emenda entre dois pedaços mais perto da agulha: é onde a transição entra. null = o vídeo é um pedaço só. */
 export function emendaPerto(e: Edl, t: number) {

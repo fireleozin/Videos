@@ -227,6 +227,8 @@ const blocos = {
         t.conferir(`${largura}: o selo do corte não tapa nome de vídeo`, n > 0 && !a.length && !b.length, [a, b].join('|')); await p.reload(); await p.waitForSelector('[data-linha], .dc-grade'); await p.waitForTimeout(500); if (largura < 500) { await p.getByRole('button', { name: 'Abrir a linha do tempo' }).tap(); await p.waitForTimeout(400) } }
       const v = await vazando(p), fora = await p.evaluate(() => { const b = document.querySelector('.dc-linha [role="toolbar"]'); return b.scrollWidth - b.clientWidth }); t.conferir(`${largura}: a barra da linha cabe`, !v.length && fora <= 0, `${fora} ${v.join()}`)
       if (largura > 500) {
+        // a linha cresce sozinha até caber: aqui a pessoa a deixou baixa
+        await p.evaluate((h) => { localStorage.setItem('estudio:destaq-altura-linha', String(h)) }, altura < 600 ? 170 : 206); await p.reload(); await p.waitForSelector('[data-chave="item:i2"]'); await p.waitForTimeout(500)
         const c = await caixa(p, 'item:i2'); await p.mouse.click(c.x + c.width / 2, c.y + 8); await p.waitForTimeout(150); const r = await p.locator('[data-regua]').boundingBox(); await p.mouse.click(r.x + 300, r.y + 8)
         for (let k = 0; k < 4; k++) { await p.getByRole('toolbar', { name: 'Linha do tempo' }).getByRole('button', { name: 'Copiar' }).click(); await p.waitForTimeout(200) }
         const v0 = (await lugar()).f[0]; await p.evaluate(() => { document.querySelector('[data-linha]').scrollTop = 0 }); await p.waitForTimeout(150); const antes = await lugar(); await t.foto(p, `mais-${largura}`)
@@ -315,6 +317,33 @@ const blocos = {
     const d = l[0]; await p.keyboard.press('.'); await p.keyboard.press('.'); await p.waitForTimeout(500); l = await ler(); t.conferir('tecla . empurra', l.length === 1 && Math.abs(l[0].inicio - d.inicio - 0.2) < 0.02 && await peca.getAttribute('aria-pressed') === 'true', JSON.stringify(l))
     t.conferir('Copiar apagado, Apagar ligado', await p.getByRole('toolbar', { name: 'Linha do tempo' }).getByRole('button', { name: 'Copiar' }).isDisabled() && await p.getByRole('toolbar', { name: 'Linha do tempo' }).getByRole('button', { name: 'Apagar' }).isEnabled())
     await p.keyboard.press('Delete'); await p.waitForTimeout(400); t.conferir('Delete apaga o borrão', !(await ler()).length && !(await peca.count())); await p.keyboard.press('Control+z'); await p.waitForTimeout(400); t.conferir('Ctrl+Z devolve', (await ler()).length === 1); await p.context().close()
+  },
+  async copiarColar() {      // Ctrl+C, Ctrl+V, Ctrl+D e Ctrl+S
+    const p = await t.editor(), ler = () => p.evaluate(async () => (await (await import('/src/api/destaq.ts')).apiDestaq.abrir('exemplo')).projeto), solta = () => p.evaluate(() => document.activeElement?.blur()), diz = (x) => p.locator('[data-avisos]').getByText(x).first().waitFor({ timeout: 4000 }).then(() => true, () => false)
+    const ir = async (s) => { await solta(); await p.keyboard.press('Home'); for (let k = 0; k < s; k++) await p.keyboard.press('Shift+ArrowRight'); await p.waitForTimeout(120) }
+    const a = await ler(); await p.locator('[data-chave="item:i1"]').click(); await solta(); await p.keyboard.press('Control+c'); t.conferir('Ctrl+C diz o que fazer depois', await diz(/^Copiado\./))
+    await ir(30); await p.keyboard.press('Control+v'); await p.waitForTimeout(500); let b = await ler(), n = b.itens.at(-1), i1 = a.itens.find((x) => x.id === 'i1')
+    t.conferir('Ctrl+V põe onde o vídeo está, igual e escolhido', b.itens.length === a.itens.length + 1 && n.texto === i1.texto && Math.abs(n.fim - n.inicio - i1.fim + i1.inicio) < 0.01 && /de 0:30,0/.test(await nome(p, `item:${n.id}`)) && await p.locator(`[data-chave="item:${n.id}"][aria-pressed="true"]`).count() === 1, await nome(p, `item:${n.id}`)); await t.foto(p, 'colar')
+    await p.keyboard.press('Control+d'); await p.waitForTimeout(500); b = await ler(); const d = b.itens.at(-1); t.conferir('Ctrl+D copia logo depois', b.itens.length === a.itens.length + 2 && Math.abs(d.inicio - n.fim) < 0.12, `${n.fim} -> ${d.inicio}`)
+    // um pedaço do vídeo: no meio de outro, divide e entra ali
+    await p.locator('[data-chave="trecho:t3"]').first().scrollIntoViewIfNeeded(); await p.locator('[data-chave="trecho:t3"]').first().click({ position: { x: 60, y: 6 } }); await solta(); await p.keyboard.press('Control+c'); await ir(20); const c0 = await ler(); await p.keyboard.press('Control+v'); await p.waitForTimeout(600); const c = await ler(), k = c.trechos.findIndex((x) => x.copia), t3 = c0.trechos.find((x) => x.id === 't3')
+    t.conferir('Ctrl+V de um pedaço: divide onde o vídeo está e entra ali', c.trechos.length === c0.trechos.length + 2 && k > 0 && c.trechos[k].video === t3.video && c.trechos[k].inicio === t3.inicio && Math.abs(c.trechos[k - 1].fim - c.trechos[k + 1].inicio) < 0.01, JSON.stringify(c.trechos.map((x) => [x.id, x.video, x.inicio, x.fim, x.copia])))
+    await p.keyboard.press('Control+z'); await p.waitForTimeout(500); t.conferir('um Ctrl+Z tira as duas coisas', JSON.stringify((await ler()).trechos) === JSON.stringify(c0.trechos))
+    // escrevendo, as teclas são do campo; Ctrl+S nunca abre a janela do navegador
+    const campo = p.getByRole('textbox', { name: 'Diga o que quer' }); await campo.fill('oi'); const m = (await ler()).itens.length; await p.keyboard.press('Control+v'); await p.keyboard.press('Control+d'); await p.waitForTimeout(400); t.conferir('escrevendo no chat, nada é colado no vídeo', (await ler()).itens.length === m)
+    const segurou = () => p.evaluate(() => { const e = new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true, cancelable: true }); (document.activeElement ?? document.body).dispatchEvent(e); return e.defaultPrevented })
+    t.conferir('Ctrl+S no campo do chat: segura e diz "Tudo salvo"', await segurou() && await diz('Tudo salvo')); await solta(); await ir(3)
+    await p.evaluate(() => { window.__destaq.atraso = 1500 }); await p.keyboard.press('s'); await p.waitForTimeout(100); t.conferir('com mudança a caminho, "Salvando…", e o S com Ctrl não divide', await segurou() && await diz('Salvando…')); await p.evaluate(() => { window.__destaq.atraso = null }); await p.waitForTimeout(1800)
+    await p.keyboard.press('Escape'); await solta(); await p.keyboard.press('Control+c'); t.conferir('nada escolhido: explica', await diz('Escolha algo na linha do tempo para copiar.')); await p.context().close()
+  },
+  async cresce() {      // nasce com Vídeo e Fala, sem rolar; cresce com o que entra; a dica nunca tira altura do vídeo
+    for (const [largura, altura, vazia] of [[1366, 688, 152], [1093, 534, 132], [1920, 1000, 222]]) {
+      const p = await t.editor({ largura, altura, rota: '/destaq-cut/exemplo?cenario=destaq-limpo' }), alt = () => p.locator('.dc-linha').evaluate((e) => Math.round(e.getBoundingClientRect().height))
+      const faixas = () => p.evaluate(() => { const e = document.querySelector('[data-linha]'), r = e.getBoundingClientRect(); return { alt: e.clientHeight, f: [...e.querySelectorAll('[role="group"]')].map((x) => { const q = x.getBoundingClientRect(); return [Math.round(q.height), Math.round(q.bottom - r.top)] }) } })
+      const a0 = await alt(), f0 = await faixas(); t.conferir(`${largura}: nasce com duas faixas inteiras`, a0 <= vazia && f0.f.length === 2 && f0.f[1][1] <= f0.alt && f0.f[0][0] >= 38, JSON.stringify([a0, f0])); t.conferir(`${largura}: a dica aparece`, await p.locator('.dc-linha').getByText('Textos, efeitos, memes e música aparecem aqui').isVisible()); await t.foto(p, `nasce-${largura}`)
+      await p.evaluate(async () => { const { apiDestaq: a } = await import('/src/api/destaq.ts'); await a.ops('exemplo', { uid: 'c1', rev_base: 0, por: 'mao', grupo: null, ops: [{ op: 'texto.inserir', video: 'V1', inicio: 5, texto: 'OI' }, { op: 'efeito.inserir', tipo: 'zoom', video: 'V1', inicio: 9 }, { op: 'musica.inserir', faixa: 'yt_x', nome: 'Batida', inteiro: true }] }); window.dispatchEvent(new Event('focus')) })
+      await p.locator('[data-chave^="musica:"]').waitFor(); await p.waitForTimeout(300); const a1 = await alt(), f1 = await faixas(); t.conferir(`${largura}: cresce até caber, no máximo 40% da janela`, a1 >= a0 && a1 <= altura * 0.4 + 1 && f1.f.length === 5 && f1.f[4][1] <= f1.alt, JSON.stringify([a0, a1, f1])); await t.foto(p, `cresce-${largura}`); await p.context().close()
+    }
   },
   async desempenho() {
     const p = await t.editor({ rota: '/destaq-cut/exemplo?cenario=destaq-longo' })

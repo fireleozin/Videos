@@ -2,11 +2,11 @@
 // agora não teria o que fazer, simplesmente não aparece.
 import { useNavigate } from 'react-router-dom'
 import {
-  CalendarClock, Check, CopyPlus, Eraser, Eye, FileVideo, Film, FolderOpen, Grid2x2X, MapPin, Music2, Pause, Redo2, Strikethrough, TextSelect, Trash2, Type, Undo2, Volume2, WandSparkles, X, ZoomIn,
+  CalendarClock, Check, CopyPlus, Crosshair, Ear, Eraser, Eye, FileVideo, Film, FolderOpen, Grid2x2X, MapPin, Mic, Move, Music2, Pause, Redo2, Strikethrough, TextSelect, Trash2, Type, Undo2, Volume2, WandSparkles, X, ZoomIn,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { apiDestaq } from '../../../api/destaq'
-import type { BotaoChat, Op, Projeto } from '../../../api/tiposDestaq'
+import type { BotaoChat, Op, Preparo, Projeto } from '../../../api/tiposDestaq'
 import { useToast } from '../../../components/Toast'
 import { useConfirmar } from '../../../components/ui'
 import { DUR_PADRAO } from '../../../lib/destaq/ops.ts'
@@ -47,21 +47,33 @@ export function opsVozAlta(p: Projeto): Op[] {
 export const FEITO: Record<string, string> = {
   desfazer: 'Desfeito.', refazer: 'Refeito.', gerar: 'Abri o Gerar vídeo.', ver: 'Preparando os 10 segundos.', sugerir: 'As ideias estão logo abaixo.', publicar: 'Abri o Publicar.', voz_alta: 'Aumentei o som da fala.',
 }
+/** Pede ao app para ouvir de novo os vídeos em que a fala deu erro. */
+export const semOuvir = (p: Projeto, preparo: Preparo) => p.videos.filter((v) => !v.sumiu && preparo[v.id]?.fala.estado === 'erro')
+export const naoOuvi = (nomes: string[]) => `Não consegui ouvir ${nomes.length > 1 ? `${nomes.length} vídeos` : `o ${nomes[0] ?? 'vídeo'}`}. Dá para editar parando no ponto.`
+export function useOuvirDeNovo(): () => void {
+  const { projeto, preparo, controle } = useEditor()
+  const toast = useToast()
+  return () => {
+    void Promise.all(semOuvir(projeto, preparo).map((v) => apiDestaq.prepararDeNovo(projeto.id, v.id))).then(() => controle.consultar()).catch((e) => toast.erro(e))
+  }
+}
 export const feitoDo = (b: BotaoChat) => { const q = quantosDe(b); return q > 1 && (b.id === 'desfazer' || b.id === 'refazer') ? `${b.id === 'desfazer' ? 'Desfiz' : 'Refiz'} os ${q}.` : FEITO[b.id] }
 /** de um a cinquenta: um número estranho não pode esvaziar o projeto num clique */
 const quantosDe = (b: BotaoChat) => Math.min(50, Math.max(1, Math.floor(Number(b.quantos) || 1)))
 
-export function useAcoes({ responderAqui }: { responderAqui?: (opcao: string) => void }): (b: BotaoChat) => Acao | null {
+/** `pedido`: o que este cartão pôs no vídeo (o zoom que "Escolher o ponto" mira) */
+export function useAcoes({ responderAqui, pedido }: { responderAqui?: (opcao: string) => void; pedido?: number | null }): (b: BotaoChat) => Acao | null {
   const ed = useEditor()
-  const { projeto, controle, podeDesfazer, podeRefazer, verMomento, relogio, edl, largura, itemEscolhido, fala, render } = ed
+  const { projeto, controle, podeDesfazer, podeRefazer, verMomento, relogio, edl, largura, itemEscolhido, fala, render, preparo } = ed
   const nav = useNavigate()
   const toast = useToast()
   const confirmar = useConfirmar()
   const temVideo = edl.total_final > 0
+  const ouvirDeNovo = useOuvirDeNovo()
 
   const abrirFala = () => { relogio.pausar(); ed.abrirLinha(false); ed.setAba('fala') }
   // no celular abre a linha do tempo junto: é nela que se vê onde a música entrou
-  const colocar = (tela: 'musica') => {
+  const colocar = (tela: 'musica' | 'narracao') => {
     if (ed.foco) ed.setFoco(false)
     if (largura === 'celular') ed.abrirLinha(true)
     setTimeout(() => window.dispatchEvent(new CustomEvent('destaq:colocar', { detail: tela })), 60)
@@ -82,7 +94,22 @@ export function useAcoes({ responderAqui }: { responderAqui?: (opcao: string) =>
     } catch (e) { toast.erro(e) }
   }
 
+  /** o zoom deste cartão; sem ele, o último que entrou */
+  const zoom = () => {
+    const zs = projeto.itens.filter((i) => i.tipo === 'zoom'), alvos = pedido != null ? projeto.pedidos.find((p) => p.n === pedido)?.alvos : undefined
+    return (alvos ? zs.find((i) => alvos.includes(i.id)) : zs[zs.length - 1]) ?? null
+  }
+  /** mexer na imagem é em cima da prévia: tira da frente o que a cobre, escolhe a coisa e avisa quem faz (previa/) */
+  const naPrevia = (evento: string, s: { tipo: 'item' | 'trecho'; id: string }) => {
+    relogio.pausar()
+    ed.abrirLinha(false)
+    ed.escolher(s)
+    setTimeout(() => window.dispatchEvent(new CustomEvent(evento, { detail: { id: s.id } })), 60)
+  }
+
   return (b) => {
+    // o app já fez na hora: não sobra nada para clicar
+    if (b.agora) return null
     switch (b.id) {
       case 'desfazer': case 'refazer': {
         const vai = b.id === 'desfazer', nome = vai ? 'Desfazer' : 'Refazer', icone = vai ? Undo2 : Redo2
@@ -99,8 +126,8 @@ export function useAcoes({ responderAqui }: { responderAqui?: (opcao: string) =>
       case 'publicar': return { rotulo: 'Ir para Publicar', icone: CalendarClock, fazer: () => nav(render?.estado === 'pronto' || projeto.rev_gerada !== null ? `/publicar?lote=${encodeURIComponent(projeto.id)}&item=E1` : '/publicar') }
       // só vale num pedido que está esperando resposta
       case 'aplicar': return responderAqui ? { rotulo: 'Aplicar', icone: Check, fazer: () => responderAqui('aplicar') } : null
-      case 'nao': return responderAqui ? { rotulo: 'Desistir', icone: X, fazer: () => responderAqui('nao') } : null
-      case 'aqui': return responderAqui && temVideo ? { rotulo: 'Aqui, onde o vídeo está parado', icone: MapPin, fazer: () => { const a = ed.agulha(); if (a) responderAqui(`aqui:${a.video}:${a.s.toFixed(3)}`) } } : null
+      case 'nao': return responderAqui ? { rotulo: 'Deixa pra lá', icone: X, fazer: () => responderAqui('nao') } : null
+      case 'aqui': return responderAqui && temVideo ? { rotulo: 'Usar onde o vídeo está parado', icone: MapPin, fazer: () => { const a = ed.agulha(); if (a) responderAqui(`aqui:${a.video}:${a.s.toFixed(3)}`) } } : null
       case 'musica': return temVideo ? { rotulo: 'Escolher uma música', icone: Music2, fazer: () => colocar('musica') } : null
       case 'enviar': return temVideo ? { rotulo: 'Escolher do computador', icone: FolderOpen, fazer: pedirArquivo } : null
       case 'texto': return temVideo ? { rotulo: 'Escrever aqui', icone: Type, fazer: () => naHora((a) => ({ op: 'texto.inserir', ...a, fim: a.inicio + DUR_PADRAO.texto, texto: 'Seu texto' })) } : null
@@ -120,6 +147,13 @@ export function useAcoes({ responderAqui }: { responderAqui?: (opcao: string) =>
       case 'apagar_projeto': return { rotulo: 'Apagar o projeto', icone: Trash2, fazer: () => void apagar() }
       // a pessoa arrasta uma caixa na prévia; quem recebe põe o borrão ali (previa/)
       case 'borrar': return temVideo ? { rotulo: 'Marcar no vídeo', icone: Grid2x2X, repete: true, fazer: () => { relogio.pausar(); ed.abrirLinha(false); setTimeout(pedirArea, 60) } } : null
+      case 'mirar': {
+        const z = zoom()
+        return z ? { rotulo: 'Escolher o ponto', icone: Crosshair, repete: true, fazer: () => { ed.irPara(z.video, z.inicio, { antes: -Math.min(0.3, (z.fim - z.inicio) / 2) }); naPrevia('destaq:mirar-zoom', { tipo: 'item', id: z.id }) } } : null
+      }
+      case 'mover_imagem': return temVideo ? { rotulo: 'Mover a imagem', icone: Move, repete: true, fazer: () => { const a = ed.agulha(); if (a) naPrevia('destaq:mover-imagem', { tipo: 'trecho', id: a.trecho }); else toast.erro('Não há vídeo neste ponto.') } } : null
+      case 'narracao': return temVideo ? { rotulo: 'Pôr a narração', icone: Mic, repete: true, fazer: () => colocar('narracao') } : null
+      case 'ouvir_de_novo': return semOuvir(projeto, preparo).length ? { rotulo: 'Ouvir de novo', icone: Ear, fazer: ouvirDeNovo } : null
       default: return null
     }
   }

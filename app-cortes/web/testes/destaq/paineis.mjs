@@ -421,7 +421,82 @@ blocos.narracaoPergunta = async () => {      // §9.3: a fala da narração não
   await p.locator('.dc-fala [data-narracao]').getByText('Só para ler').waitFor({ timeout: 9000 }); await espera(p, 1500); const a = await p.evaluate(() => ({ ...window.__n })); await espera(p, 4000); const b = await p.evaluate(() => ({ ...window.__n }))
   t.conferir('ouvida a narração, nada mais é perguntado', a.fala <= 3 && a.estado <= 6 && b.fala === a.fala && b.estado === a.estado, JSON.stringify([a, b])); await p.context().close()
 }
+const TELAS_PAINEL = [[1366, 688], [1093, 534], [390, 844], [360, 640], [844, 390]]
+/** abre Colocar › Música onde o botão estiver */
+async function abrirMusica(p, dedo) {
+  if (dedo) await p.evaluate(() => window.dispatchEvent(new CustomEvent('destaq:colocar', { detail: 'musica' })))
+  else { await p.getByRole('button', { name: 'Colocar', exact: true }).click(); await p.getByRole('menuitem', { name: /^Música/ }).click() }
+  const d = p.getByRole('dialog', { name: 'Colocar no vídeo' }); await d.getByLabel('Nome da música ou do artista').waitFor(); return d
+}
+const agulhaEm = async (p, s) => { await solta(p); await p.keyboard.press('Home'); for (let k = 0; k < s; k++) await p.keyboard.press('Shift+ArrowRight'); await espera(p, 150) }
+blocos.musicaBusca = async () => {      // buscar sem sair do editor: aviso de risco, andamento, e entra onde a pessoa escolheu
+  const p = await t.editor({ rota: '/destaq-cut/exemplo?cenario=destaq-limpo' }); await agulhaEm(p, 12); let d = await abrirMusica(p)
+  await d.getByLabel('Nome da música ou do artista').fill('piano'); await espera(p, 150); t.conferir('escrever já filtra as que estão no PC', await d.getByRole('list', { name: 'Músicas neste PC' }).locator('li').count() === 1)
+  await d.getByLabel('Nome da música ou do artista').fill('beat'); await p.keyboard.press('Enter'); await d.getByRole('list', { name: 'Músicas no YouTube' }).locator('li').first().waitFor()
+  t.conferir('o aviso de risco vem antes de baixar, igual ao da tela Música', await d.getByText('Antes de usar música do YouTube').isVisible() && await d.getByText(/pode dar strike ou bloqueio/).isVisible() && await d.getByRole('button', { name: /^Baixar e pôr Beat de funk/ }).isDisabled()); await t.foto(p, 'busca-aviso')
+  await d.getByRole('button', { name: /^Entendi/ }).click(); await d.getByText('Antes de usar música do YouTube').waitFor({ state: 'detached' }); await t.foto(p, 'busca-lista')
+  t.conferir('o que passa de 20 min não baixa, e diz por quê', await d.getByText(/Passa de 20 min/).isVisible() && await d.getByRole('button', { name: /^Baixar e pôr Lofi/ }).isDisabled())
+  await d.getByRole('button', { name: /^Ouvir 20 segundos de Beat de funk/ }).click(); await d.getByText('preparando 20 segundos…').waitFor(); await d.getByRole('button', { name: /^Parar 20 segundos/ }).waitFor({ timeout: 6000 }); t.conferir('ouve um trecho antes', true)
+  await d.getByRole('button', { name: /^Baixar e pôr Beat de funk/ }).click(); await d.locator('[data-vindo="baixando"]').waitFor(); await espera(p, 2200)
+  t.conferir('andamento no painel', /[1-9]\d?%/.test(await d.locator('[data-vindo]').textContent()) && !(await estado(p)).musicas.length, await d.locator('[data-vindo]').textContent()); await t.foto(p, 'busca-baixando')
+  await d.waitFor({ state: 'detached', timeout: 12000 }); await espera(p, 400); let e = await estado(p), m = e.musicas[0]
+  t.conferir('chegou com o painel aberto: entra sozinha, no ponto da escolha, e fica escolhida', e.musicas.length === 1 && m.faixa === 'yt_aS9dF8gH7jK' && Math.abs(m.inicio - 12) < 0.06 && await p.locator('.dc-painel').getByText('Beat de funk para vlog de carro').first().isVisible(), JSON.stringify(m)); await t.foto(p, 'busca-entrou')
+  // fecha o painel antes de chegar
+  await solta(p); await p.keyboard.press('Control+z'); await espera(p, 400); await agulhaEm(p, 5); d = await abrirMusica(p); await d.getByLabel('Nome da música ou do artista').fill('trap'); await p.keyboard.press('Enter')
+  await d.getByRole('button', { name: /^Baixar e pôr Trap/ }).click(); await d.locator('[data-vindo="baixando"]').waitFor(); await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); await agulhaEm(p, 30)
+  const c = p.locator('[data-musica-chegou]'); await c.waitFor({ timeout: 12000 }); t.conferir('painel fechado: avisa que chegou e não mexe no vídeo', /“Trap instrumental pesado” chegou\./.test(await c.textContent()) && !(await estado(p)).musicas.length, await c.textContent()); await t.foto(p, 'busca-chegou')
+  await c.getByRole('button', { name: 'Pôr no vídeo' }).click(); await espera(p, 500); e = await estado(p); t.conferir('[Pôr no vídeo] usa o ponto de quando escolheu', e.musicas.length === 1 && Math.abs(e.musicas[0].inicio - 5) < 0.06 && !(await c.count()), JSON.stringify(e.musicas))
+  // a que já foi baixada entra na hora; trocar a música também busca
+  await p.locator('.dc-painel').getByRole('button', { name: 'Trocar a música' }).click(); const j = p.getByRole('dialog'); await j.getByLabel('Nome da música ou do artista').fill('beat'); await p.keyboard.press('Enter')
+  await j.getByRole('list', { name: 'Músicas no YouTube' }).getByRole('button', { name: /^Usar Beat de funk/ }).click(); await espera(p, 400); e = await estado(p); t.conferir('já baixada: troca na hora, sem baixar de novo', e.musicas.length === 1 && e.musicas[0].faixa === 'yt_aS9dF8gH7jK' && Math.abs(e.musicas[0].inicio - 5) < 0.06); await p.context().close()
+}
+blocos.musicaSemInternet = async () => {
+  const p = await t.editor({ rota: '/destaq-cut/exemplo?cenario=destaq-limpo' })
+  await p.evaluate(async () => { const { apiMusica: a } = await import('/src/api/musica.ts'), { ErroApi } = await import('/src/api/client.ts'), f = a.buscar; window.__volta = () => { a.buscar = f }; a.buscar = () => Promise.reject(new ErroApi(503, 'Não consegui buscar no YouTube agora. Confira a internet e tente de novo.')) })
+  const d = await abrirMusica(p); await d.getByLabel('Nome da música ou do artista').fill('samba'); await p.keyboard.press('Enter'); await d.getByText('Sem internet. Aqui estão os que já estão neste PC.').waitFor()
+  t.conferir('sem internet: diz e mostra as do PC', await d.getByRole('list', { name: 'Músicas neste PC' }).locator('li').count() >= 3); await t.foto(p, 'busca-sem-internet')
+  await p.evaluate(() => window.__volta()); await d.getByRole('button', { name: 'Tentar de novo' }).click(); await d.getByRole('list', { name: 'Músicas no YouTube' }).waitFor(); t.conferir('tentar de novo busca', !(await d.getByText('Sem internet').count()))
+  // download que falha
+  await p.evaluate(async () => { const { apiMusica: a } = await import('/src/api/musica.ts'), f = a.biblioteca; await a.aceitarAviso('danilo'); a.biblioteca = async (c) => { const b = await f(c); return { ...b, faixas: b.faixas.map((x) => (x.estado === 'baixando' ? { ...x, estado: 'erro', erro: 'O YouTube recusou.' } : x)) } } })
+  await d.getByRole('button', { name: /^Entendi/ }).click(); await d.getByRole('button', { name: /^Baixar e pôr Trap/ }).click(); await d.locator('[data-vindo="erro"]').waitFor({ timeout: 6000 }); t.conferir('não baixou: diz o motivo e deixa tentar', /Não baixou\. O YouTube recusou\./.test(await d.locator('[data-vindo]').textContent()) && await d.locator('[data-vindo]').getByRole('button', { name: 'Tentar de novo' }).isVisible()); await t.foto(p, 'busca-erro'); await p.context().close()
+}
+for (const [w, h] of TELAS_PAINEL) blocos[`musicaTam${w}`] = async () => {
+  const dedo = w < 900, p = await t.editor({ largura: w, altura: h, dedo, rota: '/destaq-cut/exemplo?cenario=destaq-limpo' }), d = await abrirMusica(p, dedo)
+  await d.getByLabel('Nome da música ou do artista').fill('beat'); await p.keyboard.press('Enter'); await d.getByRole('list', { name: 'Músicas no YouTube' }).locator('li').first().waitFor(); await t.foto(p, `busca-${w}-aviso`)
+  const cabe = () => d.evaluate((el) => { const r = el.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5 && [...el.querySelectorAll('button, input')].every((b) => { const q = b.getBoundingClientRect(); return !q.width || (q.left >= r.left - 0.5 && q.right <= r.right + 0.5) }) })
+  t.conferir(`${w}: a busca cabe`, await cabe()); await d.getByRole('button', { name: /^Entendi/ }).click(); await espera(p, 400); await d.getByRole('button', { name: /^Baixar e pôr Trap/ }).click(); await d.locator('[data-vindo]').waitFor(); await espera(p, 700); t.conferir(`${w}: baixando cabe`, await cabe()); await t.foto(p, `busca-${w}`)
+  if (dedo) { const l = await d.evaluate((el) => [...el.querySelectorAll('button')].filter((b) => b.offsetHeight && b.offsetHeight < 43.5).map((b) => `${b.ariaLabel || b.textContent} ${b.offsetHeight}`)); t.conferir(`${w}: 44 px`, !l.length, l.join(' · ')) }
+  await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); const c = p.locator('[data-musica-chegou]'); await c.waitFor({ timeout: 12000 }); await espera(p, 300); const r = await c.boundingBox(); t.conferir(`${w}: o aviso de que chegou cabe`, r.x >= 0 && r.x + r.width <= w && r.y >= 0 && r.y + r.height <= h, JSON.stringify(r)); await t.foto(p, `busca-chegou-${w}`); await p.context().close()
+}
+blocos.naPrevia = async () => {      // os botões que chamam a prévia: mover a imagem do pedaço e o ponto do zoom
+  const p = await t.editor(), painel = p.locator('.dc-painel')
+  await p.evaluate(() => { window.__veio = []; for (const n of ['destaq:mover-imagem', 'destaq:mirar-zoom']) window.addEventListener(n, (e) => { window.__veio.push([n, e.detail]); e.stopImmediatePropagation() }, true) })
+  await p.locator('.dc-linha').getByRole('button', { name: /GH010584/ }).first().click(); await painel.getByRole('button', { name: 'Mover a imagem' }).click(); await espera(p, 200); await t.foto(p, 'mover-botao')
+  let v = await p.evaluate(() => window.__veio); t.conferir('Mover a imagem pede o pedaço escolhido', v.length === 1 && v[0][0] === 'destaq:mover-imagem' && v[0][1].tipo === 'trecho' && v[0][1].id === 't1', JSON.stringify(v))
+  await mexer(p, [{ op: 'enquadramento.definir', video: 'V1', inicio: 0, fim: 10, modo: 'livre', x_pct: 40, y_pct: 50, escala: 1.5 }]); await painel.getByText('Você moveu a imagem deste pedaço.').waitFor(); await t.foto(p, 'mover-na-mao')
+  await painel.getByRole('button', { name: 'Voltar ao automático' }).click(); await espera(p, 500); let e = await estado(p); t.conferir('Voltar ao automático vale só naquele pedaço', !(e.enquadramento.V1?.partes ?? []).some((x) => x.modo === 'livre') && !(await painel.getByText('Você moveu a imagem').count()), JSON.stringify(e.enquadramento))
+  await mexer(p, [{ op: 'efeito.inserir', tipo: 'zoom', video: 'V1', inicio: 4, fim: 6, intensidade: 'media' }]); e = await estado(p); const z = e.itens.filter((i) => i.tipo === 'zoom').at(-1)
+  await p.locator(`[data-chave="item:${z.id}"]`).click(); await solta(p); await p.keyboard.press('Home'); await painel.getByRole('button', { name: 'Escolher o ponto' }).click(); await espera(p, 200)
+  v = await p.evaluate(() => window.__veio); t.conferir('Escolher o ponto pede o zoom escolhido', v.at(-1)[0] === 'destaq:mirar-zoom' && v.at(-1)[1].tipo === 'item' && v.at(-1)[1].id === z.id, JSON.stringify(v.at(-1)))
+  await mexer(p, [{ op: 'efeito.mudar', id: z.id, x_pct: 70, y_pct: 30 }]); await painel.getByText('No ponto que você tocou.').waitFor(); await t.foto(p, 'mirar-na-mao'); await painel.getByRole('button', { name: 'Voltar ao meio' }).click(); await painel.getByText('No meio da imagem.').waitFor(); t.conferir('Voltar ao meio', true); await p.context().close()
+}
+blocos.borraoSegue = async () => {      // o borrão que anda: seguindo, perdeu, e marcar de novo dali
+  const p = await t.editor({ rota: '/destaq-cut/exemplo?cenario=destaq-borrao' }), painel = p.locator('.dc-painel'); await p.evaluate(() => { window.__marcar = []; window.addEventListener('destaq:marcar-area', (e) => { window.__marcar.push(e.detail); e.stopImmediatePropagation() }, true) })
+  if (!(await estado(p)).desfoques.length) await mexer(p, [{ op: 'desfoque.inserir', video: 'V1', s: 6, segue: true, motivo: 'placa', area_no_quadro: { x: 0.3, y: 0.3, w: 0.3, h: 0.2 } }])
+  const peca = p.locator('[data-chave^="desfoque:"]').first(); await peca.waitFor(); await peca.click(); await painel.locator('[data-borrao="seguindo"], [data-borrao="perdeu"]').first().waitFor({ timeout: 9000 })
+  if (await painel.locator('[data-borrao="seguindo"]').count()) { t.conferir('seguindo: diz no painel e na linha', await painel.getByText('Seguindo o alvo…').isVisible() && /seguindo o alvo/.test(await peca.getAttribute('aria-label')), await peca.getAttribute('aria-label')); await t.foto(p, 'borrao-seguindo') } else t.conferir('seguindo: diz no painel e na linha', false, 'já chegou perdido')
+  await painel.locator('[data-borrao="perdeu"]').waitFor({ timeout: 15000 }); t.conferir('perdeu: frase do contrato e a linha avisa', await painel.getByText('Perdi o alvo aqui. Marque de novo.').isVisible() && /perdeu o alvo/.test(await peca.getAttribute('aria-label'))); await t.foto(p, 'borrao-perdeu')
+  const d = (await estado(p)).desfoques[0]; await painel.getByRole('button', { name: 'Marcar', exact: true }).click(); await espera(p, 300)
+  const m = await p.evaluate(() => window.__marcar), ag = await p.evaluate(() => document.querySelector('[data-barra-previa]')?.textContent ?? ''); t.conferir('Marcar leva até onde ele sumiu e abre a marcação do mesmo tipo', m.length === 1 && m[0].motivo === 'placa' && m[0].area?.w > 0, `${JSON.stringify(m)} fim ${d.fim} ${ag}`); await p.context().close()
+}
+for (const [w, h] of [[1366, 688], [390, 844]]) blocos[`falaErro${w}`] = async () => {      // o app não conseguiu ouvir: diz qual vídeo, e [Ouvir de novo] resolve
+  const p = await t.editor({ largura: w, altura: h, dedo: w < 500, rota: '/destaq-cut/exemplo?cenario=destaq-fala-erro' }); await aba(p, 'fala'); const f = p.locator('.dc-fala')
+  await f.getByText('Não consegui ouvir o GH010584.MP4. Dá para editar parando no ponto.').waitFor(); const b = f.getByRole('button', { name: 'Ouvir de novo' }); await espera(p, 200); await t.foto(p, `fala-erro-${w}`); t.conferir(`${w}: a frase do erro está à vista`, await f.evaluate((el) => { const m = [...el.querySelectorAll('[role="alert"]')][0].getBoundingClientRect(), c = el.getBoundingClientRect(); return m.top >= c.top && m.bottom <= c.bottom }))
+  if (w < 500) t.conferir('Ouvir de novo com 44 px', (await b.boundingBox()).height >= 43.5)
+  t.conferir(`${w}: a fala dos outros vídeos continua`, await p.locator('.dc-palavra').count() > 5); await b.click(); await b.waitFor({ state: 'detached', timeout: 9000 }); await f.getByText('Não consegui ouvir').waitFor({ state: 'detached', timeout: 9000 })
+  await p.waitForFunction(() => [...document.querySelectorAll('.dc-palavra')].some((x) => x.textContent === 'bora'), null, { timeout: 12000 }); t.conferir(`${w}: Ouvir de novo traz a fala`, true); await p.context().close()
+}
 const { longo, ...resto } = blocos
-if (!so || so.includes('longo')) await longo()
+if (!so || so.split(',').includes('longo')) await longo()
 await emParalelo(Object.entries(resto).filter(([n]) => !so || so.split(',').includes(n)).map(([n, f]) => async () => { try { await f() } catch (e) { t.conferir(`bloco ${n}`, false, String(e.message).slice(0, 400)) } }), 3)
 await t.fim()

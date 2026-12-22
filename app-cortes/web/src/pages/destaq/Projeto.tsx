@@ -1,5 +1,5 @@
 // O editor do Destaq Cut: monta a grade e põe cada parte no lugar. Quem faz cada parte são os arquivos ao lado.
-import { useRef } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { Captions, ListChecks, MessageCircle, SlidersHorizontal } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -39,7 +39,7 @@ function Aberto({ id }: { id: string }) {
     <div className="flex h-full flex-col gap-3 p-3" role="status" aria-label="Abrindo o projeto">
       <Esqueleto className="h-9 w-full" />
       <div className="flex min-h-0 flex-1 gap-3"><Esqueleto className="hidden w-[300px] min-[1280px]:block" /><Esqueleto className="flex-1" /><Esqueleto className="hidden w-[340px] min-[1000px]:block" /></div>
-      <Esqueleto className="h-[200px] w-full" />
+      <Esqueleto className="h-[150px] w-full" />
     </div>
   )
 }
@@ -84,17 +84,23 @@ function Painel({ aba }: { aba: AbaEditor }) {
   )
 }
 
+/** px da linha do tempo só com Vídeo e Fala: a barra dela, a régua, as duas faixas e a rolagem */
+const ALTURA_VAZIA = 146, LINHA_MIN = 120
+
 function Grade() {
   const { largura, foco, aba, projeto, selecao, linhaAberta, abrirLinha } = useEditor()
   useAtalhosEditor()
   const [altura, setAltura] = useGuardado<number | null>('destaq-altura-linha', null)
   const grade = useRef<HTMLDivElement>(null)
+  // a linha do tempo nasce com Vídeo e Fala e cresce com o que entra (o CSS não deixa passar de 40% da janela)
+  const [quer, setQuer] = useState(0)
+  const contar = useCallback((faixas: number, filas: number) => setQuer(faixas ? ALTURA_VAZIA + filas * 26 + faixas * 3 : 0), [])
   const celular = largura === 'celular', pc = largura === 'pc'
   const vertical = projeto.formato === 'vertical'
   const emFoco = foco && !celular
   return (
     <div ref={grade} className="dc-grade" data-largura={largura} data-aba={aba} data-formato={projeto.formato} data-foco={emFoco || undefined} data-linha-aberta={(celular && linhaAberta) || undefined}
-      style={{ ['--dc-ar' as string]: vertical ? '9 / 16' : '16 / 9', ['--dc-arn' as string]: vertical ? 0.5625 : 1.77778, ...(altura && !celular ? { ['--dc-linha' as string]: `${altura}px` } : {}) }}>
+      style={{ ['--dc-ar' as string]: vertical ? '9 / 16' : '16 / 9', ['--dc-arn' as string]: vertical ? 0.5625 : 1.77778, ['--dc-quer' as string]: `${quer}px`, ...(altura && !celular ? { ['--dc-linha' as string]: `clamp(${LINHA_MIN}px, ${altura}px, 60vh)` } : {}) }}>
       <header className={cx('dc-topo border-b border-linha bg-painel', celular && 'dc-toque')}><BarraTopo /></header>
       {pc && !emFoco && <section aria-label="Pedidos, fala e ajustes" className="dc-painel flex flex-col border-r border-linha bg-painel"><AbasEditor comChat={false} /><Painel aba={aba} /></section>}
       <section aria-label="Prévia do vídeo" className={cx('dc-video flex flex-col bg-fundo', celular && 'dc-toque')}>
@@ -111,7 +117,7 @@ function Grade() {
       {(!celular || linhaAberta) && (
         <section aria-label="Linha do tempo" className="dc-linha relative flex flex-col border-t border-linha bg-tl-fundo">
           {!celular && <Divisoria valor={altura} mudar={setAltura} />}
-          <LinhaFaixas />
+          <LinhaFaixas aoContar={contar} />
         </section>
       )}
       {celular && <nav className="dc-abas border-t border-linha bg-painel pb-[env(safe-area-inset-bottom)]" aria-label="Partes do editor"><AbasEditor comChat embaixo /></nav>}
@@ -124,11 +130,12 @@ function Grade() {
 /** Alça entre a prévia e a linha do tempo: arrasta ou usa as setas; dois cliques voltam ao tamanho de fábrica. */
 function Divisoria({ valor, mudar }: { valor: number | null; mudar: (v: number | null) => void }) {
   const ref = useRef<HTMLDivElement>(null)
-  const prender = (v: number) => Math.round(Math.min(Math.max(v, 150), window.innerHeight * 0.6))
-  const atual = () => valor ?? ref.current?.parentElement?.clientHeight ?? 240
+  const prender = (v: number) => Math.round(Math.max(LINHA_MIN, Math.min(v, window.innerHeight * 0.6)))
+  // a guardada pode ser de uma janela maior: vale a altura que está na tela
+  const atual = () => ref.current?.parentElement?.clientHeight ?? valor ?? 150
   return (
     <div ref={ref} role="separator" aria-orientation="horizontal" aria-label="Altura da linha do tempo" tabIndex={0}
-      aria-valuenow={valor ?? 240} aria-valuemin={150} aria-valuemax={600} title="Arraste para mudar a altura. Dois cliques: tamanho normal"
+      aria-valuenow={valor ?? 150} aria-valuemin={LINHA_MIN} aria-valuemax={Math.round(window.innerHeight * 0.6)} title="Arraste para mudar a altura. Dois cliques: tamanho normal"
       className="group absolute inset-x-0 -top-1.5 z-20 flex h-3 cursor-row-resize touch-none items-center justify-center"
       onDoubleClick={() => mudar(null)}
       onKeyDown={(e) => { const d = e.key === 'ArrowUp' ? 20 : e.key === 'ArrowDown' ? -20 : 0; if (d) { e.preventDefault(); mudar(prender(atual() + d)) } }}

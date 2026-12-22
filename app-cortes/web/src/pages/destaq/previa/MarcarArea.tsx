@@ -1,22 +1,27 @@
 // Marcar no vídeo a parte a borrar: uma caixa que se arrasta, com um puxador em cada canto. Arrastar fora dela desenha outra.
-// Quem pede dispara o evento 'destaq:marcar-area'; com `detail.pronto` a área volta para quem pediu; sem ele, o borrão entra no
-// projeto no ponto da agulha.
+// Quem pede dispara o evento 'destaq:marcar-area'; com `detail.pronto` a área volta para quem pediu; sem ele, a pessoa diz se é
+// placa, rosto ou outra coisa, e o borrão entra no projeto no ponto da agulha. Placa e rosto: o borrão anda com o alvo.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { Check, X } from 'lucide-react'
 import { useToast } from '../../../components/Toast'
-import { Botao } from '../../../components/ui'
-import { cx } from '../../../lib/formato'
+import { Botao, Segmentado } from '../../../components/ui'
 import { useEditor } from '../editor'
+import { BarraMarcar } from './BarraMarcar'
+import { fonteEm } from './pedacos.ts'
+import { TECLAS, prender, useTeclasPresas } from './presa'
+import { naFilmagem, recorteEm } from './recorte.ts'
+import type { PlayerEditor } from './usePlayer'
 
 export interface Area { x: number; y: number; w: number; h: number }
-export interface PedidoDeArea { pronto?: (a: Area) => void; rotulo?: string }
+export type Motivo = 'placa' | 'rosto' | 'outro'
+/** `motivo` e `area`: marcar de novo um alvo que se perdeu começa de onde ele estava */
+export interface PedidoDeArea { pronto?: (a: Area) => void; rotulo?: string; motivo?: Motivo; area?: Area }
+const MOTIVOS: { valor: Motivo; rotulo: string }[] = [{ valor: 'placa', rotulo: 'Placa' }, { valor: 'rosto', rotulo: 'Rosto' }, { valor: 'outro', rotulo: 'Outra coisa' }]
 /** s: quanto dura o borrão que a pessoa acabou de marcar (ela estica nos ajustes) */
 const DURA = 3
 const MENOR = 0.04
 const COMECO: Area = { x: 0.3, y: 0.36, w: 0.4, h: 0.22 }
-const prender = (v: number, a: number, b: number) => Math.min(Math.max(v, a), b)
-const r3 = (v: number) => Math.round(v * 1000) / 1000
+const r3 = (v: number) => Math.round(v * 1000) / 1000, r4 = (v: number) => Math.round(v * 1e4) / 1e4
 /** dentro do quadro e com um tamanho que dá para pegar */
 function caber(a: Area): Area {
   const w = prender(a.w, MENOR, 1), h = prender(a.h, MENOR, 1)
@@ -25,7 +30,7 @@ function caber(a: Area): Area {
 const entre = (x0: number, y0: number, x1: number, y1: number): Area => ({ x: Math.min(x0, x1), y: Math.min(y0, y1), w: Math.abs(x1 - x0), h: Math.abs(y1 - y0) })
 
 /** Ouve o pedido de marcar e, se quem pediu não quis a área, põe o borrão no projeto. */
-export function useMarcar() {
+export function useMarcar(p: PlayerEditor) {
   const { relogio, agulha, projeto, mandar, escolher, pendentes, momento, fecharMomento } = useEditor()
   const toast = useToast()
   const [pedido, setPedido] = useState<(PedidoDeArea & { rotulo: string }) | null>(null)
@@ -37,13 +42,13 @@ export function useMarcar() {
       if (agora.current.momento) agora.current.fecharMomento()
       if (!agulha()) { toast.erro('Não há vídeo neste ponto. Vá até onde aparece o que você quer borrar.'); return }
       const d = (e as CustomEvent<PedidoDeArea | null>).detail
-      setPedido({ rotulo: 'Cubra com a caixa o que quer borrar.', ...(d ?? {}) })
+      setPedido({ rotulo: d?.pronto ? 'Cubra com a caixa o que quer borrar.' : 'Cubra com a caixa e diga o que é.', ...(d ?? {}) })
     }
     window.addEventListener('destaq:marcar-area', f)
     return () => window.removeEventListener('destaq:marcar-area', f)
   }, [relogio, agulha, toast])
 
-  // o borrão nasce no app (só ele sabe onde a área fica no vídeo original): quando chega, já aparece escolhido
+  // o borrão pode nascer no app (sobre a base, só ele sabe onde a área fica na filmagem): quando chega, já aparece escolhido
   const espera = useRef<{ antes: Set<string>; saiu: boolean } | null>(null)
   useEffect(() => {
     const x = espera.current
@@ -55,45 +60,30 @@ export function useMarcar() {
   }, [projeto.desfoques, pendentes, escolher])
 
   const cancelar = useCallback(() => setPedido(null), [])
-  const pronto = useCallback((a: Area) => {
+  const { fontes } = p
+  const pronto = useCallback((a: Area, motivo: Motivo) => {
     setPedido(null)
     if (pedido?.pronto) { pedido.pronto(a); return }
     const o = agulha()
     if (!o) return
-    const dur = projeto.videos.find((v) => v.id === o.video)?.dur ?? o.s + DURA, inicio = prender(o.s, 0, Math.max(0, dur - 0.5))
+    const dur = projeto.videos.find((v) => v.id === o.video)?.dur ?? o.s + DURA, s = r3(prender(o.s, 0, Math.max(0, dur - 0.5))), segue = motivo !== 'outro'
+    // tocando a prévia do app, quem acha a área na filmagem é ele. Tocando o original, o recorte é o da tela: vai direto
+    const daBase = fonteEm(fontes[o.video], o.s)?.fonte === 'base', q = daBase ? null : naFilmagem(a, recorteEm(projeto, o.video, o.s))
     espera.current = { antes: new Set(projeto.desfoques.map((d) => d.id)), saiu: false }
-    mandar([{ op: 'desfoque.inserir', video: o.video, inicio: r3(inicio), fim: r3(Math.min(dur, inicio + DURA)), motivo: 'outro', area_no_quadro: a }])
-  }, [pedido, agulha, projeto.videos, projeto.desfoques, mandar])
+    mandar([{ op: 'desfoque.inserir', video: o.video, s, segue, motivo, ...(segue ? {} : { inicio: s, fim: r3(Math.min(dur, s + DURA)) }),
+      ...(q ? { x: r4(q.x), y: r4(q.y), w: r4(q.w), h: r4(q.h) } : { area_no_quadro: a }) }])
+  }, [pedido, agulha, projeto, mandar, fontes])
   return { pedido, pronto, cancelar }
 }
 
 const CANTOS = [['x', 'y'], ['w', 'y'], ['x', 'h'], ['w', 'h']] as const
-const TECLAS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
 
-interface Props { rotulo: string; pronto: (a: Area) => void; cancelar: () => void; /** onde ficam a frase e os botões (embaixo do vídeo) */ barra: HTMLElement | null }
-export function MarcarArea({ rotulo, pronto, cancelar, barra }: Props) {
-  const { largura } = useEditor()
-  const celular = largura === 'celular'
-  const [a, setA] = useState<Area>(COMECO)
+interface Props { pedido: PedidoDeArea & { rotulo: string }; pronto: (a: Area, motivo: Motivo) => void; cancelar: () => void; /** onde ficam a frase e os botões (embaixo do vídeo) */ barra: HTMLElement | null }
+export function MarcarArea({ pedido, pronto, cancelar, barra }: Props) {
+  const [a, setA] = useState<Area>(() => caber(pedido.area ?? COMECO))
+  const [motivo, setMotivo] = useState<Motivo>(pedido.motivo ?? 'placa')
   const fundo = useRef<HTMLDivElement>(null), caixa = useRef<HTMLDivElement>(null)
-  const saida = useRef(cancelar)
-  saida.current = cancelar
-  useEffect(() => {
-    const antes = document.activeElement as HTMLElement | null
-    caixa.current?.focus({ preventScroll: true })
-    return () => { if (antes?.isConnected) antes.focus({ preventScroll: true }) }
-  }, [])
-  useEffect(() => {
-    // enquanto marca, as teclas são da caixa: nada de tocar, dividir ou apagar por baixo
-    const f = (e: KeyboardEvent) => {
-      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); saida.current(); return }
-      const dentro = fundo.current?.contains(e.target as Node) || (e.target as HTMLElement).closest?.('[data-barra-marcar]')
-      if (!dentro && e.key !== 'Tab') { e.stopPropagation(); if (e.key !== ' ' && !e.ctrlKey) caixa.current?.focus({ preventScroll: true }) }
-    }
-    window.addEventListener('keydown', f, true)
-    return () => window.removeEventListener('keydown', f, true)
-  }, [])
+  useTeclasPresas(fundo, caixa, cancelar)
 
   const puxar = (e: React.PointerEvent<HTMLElement>, jeito: 'mover' | 'nova' | readonly [cx: string, cy: string]) => {
     if (e.button !== 0) return
@@ -120,7 +110,7 @@ export function MarcarArea({ rotulo, pronto, cancelar, barra }: Props) {
     }
     el.addEventListener('pointermove', mover); el.addEventListener('pointerup', fim); el.addEventListener('pointercancel', fim)
   }
-  const confirmar = () => pronto({ x: r3(a.x), y: r3(a.y), w: r3(a.w), h: r3(a.h) })
+  const confirmar = () => pronto({ x: r3(a.x), y: r3(a.y), w: r3(a.w), h: r3(a.h) }, motivo)
   const teclas = (e: React.KeyboardEvent, tamanho: boolean) => {
     e.stopPropagation()
     const p = e.shiftKey ? 0.05 : 0.01, s = TECLAS[e.key]
@@ -142,14 +132,11 @@ export function MarcarArea({ rotulo, pronto, cancelar, barra }: Props) {
           ))}
         </div>
       </div>
-      {barra && createPortal(
-        <div data-barra-marcar className={cx('flex items-center gap-2 border-t border-linha bg-painel px-3 pb-[max(4px,env(safe-area-inset-bottom))] pt-1', celular ? 'min-h-[52px] flex-wrap' : 'min-h-11')}>
-          <p role="status" className="min-w-[180px] flex-1 text-[13px] leading-[18px] text-texto">{rotulo}</p>
-          <span className={cx('flex gap-2', celular && 'max-[559px]:w-full')}>
-            <Botao tam="sm" icone={X} className={cx(celular && '!h-11 flex-1')} onClick={cancelar}>Desistir</Botao>
-            <Botao tam="sm" variante="primario" icone={Check} className={cx(celular && '!h-11 flex-1')} onClick={confirmar}>Borrar aqui</Botao>
-          </span>
-        </div>, barra)}
+      <BarraMarcar onde={barra} frase={pedido.pronto ? pedido.rotulo : `${pedido.rotulo} ${motivo === 'outro' ? 'O borrão fica parado por 3 segundos.' : 'O borrão anda junto.'}`}
+        meio={pedido.pronto ? undefined : <Segmentado tam="sm" className="w-full" opcoes={MOTIVOS} valor={motivo} mudar={setMotivo} />}>
+        <Botao tam="sm" icone={X} onClick={cancelar}>Desistir</Botao>
+        <Botao tam="sm" variante="primario" icone={Check} onClick={confirmar}>Borrar aqui</Botao>
+      </BarraMarcar>
     </>
   )
 }

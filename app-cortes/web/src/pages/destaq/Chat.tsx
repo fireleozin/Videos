@@ -1,12 +1,13 @@
 // A conversa do Destaq Cut: o que a pessoa pediu, os cartões de resposta e o campo.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, CloudOff, Loader2, RotateCcw } from 'lucide-react'
+import { ArrowDown, CloudOff, Ear, Loader2, RotateCcw } from 'lucide-react'
 import { Botao } from '../../components/ui'
 import { cx } from '../../lib/formato'
 import type { Mensagem } from '../../lib/destaq/controle'
-import type { RespostaChat } from '../../api/tiposDestaq'
+import type { RespostaChat, RespostaPedido } from '../../api/tiposDestaq'
 import { useEditor } from './editor'
 import { BotaoSugerir, CampoChat } from './chat/CampoChat'
+import { naoOuvi, semOuvir, useOuvirDeNovo } from './chat/acoes'
 import { Cartao, Exemplo, Extras } from './chat/Cartao'
 import { exemplosDaFala } from './chat/exemplos'
 import { cancelarEspera, useEsperasIA } from './chat/esperaIA'
@@ -59,7 +60,7 @@ export function Chat() {
     return () => o.disconnect()
   }, [descer])
 
-  const responder = useCallback((m: string, pend: string, opcao: string, texto = '', parte?: number) => { noFim.current = true; quer.current = true; void controle.responder(m, pend, opcao, texto, parte) }, [controle])
+  const responder = useCallback((m: string, pend: string, opcao: string, texto = '', parte?: number) => { noFim.current = true; quer.current = true; return controle.responder(m, pend, opcao, texto, parte) }, [controle])
 
   // com várias perguntas abertas, vale a do cartão em que a pessoa tocou em "Escrever a resposta"
   const [alvo, setAlvo] = useState<string | null>(null)
@@ -109,9 +110,9 @@ export function Chat() {
         </div>
         {novas && <Botao tam="sm" icone={ArrowDown} onClick={descer} className="!absolute bottom-2 left-1/2 -translate-x-1/2 border-linha2 !bg-painel3 shadow-flutua">Novas respostas</Botao>}
       </div>
-      <CampoChat primeira={primeira} completar={completar && { pergunta: completar.pergunta, desistir: () => responder(completar.m, completar.pend, 'nao', '', completar.parte) }}
+      <CampoChat primeira={primeira} completar={completar && { pergunta: completar.pergunta, desistir: () => responder(completar.m, completar.pend, 'nao', '', completar.parte).then(() => {}) }}
         mandar={(frase, agulha, selecionado) => {
-          if (completar) responder(completar.m, completar.pend, 'texto', frase, completar.parte)
+          if (completar) void responder(completar.m, completar.pend, 'texto', frase, completar.parte)
           else void controle.pedir(frase, agulha, selecionado)
         }} />
     </div>
@@ -127,12 +128,12 @@ export function mostrarCartao(id: string) {
 }
 
 function Minha({ m, deNovo }: { m: Mensagem; deNovo: () => void }) {
-  const { salvar, ocupado } = useEditor()
+  const { salvar, ocupado, discoCheio } = useEditor()
   const esperando = m.estado === 'mandando' && salvar === 'esperando_app'
   return (
     <div className="flex flex-col items-end gap-1">
       <p className="max-w-[88%] whitespace-pre-wrap break-words rounded-card rounded-br-[4px] border border-linha2 bg-painel3 px-3 py-2 text-[14px] leading-5 text-texto">{m.texto}</p>
-      {esperando ? <span role="status" className="flex items-center gap-1.5 text-[12px] text-atencao"><CloudOff className="h-3.5 w-3.5" aria-hidden />{ocupado ? 'Guardado. O app está ocupado agora.' : 'Guardado. Entra quando o app abrir.'}</span>
+      {esperando ? <span role="status" className="flex items-center gap-1.5 text-[12px] text-atencao"><CloudOff className="h-3.5 w-3.5" aria-hidden />{discoCheio !== null ? 'Ainda não foi: o disco encheu. Seu pedido entra quando houver espaço.' : ocupado ? 'Guardado. O app está ocupado agora.' : 'Guardado. Entra quando o app abrir.'}</span>
         : m.estado === 'mandando' ? <Demora />
           : m.estado === 'erro' && <span className="flex items-center gap-2 text-[13px] text-texto2">Não foi.<Botao tam="sm" icone={RotateCcw} onClick={deNovo}>Tentar de novo</Botao></span>}
     </div>
@@ -145,14 +146,14 @@ function Demora() {
   return v ? <span className="flex items-center gap-1.5 text-[12px] text-texto2"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />Fazendo…</span> : null
 }
 
-function DoApp({ m, pergunta, responder }: { m: Mensagem; pergunta?: Mensagem; responder: (m: string, pend: string, opcao: string, texto?: string, parte?: number) => void }) {
+function DoApp({ m, pergunta, responder }: { m: Mensagem; pergunta?: Mensagem; responder: (m: string, pend: string, opcao: string, texto?: string, parte?: number) => Promise<RespostaPedido | null> }) {
   const { controle } = useEditor()
   const r = m.resposta ?? { tipo: 'info' as const, resumo: m.texto }
   const base = { frase: pergunta?.texto ?? '', agulha: pergunta?.agulha, selecionado: pergunta?.selecionado }
   const alvo = { id: `dc-msg-${m.id}`, tabIndex: -1, className: 'rounded-card outline-none focus:ring-2 focus:ring-primario-borda' }
   if (r.tipo !== 'varios') {
     return <div {...alvo}><Cartao {...base} resposta={r} pendencia={m.pendencia} respondida={m.respondida} marcar={(o) => controle.marcar(m.id, { respondida: o })}
-      responder={(o, txt) => { if (m.pendencia) responder(m.id, m.pendencia, o, txt) }} /></div>
+      responder={(o, txt) => (m.pendencia ? responder(m.id, m.pendencia, o, txt) : undefined)} /></div>
   }
   const partes = r.partes ?? []
   const marcarParte = (k: number, o: string) => controle.marcar(m.id, { partesRespondidas: { ...controle.ler().conversa.find((x) => x.id === m.id)?.partesRespondidas, [k]: o } })
@@ -161,7 +162,7 @@ function DoApp({ m, pergunta, responder }: { m: Mensagem; pergunta?: Mensagem; r
       {r.resumo && <p className="text-[14px] leading-5 text-texto2">{r.resumo}</p>}
       {partes.map((p, k) => {
         const pend = p.pendencia ?? null
-        return <Cartao key={k} {...base} resposta={p} pendencia={pend} respondida={m.partesRespondidas?.[k]} marcar={(o) => marcarParte(k, o)} responder={(o, txt) => { if (pend) responder(m.id, pend, o, txt, k) }} />
+        return <Cartao key={k} {...base} resposta={p} pendencia={pend} respondida={m.partesRespondidas?.[k]} marcar={(o) => marcarParte(k, o)} responder={(o, txt) => (pend ? responder(m.id, pend, o, txt, k) : undefined)} />
       })}
       {!!r.botoes?.length && <Extras {...base} resposta={r} respondida={m.respondida} marcar={(o) => controle.marcar(m.id, { respondida: o })} responder={() => {}} />}
     </div>
@@ -170,7 +171,8 @@ function DoApp({ m, pergunta, responder }: { m: Mensagem; pergunta?: Mensagem; r
 
 /** A conversa ainda vazia: numa olhada a pessoa entende que é só falar. Some assim que ela pede a primeira coisa. */
 function Convite() {
-  const { fala, projeto, escreverNoChat, largura } = useEditor()
+  const { fala, projeto, preparo, escreverNoChat, largura } = useEditor()
+  const surdos = semOuvir(projeto, preparo), ouvirDeNovo = useOuvirDeNovo()
   const celular = largura === 'celular', baixo = largura !== 'pc'
   const exemplos = useMemo(() => exemplosDaFala(fala), [fala])
   const ouvindo = projeto.videos.some((v) => fala?.[v.id]?.estado === 'ouvindo')
@@ -180,6 +182,10 @@ function Convite() {
         <h2 className={cx('font-titulo font-bold tracking-[-0.02em] text-texto', baixo ? 'text-[18px] leading-6' : 'text-[22px] leading-7')}>Diga o que quer</h2>
         <p className={cx('mt-0.5 text-texto2', baixo ? 'text-[13px] leading-[18px]' : 'text-[14px] leading-[21px]')}>{baixo ? `${celular ? 'Toque' : 'Clique'} em Falar e peça. Tudo tem Desfazer.` : 'Clique em Falar e peça do seu jeito. O app faz na hora, e tudo tem Desfazer.'}</p>
       </div>
+      {surdos.length > 0 && (
+        <div role="status" className="dc-toque flex flex-wrap items-center gap-2 text-[13px] leading-[19px] text-texto"><span className="min-w-0 flex-1 basis-[200px]">{naoOuvi(surdos.map((v) => v.nome))}</span>
+          <Botao tam="sm" icone={Ear} onClick={ouvirDeNovo}>Ouvir de novo</Botao></div>
+      )}
       <div className="dc-toque flex flex-col gap-1.5" role="group" aria-label="Exemplos">
         <p className={cx('text-[13px] text-texto2', baixo && 'sr-only')}>Por exemplo:</p>
         <div className={cx('flex gap-1.5', largura === 'pc' ? 'flex-col' : 'flex-wrap')}>{exemplos.map((e) => <Exemplo key={e} frase={e} largo={largura === 'pc'} usar={() => escreverNoChat(e)} />)}</div>

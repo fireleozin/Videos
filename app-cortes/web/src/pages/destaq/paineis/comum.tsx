@@ -234,3 +234,10 @@ export function porEEscolher(ed: Editor, pedida: Op) {
   ed.escolher({ tipo, id: novo.id })
   return novo.id
 }
+
+/** Pede à prévia uma tarefa feita em cima do vídeo (mover a imagem, escolher o ponto do zoom). No celular ela precisa aparecer. */
+export function abrirNaPrevia(ed: Editor, evento: 'destaq:mover-imagem' | 'destaq:mirar-zoom', detail: { tipo: 'item' | 'trecho'; id: string }) {
+  ed.relogio.pausar()
+  ed.abrirLinha(false)
+  setTimeout(() => window.dispatchEvent(new CustomEvent(evento, { detail })), 0)
+}

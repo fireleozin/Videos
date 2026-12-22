@@ -1,16 +1,18 @@
-// Os avisos do editor: uma faixa fina acima da prévia (sempre uma só, a mais importante), o selo das proteções e a tela de
+// Os avisos do editor: uma faixa fina acima da prévia (só o que pede ação, e sempre uma só: a mais importante; o andamento do
+// preparo mora na barra da prévia, previa/avisos.ts), o selo das proteções e a tela de
 // projeto que não existe mais.
-import { porcento } from '../../lib/destaq/porcento'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { AlertTriangle, CheckCircle2, CloudOff, EyeOff, FileSearch, FolderSearch, Loader2, RotateCcw, Settings, ShieldCheck, VolumeX, X } from 'lucide-react'
+import { AlertTriangle, CloudOff, EyeOff, FileSearch, FolderSearch, HardDrive, Loader2, RotateCcw, Settings, ShieldCheck, VolumeX, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ErroApi, api } from '../../api/client'
 import { apiDestaq } from '../../api/destaq'
 import type { Preparo, PreparoVideo, VideoProj } from '../../api/tiposDestaq'
+import { useLiberarEspaco } from '../../components/Limpeza'
 import { useToast } from '../../components/Toast'
 import { Botao, BotaoIcone, Vazio } from '../../components/ui'
+import { useApp } from '../../lib/contexto'
 import { cx, plural } from '../../lib/formato'
 import { AtalhosAjuda } from './AtalhosAjuda'
 import { Balao } from './Balao'
@@ -36,22 +38,9 @@ export function resumoPreparo(videos: VideoProj[], preparo: Preparo) {
   return { base, fala, n: vs.length, trazendo: vs.findIndex((v) => preparo[v.id].arquivo === 'fazendo'), ouvindo: vez((p) => p.fala.estado), preparando: vez((p) => p.base.estado) }
 }
 
-/** Tempo que falta, medido pelo ritmo desde que a tela abriu. Só fala depois de ter visto andar um pouco. */
-function useFalta(fracao: number, trabalhando: boolean): string {
-  const comeco = useRef<{ t: number; f: number } | null>(null)
-  if (!trabalhando) { comeco.current = null; return '' }
-  const agora = Date.now() / 1000
-  if (!comeco.current || fracao < comeco.current.f) comeco.current = { t: agora, f: fracao }
-  const andou = fracao - comeco.current.f, passou = agora - comeco.current.t
-  if (passou < 8 || andou < 0.02) return ''
-  const s = ((1 - fracao) * passou) / andou
-  const m = Math.max(1, Math.round(s / 60))
-  return s < 50 ? 'falta menos de 1 min' : m === 1 ? 'falta 1 min' : `faltam uns ${m} min`
-}
-
 // ------------------------------------------------------------------ faixa
-interface Recado { chave: string; icone: LucideIcon; gira?: boolean; cor: string; fundo: string; texto: ReactNode; ler: string; ao_lado?: string; acao?: ReactNode; barra?: number; sai?: boolean }
-const FUNDO = { alerta: 'border-atencao/30 bg-atencao/[0.09]', erro: 'border-erro/30 bg-erro/[0.08]', calma: 'border-linha bg-painel', ok: 'border-sucesso/25 bg-sucesso/[0.08]' }
+interface Recado { chave: string; icone: LucideIcon; gira?: boolean; cor: string; fundo: string; texto: ReactNode; ler: string; acao?: ReactNode; sai?: boolean; /** tela estreita: os botões descem para a linha de baixo */ embaixo?: boolean }
+const FUNDO = { alerta: 'border-atencao/30 bg-atencao/[0.09]', erro: 'border-erro/30 bg-erro/[0.08]' }
 
 /** "Mostrar onde está": acha o arquivo e religa o projeto a ele. */
 export function BotaoReligar({ video, className }: { video: VideoProj; className?: string }) {
@@ -91,24 +80,10 @@ function TentarPrevia({ videos }: { videos: string[] }) {
 
 export function FaixaEstado() {
   const { projeto, preparo, salvar, ocupado, discoCheio, pendentes, largura, controle } = useEditor()
+  const { sistema } = useApp()
+  const { liberar, limpando } = useLiberarEspaco(() => controle.tentarDeNovo())
   const [fechados, setFechados] = useState<string[]>([])
-  const [ficouPronta, setPronta] = useState(false)
-  const r = resumoPreparo(projeto.videos, preparo)
-  const comPreparo = r.n > 0
-  const trabalhando = comPreparo && (r.base < 1 || r.fala < 1 || r.trazendo >= 0)
-  const falta = useFalta((r.base + r.fala) / 2, trabalhando && r.trazendo < 0)
   const comErro = projeto.videos.filter((v) => !v.sumiu && preparo[v.id]?.base.estado === 'erro')
-
-  // "Prévia pronta" só para quem viu a espera, e some sozinha
-  const viu = useRef(false)
-  useEffect(() => {
-    if (trabalhando) { viu.current = true; return }
-    if (!viu.current || !comPreparo || comErro.length) return
-    viu.current = false
-    setPronta(true)
-    const t = setTimeout(() => setPronta(false), 7000)
-    return () => clearTimeout(t)
-  }, [trabalhando, comPreparo, comErro.length])
 
   const sumidos = projeto.videos.filter((v) => v.sumiu || preparo[v.id]?.arquivo === 'sumiu')
   const nome = (v: VideoProj) => <span className="font-medium text-texto">{v.nome}</span>
@@ -124,10 +99,12 @@ export function FaixaEstado() {
       acao: <span className="flex shrink-0 gap-1.5"><Botao tam="sm" icone={RotateCcw} className={alto} onClick={() => controle.tentarDeNovo()}>Tentar de novo</Botao>
         <Botao tam="sm" variante="fantasma" className={alto} title="Tira só a mudança que não entrou" onClick={() => controle.desistirDaPrimeira()}>{largura === 'celular' ? 'Desistir' : 'Desistir dela'}</Botao></span> }
   } else if (salvar === 'esperando_app' && discoCheio !== null) {
-    const disco = `O disco${discoCheio ? ` ${discoCheio}` : ''} encheu.`
-    const t = `${disco} ${pendentes > 1 ? `Suas últimas ${pendentes} mudanças ainda não foram salvas.` : 'Sua última mudança ainda não foi salva.'} Libere espaço e tente de novo.`
-    x = { chave: 'disco', icone: AlertTriangle, cor: 'text-erro', fundo: FUNDO.erro, texto: largura === 'celular' ? `${disco} Libere espaço.` : t, ler: t,
-      acao: <Botao tam="sm" icone={RotateCcw} className={largura === 'celular' ? '!h-11' : undefined} onClick={() => controle.tentarDeNovo()}>Tentar de novo</Botao> }
+    const letra = discoCheio || sistema?.disco_app || '', disco = `O disco${letra ? ` ${letra}` : ''} encheu.`
+    const quais = pendentes > 1 ? `Suas últimas ${pendentes} mudanças` : 'Sua última mudança', foram = pendentes > 1 ? 'foram salvas.' : 'foi salva.'
+    const alto = largura === 'celular' ? '!h-11' : undefined
+    x = { chave: 'disco', icone: AlertTriangle, cor: 'text-erro', fundo: FUNDO.erro, embaixo: largura === 'celular', texto: <><span className="font-medium text-texto">{disco}</span> {quais} ainda <b className="font-semibold text-texto">não</b> {foram}</>, ler: `${disco} ${quais} ainda não ${foram}`,
+      acao: <span className="flex shrink-0 gap-1.5"><Botao tam="sm" variante="primario" icone={HardDrive} carregando={limpando} className={alto} onClick={() => void liberar()}>Liberar espaço</Botao>
+        <Botao tam="sm" icone={RotateCcw} className={alto} onClick={() => controle.tentarDeNovo()}>Tentar de novo</Botao></span> }
   } else if (salvar === 'esperando_app' && ocupado) {
     x = { chave: 'ocupado', icone: Loader2, gira: true, cor: 'text-atencao', fundo: FUNDO.alerta, texto: ocupado, ler: ocupado }
   } else if (salvar === 'esperando_app') {
@@ -137,31 +114,18 @@ export function FaixaEstado() {
     const t = `Não consegui preparar a prévia${projeto.videos.length > 1 ? ` de ${comErro.length > 1 ? `${comErro.length} vídeos` : comErro[0].nome}` : ''}.`
     x = { chave: 'erro', icone: AlertTriangle, cor: 'text-erro', fundo: FUNDO.erro, texto: largura === 'celular' ? 'A prévia falhou, mas dá para continuar.' : <><span className="font-medium text-texto">{t}</span> Dá para continuar pedindo e gerar o vídeo.</>, ler: t,
       acao: <TentarPrevia videos={comErro.map((v) => v.id)} />, sai: true }
-  } else if (trabalhando && !fechados.includes('preparando')) {
-    const de = (k: number) => (r.n > 1 ? `o vídeo ${k + 1} de ${r.n}` : 'o vídeo')
-    const pct = porcento
-    const ouvindo = r.fala < 1 ? `Ouvindo ${de(r.ouvindo)}` : ''
-    const [frase, barra] = r.trazendo >= 0 ? [`Buscando ${de(r.trazendo)}.`, undefined]
-      : r.base < 1 ? [`Preparando a prévia: ${pct(r.base)}%.`, r.base] : [`${ouvindo}: ${pct(r.fala)}%.`, r.fala]
-    x = { chave: 'preparando', icone: Loader2, gira: true, cor: 'text-texto2', fundo: FUNDO.calma, ler: r.trazendo >= 0 ? frase : 'Preparando a prévia. Já dá para pedir no chat.',
-      texto: <><span className="num font-medium text-texto">{frase}</span>{largura === 'celular' ? '' : ' Já dá para pedir no chat.'}</>, barra,
-      ao_lado: [r.base < 1 && r.trazendo < 0 ? ouvindo : '', falta].filter(Boolean).join(' · '), sai: true }
-  } else if (ficouPronta) {
-    x = { chave: 'pronta', icone: CheckCircle2, cor: 'text-sucesso', fundo: FUNDO.ok, texto: 'Prévia pronta.', ler: 'Prévia pronta.', sai: true }
   }
 
   const celular = largura === 'celular'
   return (
     <>
-      <span className="sr-only" role={x && x.fundo !== FUNDO.calma ? 'alert' : 'status'}>{x?.ler ?? ''}</span>
+      <span className="sr-only" role={x ? 'alert' : 'status'}>{x?.ler ?? ''}</span>
       {x && (
-        <div data-faixa={x.chave.split(':')[0]} className={cx('relative flex shrink-0 items-center gap-2.5 border-b px-3 py-1 text-[13px] leading-[18px] text-texto2', celular ? 'min-h-11' : 'min-h-10', x.fundo)}>
+        <div data-faixa={x.chave.split(':')[0]} className={cx('relative flex shrink-0 items-center gap-2.5 border-b px-3 py-1 text-[13px] leading-[18px] text-texto2', celular ? 'min-h-11' : 'min-h-10', x.embaixo && 'flex-wrap gap-y-1.5 [&>p]:basis-[calc(100%-26px)]', x.fundo)}>
           <x.icone className={cx('h-4 w-4 shrink-0', x.cor, x.gira && 'motion-safe:animate-spin')} aria-hidden />
           <p className="line-clamp-3 min-w-0 flex-1 [overflow-wrap:anywhere]" title={x.ler}>{x.texto}</p>
-          {x.ao_lado && <span className="num hidden shrink-0 text-[12px] text-texto2 min-[1280px]:inline">{x.ao_lado}</span>}
           {x.acao}
-          {x.sai && <BotaoIcone icone={X} rotulo="Fechar aviso" className={cx('border border-linha/70', celular && '!h-11 !w-11')} onClick={() => (x!.chave === 'pronta' ? setPronta(false) : setFechados((l) => [...l, x!.chave]))} />}
-          {x.barra !== undefined && <span className="absolute inset-x-0 -bottom-px h-[2px] bg-painel3" aria-hidden><span className="block h-full bg-primario transition-[width] duration-700" style={{ width: `${x.barra * 100}%` }} /></span>}
+          {x.sai && <BotaoIcone icone={X} rotulo="Fechar aviso" className={cx('border border-linha/70', celular && '!h-11 !w-11')} onClick={() => setFechados((l) => [...l, x!.chave])} />}
         </div>
       )}
       <AtalhosAjuda />

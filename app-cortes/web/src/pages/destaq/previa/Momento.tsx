@@ -71,7 +71,7 @@ export function QuadroMomento({ m, volume }: { m: EstadoMomento; volume: number 
           {m.situacao === 'fazendo' && (
             <>
               <Eye className="h-6 w-6 text-texto2" aria-hidden />
-              <p className="text-[13px] leading-5 text-texto">{`Preparando ${m.dur === 1 ? '1 segundo' : `${m.dur} segundos`} de verdade… `}<span className="num font-medium">{m.pct}%</span></p>
+              <p className="text-[13px] leading-5 text-texto">{m.mensagem ? `${m.mensagem} ` : `Preparando ${m.dur === 1 ? '1 segundo' : `${m.dur} segundos`} de verdade… `}<span className="num font-medium">{m.pct}%</span></p>
               <Barra valor={m.pct / 100} className="w-full max-w-[180px]" />
             </>
           )}
@@ -79,7 +79,7 @@ export function QuadroMomento({ m, volume }: { m: EstadoMomento; volume: number 
           {m.situacao === 'erro' && (
             <>
               <AlertTriangle className="h-6 w-6 text-atencao" aria-hidden />
-              <p className="text-[13px] leading-5 text-texto">{m.mensagem || 'Não consegui preparar este momento.'}</p>
+              <p className="text-[13px] leading-5 text-texto">{m.mensagem || 'Não consegui preparar este momento. Tente de novo.'}</p>
               <Botao tam="sm" icone={RotateCcw} className={alto} onClick={m.deNovo}>Tentar de novo</Botao>
             </>
           )}

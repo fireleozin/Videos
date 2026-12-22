@@ -63,7 +63,8 @@ function mesmaConta(a: Edl, b: Edl): boolean {
     const o = x as Record<string, unknown>, q = y as Record<string, unknown>
     return [...new Set([...Object.keys(o), ...Object.keys(q)])].every((k) => igual(o[k], q[k]))
   }
-  return igual(a, b)
+  // a marca muda até quando a conta dá no mesmo
+  return igual({ ...a, marca: undefined }, { ...b, marca: undefined })
 }
 /** onde mora o que está escolhido (pausa e cortado não têm lista) */
 function listaDe(s: Selecao, p: Projeto): { id: string }[] | null {
@@ -106,7 +107,7 @@ export function ProvedorEditor({ controle, retrato, children }: { controle: Cont
     for (let k = 0; lista && k < 500 && trocados.current[id] && !lista.some((x) => x.id === id); k++) id = trocados.current[id]
     return selecaoCrua && id !== selecaoCrua.id ? { ...selecaoCrua, id } : selecaoCrua
   }, [selecaoCrua, projeto]) // eslint-disable-line react-hooks/exhaustive-deps
-  const [aba, setAbaCrua] = useState<AbaEditor>(largura === 'pc' ? 'pedidos' : 'chat')
+  const [aba, setAbaCrua] = useState<AbaEditor>(largura === 'pc' ? 'fala' : 'chat')
   const abaAntes = useRef<AbaEditor>(aba)
   const [foco, setFoco] = useState(false)
   const [linhaAberta, abrirLinha] = useState(false)
@@ -156,11 +157,13 @@ export function ProvedorEditor({ controle, retrato, children }: { controle: Cont
     if (!listaDe(selecao, projeto)?.some((x) => x.id === selecao.id)) escolher(null)
   }, [projeto, selecao, escolher])
   // estreitou ou alargou a janela: a aba Chat só existe quando os painéis dividem a mesma coluna
-  useEffect(() => { if (largura === 'pc' && aba === 'chat') setAba('pedidos') }, [largura, aba, setAba])
+  useEffect(() => { if (largura === 'pc' && aba === 'chat') setAba('fala') }, [largura, aba, setAba])
 
   const agora = useRef({ edl, id: projeto.id })
   agora.current = { edl, id: projeto.id }
-  const agulha = useCallback(() => paraOrigem(agora.current.edl, relogio.t), [relogio])
+  // o player conta em quadros e pode passar um fio do fim: ali vale o último instante, e não "fora do vídeo"
+  const agulha = useCallback(() => paraOrigem(agora.current.edl, Math.min(Math.max(relogio.t, 0), agora.current.edl.total_final)), [relogio])
+  useEffect(() => { controle.onde = agulha; return () => { controle.onde = null } }, [controle, agulha])
   const irPara = useCallback((video: string, s: number, o: { tocar?: boolean; antes?: number } = {}) => {
     relogio.ir(Math.max(0, finalMaisPerto(agora.current.edl, video, s) - (o.antes ?? 0)))
     if (o.tocar) relogio.tocar()

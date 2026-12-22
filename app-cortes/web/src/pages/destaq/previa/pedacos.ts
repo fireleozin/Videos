@@ -1,6 +1,6 @@
 // De onde vem a imagem e o som de cada pedaço do vídeo final: a base leve; enquanto ela não chega, as partes prontas ou o
 // original; se nada abre, o tempo anda sobre a miniatura.
-import type { Preparo, Volume } from '../../../api/tiposDestaq.ts'
+import type { ParteEnquadro, Preparo, Volume } from '../../../api/tiposDestaq.ts'
 import type { PedacoFinal } from '../../../lib/destaq/edl.ts'
 import type { PedacoBase } from '../../../lib/playerBase.ts'
 
@@ -13,6 +13,25 @@ export interface OpcoesFonte {
   original: boolean
   /** endereços que o navegador não abriu; true = abre só o som (HEVC) */
   ruins: ReadonlyMap<string, boolean>
+  /** faixas da origem em que esta parte da base mostra um enquadramento que a pessoa já mudou: até a nova chegar, vale o
+   *  original com o recorte dela */
+  mudou?: (url: string, de: number, ate: number) => [number, number][]
+}
+
+type Enquadre = Pick<ParteEnquadro, 'inicio' | 'fim' | 'modo' | 'x_pct' | 'y_pct' | 'escala'>
+/** Onde a imagem movida à mão ficou diferente entre `antes` e `agora`. */
+export function ondeMudou(antes: Enquadre[], agora: Enquadre[], de: number, ate: number): [number, number][] {
+  if (antes === agora) return []
+  const pontos = [...new Set([de, ate, ...[...antes, ...agora].flatMap((q) => [q.inicio, q.fim])])].filter((x) => x >= de && x <= ate).sort((a, b) => a - b)
+  const jeito = (l: Enquadre[], s: number) => { const q = l.find((x) => s >= x.inicio && s < x.fim); return q && q.modo !== 'auto' ? JSON.stringify([q.modo, q.x_pct, q.y_pct, q.escala]) : '' }
+  const out: [number, number][] = []
+  for (let k = 0; k + 1 < pontos.length; k++) {
+    const a = pontos[k], b = pontos[k + 1], m = (a + Math.min(b, a + 1e6)) / 2
+    if (b - a < 0.01 || jeito(antes, m) === jeito(agora, m)) continue
+    const u = out[out.length - 1]
+    if (u && u[1] === a) u[1] = b; else out.push([a, b])
+  }
+  return out
 }
 
 /** As fontes de um vídeo, em faixas seguidas que cobrem de 0 ao fim. */
@@ -21,7 +40,14 @@ export function fontesDoVideo(p: Preparo[string] | undefined, o: OpcoesFonte): F
   const orig = p?.original?.url
   // a base não tem som. Enquanto o da voz limpa não chega, vale o do original (que pode ser o único que o navegador abre: HEVC)
   const som = boa(p?.som?.url) ? p.som.url : o.original && orig && o.ruins.get(orig) !== false ? orig : ''
-  if (boa(p?.base.url)) return [{ fonte: 'base', url: p.base.url, desloc: 0, som, de: 0, ate: Infinity }]
+  // o pedaço que a pessoa acabou de enquadrar, dentro de uma parte da base feita antes disso
+  const trocar = (l: Fonte1[]) => (!o.mudou || !o.original || !boa(orig) ? l : l.flatMap((f): Fonte1[] => {
+    const velhas = f.fonte === 'base' ? o.mudou!(f.url, f.de, f.ate) : [], saida: Fonte1[] = []
+    let y = f.de
+    for (const [a, b] of velhas) { if (a > y) saida.push({ ...f, de: y, ate: a }); saida.push({ fonte: 'original', url: orig, desloc: 0, som, de: a, ate: b }); y = b }
+    return velhas.length ? [...saida, ...(f.ate > y ? [{ ...f, de: y }] : [])] : [f]
+  }))
+  if (boa(p?.base.url)) return trocar([{ fonte: 'base', url: p.base.url, desloc: 0, som, de: 0, ate: Infinity }])
   const resto: Omit<Fonte1, 'de' | 'ate'> = o.original && boa(orig)
     ? { fonte: 'original', url: orig, desloc: 0, som: '' }
     : { fonte: 'sem', url: '', desloc: 0, som }
@@ -37,7 +63,7 @@ export function fontesDoVideo(p: Preparo[string] | undefined, o: OpcoesFonte): F
   // a última parte acaba onde o arquivo acaba: a sobra de um quadro não volta para o original, com a placa aparecendo
   if (p?.base.estado === 'ok' && out.length && boa(ultima.url) && x > ultima.ate - 0.1) out[out.length - 1].ate = Infinity
   else out.push({ ...resto, de: x, ate: Infinity })
-  return out
+  return trocar(out)
 }
 
 export function pedacosDaPrevia(finais: PedacoFinal[], fontes: Record<string, Fonte1[]>, volumes: Volume[]): PedacoBase[] {

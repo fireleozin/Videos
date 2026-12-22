@@ -11,7 +11,7 @@ import { AMOSTRAS } from '../paineis/comum'
 import { oQueEspera, responderEscrevendo } from './perguntas'
 
 const semFoco = (e: React.MouseEvent) => e.preventDefault()
-export const AQUI = 'Aqui, onde o vídeo está parado'
+export const AQUI = 'Usar onde o vídeo está parado'
 
 export function Meios({ resposta: r, pendencia, responder }: { resposta: RespostaChat; pendencia: string; responder: (opcao: string, texto?: string) => void }) {
   const { agulha, edl, relogio, escreverNoChat } = useEditor()
@@ -41,7 +41,7 @@ export function Meios({ resposta: r, pendencia, responder }: { resposta: Respost
           {pedeAqui && <Botao tam="sm" icone={MapPin} onMouseDown={semFoco} onClick={aqui}>{mandouAqui?.rotulo || AQUI}</Botao>}
           {(pedeAqui || espera === 'faixa') && <Botao tam="sm" icone={Clock} onMouseDown={semFoco} onClick={() => setDigitando(true)}>{espera === 'faixa' ? 'Digitar os tempos' : 'Digitar o momento'}</Botao>}
           {(espera === 'texto' || espera === 'cor') && <Botao tam="sm" icone={MessageCircle} onMouseDown={semFoco} onClick={() => { responderEscrevendo(pendencia); escreverNoChat('') }}>Escrever a resposta</Botao>}
-          <Botao tam="sm" variante="fantasma" onMouseDown={semFoco} onClick={() => responder('nao')}>Desistir</Botao>
+          <Botao tam="sm" variante="fantasma" onMouseDown={semFoco} onClick={() => responder('nao')}>Deixa pra lá</Botao>
         </div>
       )}
     </div>

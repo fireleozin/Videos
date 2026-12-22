@@ -1,6 +1,6 @@
 // Ajustes de texto, efeito e meme.
 import { useEffect, useRef, useState } from 'react'
-import { Gauge, Mic, Move, Music, Repeat, Smile, Snowflake, Sparkles, Type, Vibrate, ZoomIn } from 'lucide-react'
+import { Crosshair, Gauge, Mic, Move, Music, RotateCcw, Repeat, Smile, Snowflake, Sparkles, Type, Vibrate, ZoomIn } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { Item, OpcaoAcervo, Pos } from '../../../api/tiposDestaq'
 import { Aviso, Botao, Deslizante, Ficha, Interruptor, Modal, Segmentado } from '../../../components/ui'
@@ -11,9 +11,9 @@ import { NOME_TIPO, duracao, ehNarracao, fraseNaoBaixou, nomeItem } from '../nom
 import { ListaAcervo } from './Acervo'
 import { DoMeuPc } from './DoMeuPc'
 import { AVISO_TROCAR, BotoesNaoBaixou, pegarTroca } from './NaoBaixou'
-import { Cores, DeslizanteOp, Linha, Secao, paraEscrever, porEEscolher, useGrupo, useLegendaDoCanal, useLento } from './comum'
+import { Cores, DeslizanteOp, Linha, Secao, abrirNaPrevia, paraEscrever, semFoco, porEEscolher, useGrupo, useLegendaDoCanal, useLento } from './comum'
 import { Moldura, TempoNarracao, Tempos, r3 } from './Moldura'
-import { temLugar } from '../../../lib/destaq/edl.ts'
+import { janelaFinal, temLugar } from '../../../lib/destaq/edl.ts'
 
 const ICONE: Partial<Record<Item['tipo'], LucideIcon>> = { texto: Type, midia: Smile, zoom: ZoomIn, tremor: Vibrate, congelar: Snowflake, velocidade: Gauge, replay: Repeat }
 const COR = { texto: 'text-tl-texto', efeito: 'text-tl-efeito', midia: 'text-tl-meme' }
@@ -175,7 +175,7 @@ function Velocidade({ item, mudar }: P) {
         {VELOCIDADES.map((x) => <Ficha key={x} ativo={Math.abs(x - v) < 0.01} onClick={() => mudar({ velocidade: x })} className="num justify-center !px-0">{vx(x)}</Ficha>)}
       </div>
       {v > 4 && <Aviso>Acima de 4x o som some: a fala ficaria impossível de entender.</Aviso>}
-      <Interruptor compacto ligado={!!item.rampa} mudar={(rampa) => mudar({ rampa })} rotulo="Entra e sai aos poucos" />
+      <Interruptor compacto ligado={!!item.rampa} mudar={(rampa) => mudar({ rampa })} rotulo="Entra e sai aos poucos" descricao="A velocidade muda devagar, sem tranco." />
     </>
   )
 }
@@ -188,6 +188,7 @@ function AjusteEfeito({ item, mudar }: P) {
       <Secao>
         <Linha rotulo="Força"><Segmentado tam="sm" className="w-full [&_button]:!px-1.5" valor={item.intensidade ?? 'media'} mudar={(intensidade) => mudar({ intensidade })} opcoes={[{ valor: 'suave', rotulo: 'Suave' }, ...FORCAS]} /></Linha>
         <Interruptor compacto ligado={!!item.fica} mudar={(fica) => mudar({ fica })} rotulo="Segura até o fim" descricao="Fica perto pelo tempo todo, sem voltar antes." />
+        <PontoDoZoom item={item} mudar={mudar} />
         {dur > 4.05 && !item.fica && <Aviso tipo="alerta" acao={<Botao tam="sm" onClick={() => mudar({ fica: true })}>Segurar</Botao>}>O zoom que vai e volta dura até 4 s.</Aviso>}
       </Secao>
     )
@@ -215,6 +216,27 @@ function AjusteEfeito({ item, mudar }: P) {
     case 'continua': return <Secao><p className="text-[13px] leading-5 text-texto2">A imagem para, aparece a seta “To be continued” e a música toca. Fica melhor no fim do vídeo.</p></Secao>
     default: return <Secao><p className="text-[13px] text-texto2">{NOME_TIPO[item.tipo] ?? 'Efeito'}</p></Secao>
   }
+}
+
+/** Em volta de que ponto o zoom cresce: a pessoa toca nele, em cima do vídeo. */
+function PontoDoZoom({ item, mudar }: P) {
+  const ed = useEditor()
+  // o ponto se escolhe na imagem do zoom: fora dele, vai até lá
+  const escolherPonto = () => {
+    const j = janelaFinal(ed.edl, item), t = ed.relogio.t
+    if (j && (t < j[0] || t > j[1])) ed.relogio.ir(j[0] + Math.min(0.3, (j[1] - j[0]) / 2))
+    abrirNaPrevia(ed, 'destaq:mirar-zoom', { tipo: 'item', id: item.id })
+  }
+  const mirado = item.x_pct != null || item.y_pct != null, alto = ed.largura === 'celular' ? '!h-11' : undefined
+  return (
+    <Linha rotulo="Aproxima em">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Botao tam="sm" icone={Crosshair} className={cx('flex-1', alto)} {...semFoco} onClick={escolherPonto}>{mirado ? 'Escolher outro ponto' : 'Escolher o ponto'}</Botao>
+        {mirado && <Botao tam="sm" variante="fantasma" icone={RotateCcw} className={alto} {...semFoco} onClick={() => mudar({ x_pct: 50, y_pct: 40 })}>Voltar ao meio</Botao>}
+      </div>
+      <p className="mt-1 text-[12px] leading-[18px] text-texto2">{mirado && !(item.x_pct === 50 && item.y_pct === 40) ? 'No ponto que você tocou.' : 'No meio da imagem.'}</p>
+    </Linha>
+  )
 }
 
 // ------------------------------------------------------------------ meme e som

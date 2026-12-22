@@ -98,9 +98,12 @@ const OPS: Record<string, [campos: Record<string, Spec>, exige: string[]]> = {
   'regra.definir': [{ chave: { t: 'regra' }, valor: { t: 'valor_regra', nulo: true }, frase: txt(200), nos_cortes: BOOL }, ['chave', 'valor']],
   'regra.apagar': [{ chave: { t: 'regra' } }, ['chave']],
   'desfoque.inserir': [{ ...TEMPO, ...AREA, tmp: TMP, s: SEG, segue: BOOL, motivo: opcao('rosto', 'placa', 'tela', 'documento', 'outro') }, ['video', 'x', 'y', 'w', 'h']],
+  'desfoque.mudar': [{ id: idDe('desfoques'), inicio: SEG, fim: SEG, ...AREA, s: SEG, segue: BOOL, motivo: opcao('rosto', 'placa', 'tela', 'documento', 'outro') }, ['id']],
   'desfoque.apagar': [{ id: idDe('desfoques') }, ['id']],
   'placa.ignorar': [{ ...TEMPO, ...AREA }, [...DOIS, 'x', 'y', 'w', 'h']],
+  'placa.voltar': [{ id: idDe('placas_ignoradas') }, ['id']],
   'dado.ignorar': [{ ...TEMPO }, DOIS],
+  'dado.voltar': [{ id: idDe('dados_ignorados') }, ['id']],
   'enquadramento.definir': [{ ...TEMPO, modo: opcao('auto', 'rosto', 'duplo', 'cinema', 'livre'), x_pct: numero(0, 100), y_pct: numero(0, 100), escala: numero(1, 4) }, ['video', 'modo']],
   'formato.definir': [{ formato: opcao('vertical', 'horizontal') }, ['formato']],
   'projeto.renomear': [{ nome: txt(80) }, ['nome']],
@@ -483,6 +486,26 @@ function conferirSegue(x: X, n: Obra) {
   padroes(x, { inicio: x.s })
   if (nada(x.fim)) x.fim = r3(Math.min(x.s + 3, d || x.s + 3))
 }
+const LADOS = ['x', 'y', 'w', 'h']
+function conferirDesfoqueMudar(x: X, n: Obra) {
+  if (Object.keys(x).length <= 2) recusar('Faltou dizer o que mudar.')
+  const d = acha(n.p.desfoques, x.id)!, y: X = { ...d, ...x }
+  if ('s' in x && x.segue !== false) y.segue = x.segue = true        // marcou o alvo de novo
+  if (LADOS.some((k) => k in x)) {
+    y.w = rn(Math.min(y.w, 1 - y.x), 4)
+    y.h = rn(Math.min(y.h, 1 - y.y), 4)
+    if (y.w <= 0.004 || y.h <= 0.004) recusar('A área ficou pequena demais.')
+    Object.assign(x, pega(y, ...LADOS))
+  }
+  if ('inicio' in x || 'fim' in x) {
+    conferirFaixa(y, n)
+    Object.assign(x, { inicio: y.inicio, fim: y.fim })
+  }
+  if (!y.segue) return
+  const total = durDe(n, d.video)
+  if (nada(y.s)) x.s = y.s = y.inicio
+  if (total && y.s >= total) recusar(`Esse vídeo só vai até ${relogio(total)}.`)
+}
 
 const CONFERIR: Record<string, (x: X, n: Obra) => void> = {
   'texto.inserir'(x, n) {
@@ -666,6 +689,7 @@ const CONFERIR: Record<string, (x: X, n: Obra) => void> = {
   'regra.definir'(x, n) { x.valor = campo(REGRAS[x.chave], x.valor, n) },
   'regra.apagar'(x, n) { if (!(n.p.regras as X[]).some((r) => r.chave === x.chave)) recusar('Essa regra não está ligada.') },
   'desfoque.inserir': conferirArea,
+  'desfoque.mudar': conferirDesfoqueMudar,
   'placa.ignorar': conferirArea,
   'dado.ignorar'(x, n) {
     intervaloEm('dados_ignorados')(x, n)
@@ -903,7 +927,19 @@ const APLICAR: Record<string, (x: X, n: Obra) => void> = {
   },
   'regra.apagar'(x, n) { n.p.regras = (n.p.regras as X[]).filter((r) => r.chave !== x.chave) },
   'desfoque.inserir'(x, n) { criar(n, n.p.desfoques, { id: n.novoId('d', x.tmp), ...pega(x, ...DOIS, 'x', 'y', 'w', 'h', 'motivo', 's', 'segue'), ...(x.segue ? { estado: 'seguindo' } : {}) }) },
+  'desfoque.mudar'(x, n) {
+    const antes = acha(n.p.desfoques, x.id)!, d = mexer(n, n.p.desfoques, antes), velho = { ...antes }
+    Object.assign(d, semCampos(x, 'op', 'id'))
+    // `quadros` (só na tela) mostra o lugar de antes: sai quando a área é outra
+    const outra = [...LADOS, 's', 'segue'].some((k) => d[k] !== velho[k])
+    if (!d.segue) for (const k of ['segue', 's', 'trilha', 'estado']) delete d[k]
+    else if (outra) { delete d.trilha; d.estado = 'seguindo' }
+    else if (d.inicio < velho.inicio - PERTO || d.fim > velho.fim + PERTO) d.estado = 'seguindo'        // esticou: falta o caminho do pedaço novo
+    if (outra) delete d.quadros
+  },
   'desfoque.apagar': apagarDe('desfoques'),
+  'placa.voltar': apagarDe('placas_ignoradas'),
+  'dado.voltar': apagarDe('dados_ignorados'),
   'placa.ignorar'(x, n) { criar(n, n.p.placas_ignoradas, { id: n.novoId('p'), ...pega(x, ...DOIS, 'x', 'y', 'w', 'h') }) },
   'dado.ignorar'(x, n) { criar(n, n.p.dados_ignorados, { id: n.novoId('b'), ...pega(x, ...DOIS) }) },
   'enquadramento.definir'(x, n) {
@@ -991,7 +1027,7 @@ export function aplicar(antes: Projeto, ops: Op[], por: QuemFez, o: OpcoesAplica
   const recusadas: ResultadoAplicar['recusadas'] = [], avisos: ResultadoAplicar['avisos'] = []
   ops.forEach((op, i) => {
     // apontada na imagem: só o servidor sabe onde isso fica no vídeo original. Aqui não muda nada nem recusa
-    if ((op.op === 'placa.ignorar' && objeto(op.ponto_no_quadro)) || (op.op === 'desfoque.inserir' && objeto(op.area_no_quadro))) return
+    if ((op.op === 'placa.ignorar' && objeto(op.ponto_no_quadro)) || ((op.op === 'desfoque.inserir' || op.op === 'desfoque.mudar') && objeto(op.area_no_quadro))) return
     let x: X
     try { x = validar(op, n) } catch (e) {
       if (!(e instanceof Recusa)) throw e

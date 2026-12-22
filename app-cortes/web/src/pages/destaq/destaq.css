@@ -1,10 +1,13 @@
 /* Grade do editor do Destaq Cut (medidas de docs/destaq_cut/mapas/tela.md (b)). O menu em ícones é do Layout. */
 .dc-grade {
+  /* janela útil (contrato, seção 14): o vídeo em pé fica com o que sobra. `--dc-linha`: a altura que a pessoa escolheu */
+  --dc-nasce: clamp(150px, 22vh, 220px);
   display: grid; height: 100%; min-height: 0;
   grid-template-columns: clamp(300px, 19vw, 360px) minmax(0, 1fr) clamp(340px, 24vw, 440px);
-  grid-template-rows: 44px minmax(0, 1fr) var(--dc-linha, clamp(206px, 32vh, 300px));
+  grid-template-rows: 44px minmax(0, 1fr) var(--dc-linha, max(var(--dc-nasce), min(40vh, var(--dc-quer, 0px))));
   grid-template-areas: 'topo topo topo' 'painel video chat' 'linha linha chat';
 }
+@media (max-height: 600px) { .dc-grade { --dc-nasce: 130px; } }
 .dc-topo { grid-area: topo; min-width: 0; }
 .dc-painel { grid-area: painel; min-width: 0; min-height: 0; }
 .dc-video { grid-area: video; min-width: 0; min-height: 0; }
@@ -15,7 +18,7 @@
 .dc-grade[data-foco] { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'topo' 'video' 'linha'; }
 .dc-grade[data-largura='celular'] {
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: 52px auto minmax(0, 1fr) auto;
+  grid-template-rows: 48px auto minmax(0, 1fr) auto;
   grid-template-areas: 'topo' 'video' 'chat' 'abas';
 }
 .dc-grade[data-largura='celular'] .dc-linha { grid-area: chat; }
@@ -49,6 +52,8 @@
   .dc-grade[data-largura='celular'][data-formato] .dc-tela { height: auto; flex: 1 1 0; }
   .dc-grade[data-largura='celular'] .dc-video > .dc-mini { display: none; }
   .dc-so-deitado { display: contents; }
+  /* com um aviso na barra, o tamanho total dá o lugar dele */
+  .dc-grade[data-largura='celular'] [data-barra-previa]:has([data-faixa]) [data-total] { display: none; }
   .dc-so-em-pe { display: none; }
 }
 /* deitado, Colocar e Editar ficam na barra do vídeo: no estreito, o Conferir vai para "Mais opções" */

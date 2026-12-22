@@ -9,6 +9,7 @@ const GRUPOS: { nome: string; itens: [string[], string][] }[] = [
   ] },
   { nome: 'Editar', itens: [
     [['S'], 'Dividir o vídeo no ponto em que ele está'], [['Delete'], 'Apagar o que está escolhido'], [['Ctrl + Z'], 'Desfazer'], [['Ctrl + Y'], 'Refazer (Ctrl + Shift + Z também)'],
+    [['Ctrl + C', 'Ctrl + V'], 'Copiar o escolhido e pôr onde o vídeo está'], [['Ctrl + D'], 'Copiar logo depois'], [['Ctrl + S'], 'Ver se está tudo salvo (salva sozinho)'],
   ] },
   { nome: 'Item escolhido', itens: [
     [[',', '.'], 'Empurrar 0,1 segundo (com Shift, 1 segundo)'], [['[', ']'], 'Começar ou terminar no ponto em que o vídeo está'], [['Esc'], 'Soltar o item'],

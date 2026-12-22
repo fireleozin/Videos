@@ -71,9 +71,16 @@ export function PainelFala() {
     const k = palavraDaVez(m, e, t, o)
     if (k === vez.current) return
     vez.current = k
-    const quieto = Date.now() - mexeu.current > DESCANSO
-    if (quieto && !escolha.ler().arrastando) mostrarPalavra.current(k >= 0 ? k : o ? m.faixas[o.video]?.[0] ?? -1 : -1, false)
-    marcar.current(k)
+    // fora do desenho do React: mostrar a palavra pode ter de desenhar o pedaço dela na hora
+    queueMicrotask(() => {
+      const quieto = Date.now() - mexeu.current > DESCANSO
+      if (quieto && !escolha.ler().arrastando) {
+        // antes da primeira palavra do vídeo; vídeo sem nenhuma (não deu para ouvir) não leva a lista para o seguinte
+        const f = o ? m.faixas[o.video] : undefined
+        mostrarPalavra.current(k >= 0 ? k : f && f[1] > f[0] ? f[0] : -1, false)
+      }
+      marcar.current(k)
+    })
   }), [relogio, escolha])
   // redesenhou: a marca some junto com o que o React trocou
   useEffect(() => { marcar.current(vez.current) }, [modelo])

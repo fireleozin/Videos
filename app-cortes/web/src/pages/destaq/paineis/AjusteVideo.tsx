@@ -1,15 +1,17 @@
 // Ajustes do pedaço de vídeo, da música, da palavra riscada, da pausa e do pedaço cortado.
-import { useState } from 'react'
-import { ArrowLeft, ArrowRight, FastForward, Film, Music2, Scissors, SplitSquareHorizontal, Undo2, VolumeX } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { ArrowLeft, ArrowRight, FastForward, Film, Move, Music2, RotateCcw, Scissors, SplitSquareHorizontal, Undo2, VolumeX } from 'lucide-react'
 import type { JeitoPausa, ModoEnquadramento, MusicaProj, Risco, Trecho } from '../../../api/tiposDestaq'
 import { useToast } from '../../../components/Toast'
 import { Botao, Interruptor, Modal, Segmentado, useConfirmar } from '../../../components/ui'
 import { janelaFinal } from '../../../lib/destaq/edl.ts'
+import { cx } from '../../../lib/formato'
 import { useEditor } from '../editor'
 import type { Selecao } from '../editor'
 import { duracao, mmssd } from '../nomes'
-import { ListaMusicas } from './Acervo'
-import { DeslizanteOp, Linha, Secao, porEEscolher, semFoco, useGrupo } from './comum'
+import { MUSICA_ENTROU } from './chegando'
+import { ListaMusicas } from './Musicas'
+import { DeslizanteOp, Linha, Secao, abrirNaPrevia, porEEscolher, semFoco, useGrupo } from './comum'
 import { JEITOS } from './FalaLista'
 import { Moldura, TemposMusica } from './Moldura'
 import { musicaDe } from '../linha/tempo'
@@ -27,6 +29,8 @@ export function AjusteTrecho({ t }: { t: Trecho }) {
   const k = projeto.trechos.findIndex((x) => x.id === t.id), v = projeto.videos.find((x) => x.id === t.video)
   const dur = t.fim - t.inicio
   const db = projeto.volumes.find((x) => x.video === t.video && x.inicio <= t.inicio + 0.02 && x.fim >= t.fim - 0.02)?.ganho_db ?? 0
+  const dedo = ed.largura === 'celular', partes = projeto.enquadramento[t.video]?.partes ?? [], temPartes = partes.some((x) => x.modo === 'livre')
+  const naMao = partes.some((x) => x.modo === 'livre' && Math.min(x.fim, t.fim) - Math.max(x.inicio, t.inicio) > 0.05)
   const porVolume = (g: number) => mandar([{ op: 'volume.definir', video: t.video, inicio: t.inicio, fim: t.fim, ganho_db: g }], { grupo: `${grupo()}-volume` })
   const dividir = () => {
     const a = agulha()
@@ -58,7 +62,14 @@ export function AjusteTrecho({ t }: { t: Trecho }) {
         {db > -59 && <DeslizanteOp rotulo="Volume" valor={db} min={-24} max={12} mostrar={volume} mudar={porVolume} />}
       </Secao>
       <Secao>
-        <Linha rotulo="Enquadramento" ajuda={`Vale para o ${v?.nome ?? 'vídeo'} inteiro. O app refaz a prévia dele.`}>
+        <div className="space-y-1.5">
+          <Botao tam="sm" icone={Move} className={cx('w-full', dedo && '!h-11')} title="Arraste a imagem e aproxime, só neste pedaço" {...semFoco} onClick={() => abrirNaPrevia(ed, 'destaq:mover-imagem', { tipo: 'trecho', id: t.id })}>Mover a imagem</Botao>
+          {naMao && <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5" data-na-mao>
+            <p className="text-[12px] leading-[18px] text-texto2">Você moveu a imagem deste pedaço.</p>
+            <Botao tam="sm" variante="fantasma" icone={RotateCcw} className={dedo ? '!h-11' : undefined} {...semFoco} onClick={() => mandar([{ op: 'enquadramento.definir', video: t.video, inicio: t.inicio, fim: t.fim, modo: 'auto' }])}>Voltar ao automático</Botao>
+          </div>}
+        </div>
+        <Linha rotulo="Enquadramento" ajuda={`Vale para o ${v?.nome ?? 'vídeo'} inteiro${temPartes ? ', e desfaz o que você moveu à mão' : ''}. O app refaz a prévia dele.`}>
           <Segmentado tam="sm" className="w-full [&_button]:!px-1.5" valor={projeto.enquadramento[t.video]?.modo ?? 'auto'} mudar={(modo: ModoEnquadramento) => mandar([{ op: 'enquadramento.definir', video: t.video, modo }])}
             opcoes={[{ valor: 'auto', rotulo: 'Auto' }, { valor: 'rosto', rotulo: 'Rosto' }, { valor: 'duplo', rotulo: 'Duplo' }, { valor: 'cinema', rotulo: 'Cinema' }]} />
         </Linha>
@@ -75,6 +86,11 @@ export function AjusteMusica({ m }: { m: MusicaProj }) {
   const grupo = useGrupo(`musica-${m.id}`)
   const j = janelaFinal(edl, m)
   const [trocar, setTrocar] = useState(false)
+  useEffect(() => {
+    const f = () => setTrocar(false)
+    window.addEventListener(MUSICA_ENTROU, f)
+    return () => window.removeEventListener(MUSICA_ENTROU, f)
+  }, [])
   const mudar = (campos: Partial<MusicaProj>) => mandar([{ op: 'musica.mudar', id: m.id, ...campos }], { grupo: `${grupo()}-${Object.keys(campos).join()}` })
   return (
     <Moldura icone={Music2} cor="text-tl-musica" nome={m.nome || 'Música'} onde={m} fora ligado={m.ligado} ligar={(v) => mandar([{ op: 'item.ligar', id: m.id, ligado: v }])}
@@ -96,7 +112,7 @@ export function AjusteMusica({ m }: { m: MusicaProj }) {
         {!m.inteiro && <TemposMusica onde={m} mudar={mudar} />}
       </Secao>
       <Modal aberto={trocar} fechar={() => setTrocar(false)} titulo="Trocar a música" semPadding>
-        <div className="flex h-[min(60dvh,440px)] flex-col pt-2"><ListaMusicas canal={projeto.canal} verbo="Usar" dedo={largura === 'celular'} escolher={(f) => { setTrocar(false); mudar({ faixa: f.id, nome: f.titulo, comeco: 0 }) }} /></div>
+        <div className="flex h-[min(60dvh,440px)] flex-col pt-2"><ListaMusicas canal={projeto.canal} verbo="Usar" dedo={largura === 'celular'} op={(f) => ({ op: 'musica.mudar', id: m.id, faixa: f.id, nome: f.titulo, comeco: 0 })} escolher={(op) => { setTrocar(false); mandar([op]) }} /></div>
       </Modal>
     </Moldura>
   )

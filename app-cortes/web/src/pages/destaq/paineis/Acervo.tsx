@@ -1,12 +1,10 @@
-// Achar um meme, um som ou uma música: serve ao "+ Colocar" e ao "Trocar por outro".
+// Achar um meme ou um som: serve ao "+ Colocar" e ao "Trocar por outro".
 import { useEffect, useRef, useState } from 'react'
-import { Download, Image as IconeImagem, Music2, Search, Smile } from 'lucide-react'
+import { Download, Image as IconeImagem, Search, Smile } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { apiDestaq } from '../../../api/destaq'
-import { apiMusica, mmssMusica } from '../../../api/musica'
-import type { Faixa } from '../../../api/musica'
 import type { BuscaAcervo, OpcaoAcervo } from '../../../api/tiposDestaq'
-import { BotaoTocar, SeloRisco, alternarAudio, pararAudio, usePararAoSair, useTocando } from '../../../components/Musica'
+import { BotaoTocar, pararAudio, usePararAoSair, useTocando } from '../../../components/Musica'
 import { Botao, ErroCarregar, Esqueleto } from '../../../components/ui'
 import { cx } from '../../../lib/formato'
 import { gravarGuardado, lerGuardado } from '../../../lib/guardado'
@@ -92,46 +90,5 @@ export function ListaAcervo({ qual, escolher, verbo = 'Pôr', dedo }: { qual: Qu
           )}
       </div>
     </>
-  )
-}
-
-export function ListaMusicas({ canal, escolher, verbo = 'Pôr', dedo }: { canal: string; escolher: (f: Faixa) => void; verbo?: string; dedo?: boolean }) {
-  usePararAoSair()
-  const [l, setL] = useState<Faixa[] | null>(null)
-  const [erro, setErro] = useState<string | null>(null)
-  const [vez, setVez] = useState(0)
-  useEffect(() => {
-    let vivo = true
-    apiMusica.biblioteca(canal || undefined).then((b) => { if (vivo) { setL(b.faixas.filter((f) => f.estado === 'pronto' || f.estado === 'analisando')); setErro(null) } }).catch((e) => { if (vivo) setErro(e instanceof Error ? e.message : String(e)) })
-    return () => { vivo = false }
-  }, [canal, vez])
-  if (erro) return <ErroCarregar compacto titulo="Não consegui abrir as músicas" erro={erro} tentar={() => setVez(vez + 1)} className="m-3" />
-  if (!l) return <div className="space-y-2 p-3"><Esqueleto className="h-10 w-full" /><Esqueleto className="h-10 w-full" /></div>
-  if (!l.length) {
-    return (
-      <div className="flex flex-col items-center gap-2 px-6 pb-6 pt-3 text-center">
-        <Music2 className="h-6 w-6 text-texto2" aria-hidden />
-        <p className="text-[14px] font-medium text-texto">Você ainda não tem música aqui</p>
-        <p className="text-[13px] leading-5 text-texto2">Baixe uma na tela Música e ela aparece nesta lista.</p>
-        <Link to="/musica" data-foco className="text-[14px] font-medium text-primario-claro underline underline-offset-2">Abrir a tela Música</Link>
-      </div>
-    )
-  }
-  return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2">
-      <ul>
-        {l.map((f) => (
-          <li key={f.id} className="flex items-center gap-2 rounded-[10px] px-1.5 py-1 hover:bg-painel2">
-            <BotaoTocar url={f.arquivo_url} rotulo={f.titulo} className={dedo ? 'h-11 w-11' : undefined} onClick={f.arquivo_url ? () => alternarAudio(f.arquivo_url!) : undefined} />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-[14px] text-texto" title={f.titulo}>{f.titulo}</span>
-              <span className="num flex items-center gap-2 text-[12px] leading-4 text-texto3">{mmssMusica(f.duracao)}{f.risco && <SeloRisco curto />}</span>
-            </span>
-            <Botao tam="sm" aria-label={`${verbo} ${f.titulo}`} onClick={() => { pararAudio(); escolher(f) }}>{verbo}</Botao>
-          </li>
-        ))}
-      </ul>
-      <p className="px-1.5 pt-2 text-[12px] text-texto3">Quer outra? <Link to="/musica" className="text-primario-claro underline underline-offset-2">Abrir a tela Música</Link></p>
-    </div>
   )
 }

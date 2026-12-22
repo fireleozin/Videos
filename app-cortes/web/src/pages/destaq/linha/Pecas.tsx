@@ -47,7 +47,9 @@ function OndaDaPeca({ picos, comeco, x, w, h, de, ate, pxs, cor }: { picos: Uint
   return larg > 0 ? <span className="pointer-events-none absolute inset-0 overflow-hidden rounded-[5px]" aria-hidden><canvas ref={c} data-onda className="absolute top-0" style={{ left: a, transform: 'translateX(var(--anda, 0px))' }} /></span> : null
 }
 
-export const Peca = memo(function Peca({ chave, faixa, icone, nome, aria, x, w, y, h, escolhido, tab, desligado, esperando, falhou, dedo, lado, rot, onda }: {
+export const Peca = memo(function Peca({ chave, faixa, icone, nome, aria, x, w, y, h, escolhido, tab, desligado, esperando, falhou, dica, dedo, lado, rot, onda }: {
+  /** no lugar da explicação de sempre (borrão que segue o alvo) */
+  dica?: string
   /** narração: a onda e a janela da linha que está desenhada */
   onda?: { picos: Uint8Array; comeco: number; de: number; ate: number; pxs: number; cor: CorDoTema }
   /** largura da coluna de nomes: o nome da peça comprida para ao lado dela enquanto rola */
@@ -60,7 +62,7 @@ export const Peca = memo(function Peca({ chave, faixa, icone, nome, aria, x, w, 
   const Icone = desligado ? EyeOff : ICONE_ITEM[icone] ?? Type
   const fora = w < (dedo ? 76 : 32)
   return (
-    <div role="button" data-chave={chave} tabIndex={tab ? 0 : -1} aria-pressed={escolhido} aria-label={aria} title={dedo ? undefined : esperando ? `${nome} (esperando o arquivo)` : falhou ? fraseNaoBaixou(nome) : nome}
+    <div role="button" data-chave={chave} tabIndex={tab ? 0 : -1} aria-pressed={escolhido} aria-label={aria} title={dedo ? undefined : dica ? dica : esperando ? `${nome} (esperando o arquivo)` : falhou ? fraseNaoBaixou(nome) : nome}
       className={cx('group absolute flex cursor-grab select-none items-center rounded-md border text-[12px] font-medium leading-none text-texto', COR[faixa],
         escolhido ? 'z-[6] !border-primario-borda shadow-[0_0_0_1px_rgb(var(--primario-borda))]' : 'hover:brightness-110',
         desligado && 'border-dashed opacity-60', esperando && 'border-dashed !border-atencao', falhou && 'border-dashed !border-erro')}

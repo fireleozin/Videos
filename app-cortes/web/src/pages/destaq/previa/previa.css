@@ -4,7 +4,7 @@
 .dc-camera { position: absolute; inset: 0; transform-origin: 50% 40%; will-change: transform; }
 .dc-camada { position: absolute; inset: 0; pointer-events: none; }
 .dc-tira { position: absolute; inset: 0; z-index: 3; overflow: hidden; background: rgb(var(--painel3)); }
-.dc-tira > div { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background-repeat: no-repeat; }
+.dc-tira > div { position: absolute; background-repeat: no-repeat; }
 .dc-continua { position: absolute; box-sizing: border-box; padding: .28em .5em; overflow: hidden; white-space: nowrap; text-align: center; background: #e9dfc6; color: #1c1509; font: italic 700 6cqw/1.1 'Instrument Serif', Georgia, serif; transform: translateY(-50%) skewX(-8deg); }
 /* cada um com a própria altura na pilha, e a camada sem nenhuma: é o que deixa a fumaça se misturar com o vídeo de baixo */
 .dc-midia { position: absolute; z-index: 2; transform: translate(-50%, -50%); }
@@ -51,3 +51,14 @@
 /* na janela baixa e no celular a prévia é pequena para marcar: ocupa a tela toda enquanto isso */
 .dc-previa:is([data-cheia], [data-marcando='grande']) { position: fixed; inset: 0; z-index: 35; background: rgb(var(--fundo)); }
 .dc-previa:is([data-cheia], [data-marcando='grande']) .dc-tela { height: auto !important; flex: 1 1 0; padding: 12px; }
+/* mover a imagem: a filmagem inteira no lugar da prévia, escura fora do que vai aparecer */
+.dc-mover { position: absolute; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; cursor: move; touch-action: none; background: rgb(var(--fundo)); }
+.dc-filme { position: relative; overflow: hidden; border-radius: 6px; background: rgb(var(--painel3)); aspect-ratio: var(--dc-filme); width: min(100cqw, calc(100cqh * var(--dc-filme))); }
+.dc-recorte { position: absolute; border-radius: 4px; outline: 2px solid rgb(var(--primario-borda)); outline-offset: -2px; box-shadow: 0 0 0 200vmax rgb(0 0 0 / .62); }
+.dc-recorte:focus-visible { outline: 3px solid rgb(var(--foco)); outline-offset: -3px; }
+.dc-mira { position: absolute; width: 44px; height: 44px; border-radius: 999px; transform: translate(-50%, -50%); border: 2px solid rgb(var(--primario-borda)); box-shadow: 0 0 0 2px rgb(0 0 0 / .55), inset 0 0 0 2px rgb(0 0 0 / .55); }
+.dc-mira::after { content: ''; position: absolute; top: 50%; left: 50%; width: 8px; height: 8px; border-radius: 999px; transform: translate(-50%, -50%); background: rgb(var(--primario-borda)); box-shadow: 0 0 0 2px rgb(0 0 0 / .55); }
+.dc-mira:focus-visible { outline: 3px solid rgb(var(--foco)); }
+/* o app ainda procura o caminho do alvo, ou o perdeu */
+.dc-borrao[data-estado='seguindo'] { outline: 2px dashed rgb(255 255 255 / .85); }
+.dc-borrao[data-estado='perdeu'] { outline: 2px dashed rgb(var(--atencao)); }

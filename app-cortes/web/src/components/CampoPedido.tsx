@@ -4,6 +4,19 @@ import { MOCK, enviarArquivo } from '../api/client'
 import { cx } from '../lib/formato'
 
 const MAX_S = 60
+/** passou disto escrevendo o que ouviu: a pessoa escolhe entre esperar e digitar */
+const DEMORA_MS = 15000
+/** a primeira vez carrega o que o app usa para ouvir: demora mais, e a tela diz o que está fazendo */
+const PRIMEIRA_MS = 2500
+let jaOuviu = false
+export interface Demora { esperar: () => void; escrever: () => void }
+/** O que deu errado ao abrir o microfone, em português de gente. */
+function porQueNaoAbriu(e: unknown): string {
+  const nome = (e as DOMException)?.name
+  if (nome === 'NotFoundError' || nome === 'OverconstrainedError') return 'Não achei um microfone neste PC.'
+  if (nome === 'NotReadableError' || nome === 'AbortError') return 'Outro programa está usando o microfone. Feche ele e tente de novo.'
+  return 'O microfone está bloqueado. Clique no cadeado ao lado do endereço e permita.'
+}
 export const EXEMPLOS_PEDIDO = 'Ex.: foque na parte da tarde · quero um corte só da história do brinco · mais engraçado, menos números · edição completa com ritmo rápido'
 /** exemplo da revisão da Edição completa (um vídeo só, montado) */
 export const EXEMPLOS_PEDIDO_EDICAO = 'Ex.: deixe mais rápido no começo e foque no final'
@@ -32,9 +45,9 @@ export function CampoPedido({ id, valor, mudar, desativado, motivoDesativado, li
   )
 }
 
-type Estado = { fase: 'parado' } | { fase: 'gravando'; inicio: number } | { fase: 'ouvindo' } | { fase: 'erro'; msg: string }
+type Estado = { fase: 'parado' } | { fase: 'abrindo' } | { fase: 'gravando'; inicio: number } | { fase: 'ouvindo' } | { fase: 'erro'; msg: string }
 
-export function BotaoMicrofone({ aoTexto, desativado, aoAviso, exemploMock, rotulo, grande, destaque, soIcone, aoComecar, aoTerminar, transcrever }:
+export function BotaoMicrofone({ aoTexto, desativado, aoAviso, exemploMock, rotulo, grande, destaque, soIcone, aoComecar, aoTerminar, transcrever, aoDemorar }:
   { aoTexto: (t: string, aviso: string | null) => void; desativado?: boolean; aoAviso?: (a: { tipo: 'erro' | 'info'; texto: string } | null) => void
     /** quem passa o som para texto (chat do Destaq Cut); sem isto, o de sempre */
     transcrever?: (som: Blob) => Promise<{ texto: string; aviso: string | null }>
@@ -48,6 +61,8 @@ export function BotaoMicrofone({ aoTexto, desativado, aoAviso, exemploMock, rotu
     /** com `grande`: parado, mostra só o desenho (celular); gravando, ocupa a linha */
     soIcone?: boolean
     aoComecar?: () => void
+    /** está demorando para escrever o que ouviu (null = acabou, ou a pessoa preferiu esperar) */
+    aoDemorar?: (d: Demora | null) => void
     /** acabou: true = o texto chegou; false = desistiu ou deu erro */
     aoTerminar?: (ouviu: boolean) => void }) {
   const [estado, setEstado] = useState<Estado>({ fase: 'parado' })
@@ -56,6 +71,11 @@ export function BotaoMicrofone({ aoTexto, desativado, aoAviso, exemploMock, rotu
   const partes = useRef<Blob[]>([])
   const fluxo = useRef<MediaStream | null>(null)
   const descartar = useRef(false)
+  /** a gravação que vale: "Escrever" desiste da que está sendo ouvida, e o texto dela não cai mais no campo */
+  const vez = useRef(0)
+  const relogios = useRef<ReturnType<typeof setTimeout>[]>([])
+  const [preparando, setPreparando] = useState(false)
+  const pararRelogios = () => { relogios.current.forEach(clearTimeout); relogios.current = []; setPreparando(false); aoDemorar?.(null) }
   useEffect(() => {
     aoAviso?.(estado.fase === 'erro' ? { tipo: 'erro', texto: estado.msg }
       : estado.fase === 'gravando' ? { tipo: 'info', texto: `Gravando… fale o pedido e clique de novo para parar (até ${MAX_S} s).` }
@@ -63,7 +83,7 @@ export function BotaoMicrofone({ aoTexto, desativado, aoAviso, exemploMock, rotu
   }, [estado.fase]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const soltarMicrofone = () => { fluxo.current?.getTracks().forEach((t) => t.stop()); fluxo.current = null }
-  useEffect(() => () => { try { rec.current?.stop() } catch { /* já parado */ } soltarMicrofone() }, [])
+  useEffect(() => () => { vez.current++; relogios.current.forEach(clearTimeout); try { rec.current?.stop() } catch { /* já parado */ } soltarMicrofone() }, [])
   useEffect(() => {
     if (estado.fase !== 'gravando') return
     const t = setInterval(() => {
@@ -74,7 +94,17 @@ export function BotaoMicrofone({ aoTexto, desativado, aoAviso, exemploMock, rotu
   }, [estado]) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function enviar(blob: Blob) {
+    const eu = ++vez.current
     setEstado({ fase: 'ouvindo' })
+    const avisarDemora = () => {
+      if (!aoDemorar) return
+      relogios.current.push(setTimeout(() => aoDemorar({
+        esperar: () => { aoDemorar(null); avisarDemora() },
+        escrever: () => { vez.current++; pararRelogios(); setEstado({ fase: 'parado' }); aoTerminar?.(false) },
+      }), DEMORA_MS))
+    }
+    if (grande && !jaOuviu) relogios.current.push(setTimeout(() => setPreparando(true), PRIMEIRA_MS))
+    avisarDemora()
     try {
       let texto: string, aviso: string | null = null
       if (transcrever) {
@@ -89,10 +119,15 @@ export function BotaoMicrofone({ aoTexto, desativado, aoAviso, exemploMock, rotu
         const r = await enviarArquivo('/api/transcrever_pedido', new File([blob], `pedido.${tipo}`, { type: blob.type || 'audio/webm' })).promessa as { texto: string }
         texto = r.texto
       }
+      if (eu !== vez.current) return
+      jaOuviu = true
+      pararRelogios()
       aoTexto(texto, aviso)
       setEstado({ fase: 'parado' })
       aoTerminar?.(true)
     } catch (e) {
+      if (eu !== vez.current) return
+      pararRelogios()
       setEstado({ fase: 'erro', msg: String((e as Error)?.message ?? e) })
       aoTerminar?.(false)
     }
@@ -105,8 +140,11 @@ export function BotaoMicrofone({ aoTexto, desativado, aoAviso, exemploMock, rotu
       aoTerminar?.(false)
       return
     }
+    const eu = ++vez.current
+    setEstado({ fase: 'abrindo' })
     try {
       const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
+      if (eu !== vez.current) { s.getTracks().forEach((x) => x.stop()); return }      // a tela fechou enquanto o navegador perguntava
       fluxo.current = s
       descartar.current = false
       const tipo = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/webm'].find((t) => MediaRecorder.isTypeSupported(t))
@@ -126,10 +164,7 @@ export function BotaoMicrofone({ aoTexto, desativado, aoAviso, exemploMock, rotu
       setAgora(Date.now())
     } catch (e) {
       soltarMicrofone()
-      const nome = (e as DOMException)?.name
-      setEstado({ fase: 'erro', msg: nome === 'NotFoundError' || nome === 'OverconstrainedError'
-        ? 'Não achei nenhum microfone neste PC. Conecte um (o do fone serve) e tente de novo.'
-        : 'Libere o microfone no navegador: clique no cadeado ao lado do endereço e permita o Microfone.' })
+      setEstado({ fase: 'erro', msg: porQueNaoAbriu(e) })
       aoTerminar?.(false)
     }
   }
@@ -152,13 +187,13 @@ export function BotaoMicrofone({ aoTexto, desativado, aoAviso, exemploMock, rotu
         </div>
       )
     }
-    const ouvindo = estado.fase === 'ouvindo', curto = soIcone && !ouvindo
+    const abrindo = estado.fase === 'abrindo', ouvindo = estado.fase === 'ouvindo' || abrindo, curto = soIcone && !ouvindo
     return (
       <button type="button" onClick={gravar} disabled={desativado || ouvindo} aria-label={curto ? rotulo ?? 'Falar' : undefined} title={ouvindo ? undefined : `Clique, fale e clique de novo (até ${MAX_S} s)`}
         className={cx('inline-flex items-center justify-center whitespace-nowrap rounded-[10px] font-semibold transition-[background-color,transform] duration-150 active:scale-[.98] disabled:cursor-not-allowed',
           destaque ? 'h-14 min-[1280px]:h-16 basis-full gap-2.5 bg-primario text-[18px] text-primario-texto hover:bg-primario-hover active:bg-primario-pressionado disabled:bg-painel3 disabled:text-texto2'
             : 'h-11 gap-2 border border-primario-borda bg-painel3 text-[15px] text-texto hover:bg-primario-fundo disabled:border-linha2 disabled:text-texto2', curto ? 'w-11 shrink-0' : 'min-w-0 flex-1 px-3')}>
-        {ouvindo ? <Loader2 className="h-[18px] w-[18px] animate-spin" aria-hidden /> : <Mic className={destaque ? 'h-6 w-6' : 'h-[18px] w-[18px]'} aria-hidden />}{ouvindo ? 'Escrevendo…' : curto ? null : rotulo ?? 'Falar'}
+        {ouvindo ? <Loader2 className="h-[18px] w-[18px] animate-spin" aria-hidden /> : <Mic className={destaque ? 'h-6 w-6' : 'h-[18px] w-[18px]'} aria-hidden />}{ouvindo ? <span role="status" className="truncate">{abrindo || preparando ? 'Preparando o microfone…' : 'Escrevendo…'}</span> : curto ? null : rotulo ?? 'Falar'}
       </button>
     )
   }
@@ -173,7 +208,7 @@ export function BotaoMicrofone({ aoTexto, desativado, aoAviso, exemploMock, rotu
           <span className="num">0:{String(seg).padStart(2, '0')}</span>
         </button>
       ) : (
-        <button type="button" onClick={gravar} disabled={desativado || estado.fase === 'ouvindo'}
+        <button type="button" onClick={gravar} disabled={desativado || estado.fase === 'ouvindo' || estado.fase === 'abrindo'}
           aria-label={estado.fase === 'ouvindo' ? 'Ouvindo a gravação…' : rotulo ?? 'Falar o pedido (microfone)'}
           title={estado.fase === 'ouvindo' ? 'Transcrevendo no seu PC…' : `Clique para gravar e clique de novo para parar (até ${MAX_S} s)`}
           className={cx('inline-flex h-9 w-9 items-center justify-center rounded-[10px] border transition-colors disabled:cursor-not-allowed disabled:opacity-50',

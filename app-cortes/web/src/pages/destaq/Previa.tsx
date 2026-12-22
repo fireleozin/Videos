@@ -2,7 +2,6 @@
 // a cada quadro mexe direto na página; o React só entra quando o projeto muda.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react'
-import { MOCK } from '../../api/client'
 import { AssAoVivo } from '../../components/AssAoVivo'
 import type { ControleAss } from '../../components/AssAoVivo'
 import { SobreposicaoZonas } from '../../components/SobreposicaoZonas'
@@ -14,11 +13,15 @@ import { Balao } from './Balao'
 import { useEditor } from './editor'
 import { useArquivosDasMusicas, useArquivosDosItens } from './previa/acervoPrevia'
 import { ApontarPlaca } from './previa/ApontarPlaca'
+import { useAvisos } from './previa/avisos'
+import type { Aviso } from './previa/avisos'
 import { BarraPrevia } from './previa/BarraPrevia'
 import { CamadaMidia } from './previa/CamadaMidia'
 import { CamadaToque } from './previa/CamadaToque'
 import { CamadaVideo } from './previa/CamadaVideo'
 import { MarcarArea, useMarcar } from './previa/MarcarArea'
+import { MirarZoom, useMirar } from './previa/MirarZoom'
+import { MoverImagem, useMover } from './previa/MoverImagem'
 import { fontesDoAss } from './previa/fontes.ts'
 import { LONGA, Mistura, baixasDaVoz, ganhoDe, ganhosDaMusica, juntarFalas } from './previa/mistura'
 import type { Item } from '../../api/tiposDestaq'
@@ -43,7 +46,9 @@ export function Previa() {
   const [conflito, setConflito] = useState('')
   const [cheia, setCheia] = useTelaCheia()
   const m = useMomento()
-  const marcar = useMarcar(), marcando = !!marcar.pedido
+  const marcar = useMarcar(p), mover = useMover(), mirar = useMirar(), avisos = useAvisos(p)
+  // uma coisa por vez: enquanto isso, as teclas, os recados e a barra são dela
+  const marcando = !!marcar.pedido || !!mover.t || !!mirar.item
   const [barra, setBarra] = useState<HTMLElement | null>(null)
   // no celular o vídeo em pé tem uns 90 px de largura: a espera e os avisos usam a largura toda
   const noPalco = largura === 'celular' && m?.situacao !== 'pronta'
@@ -71,40 +76,37 @@ export function Previa() {
           {zonas && vertical && <SobreposicaoZonas plataforma="tiktok" />}
           {tam.a > 0 && !momento && !marcando && <CamadaToque p={p} ass={ass} legenda={legenda} trocarAqui={trocarAqui} altura={tam.a} aoAvisar={setConflito} />}
           <ApontarPlaca p={p} />
-          {marcar.pedido && <MarcarArea rotulo={marcar.pedido.rotulo} pronto={marcar.pronto} cancelar={marcar.cancelar} barra={barra} />}
+          {mirar.item && !mover.t ? <MirarZoom key={mirar.item.id} item={mirar.item} fechar={mirar.fechar} barra={barra} />
+            : marcar.pedido && !mover.t && <MarcarArea pedido={marcar.pedido} pronto={marcar.pronto} cancelar={marcar.cancelar} barra={barra} />}
           {p.esperando && !momento && <span className="dc-camada z-20 flex items-center justify-center" role="status" aria-label="Abrindo o vídeo"><Loader2 className="h-8 w-8 animate-spin text-white drop-shadow" aria-hidden /></span>}
           {m && !noPalco && <QuadroMomento m={m} volume={volume} />}
         </div>
         {m && noPalco && <QuadroMomento m={m} volume={volume} />}
-        {!momento && !marcando && <Recados p={p} conflito={conflito} zonas={zonas} verZonas={() => setZonas(true)} />}
+        {mover.t && <MoverImagem key={mover.t.id} t={mover.t} fechar={mover.fechar} barra={barra} ruins={p.ruins} />}
+        {!momento && !marcando && <Recados avisos={avisos.lado} conflito={conflito} zonas={zonas} verZonas={() => setZonas(true)} />}
       </div>
-      {marcando ? <div ref={setBarra} className="shrink-0" /> : m ? <BarraMomento m={m} /> : <BarraPrevia volume={volume} setVolume={setVolume} zonas={zonas} setZonas={setZonas} cheia={cheia} setCheia={setCheia} />}
+      <span className="sr-only" role="status">{avisos.barra?.chave === 'preparando' ? 'Preparando a prévia. Já dá para pedir no chat.' : avisos.barra?.chave === 'pronta' ? 'Prévia pronta.' : ''}</span>
+      {marcando ? <div ref={setBarra} className="shrink-0" /> : m ? <BarraMomento m={m} /> : <BarraPrevia volume={volume} setVolume={setVolume} zonas={zonas} setZonas={setZonas} cheia={cheia} setCheia={setCheia} aviso={avisos.barra} />}
     </div>
   )
 }
 
-/** O que muda no que a pessoa está vendo agora: placa aparecendo, imagem de amostra, texto embaixo dos botões do TikTok. */
-function Recados({ p, conflito, zonas, verZonas }: { p: PlayerEditor; conflito: string; zonas: boolean; verZonas: () => void }) {
-  const { preparo, projeto, protecoes, previaOriginal, largura } = useEditor()
-  const { video, fonte, ruim } = p.agora
-  const v = preparo[video], placa = protecoes.some((x) => x.id === 'placa' && x.ligada), bipe = protecoes.some((x) => x.id === 'bipe' && x.ligada)
-  const sumiu = !!projeto.videos.find((x) => x.id === video)?.sumiu
-  let texto = '', curto = 'Imagem de amostra'
-  if (fonte === 'original' && previaOriginal && (placa || bipe)) {
-    curto = 'Prévia provisória'
-    texto = placa && bipe ? 'Prévia provisória: a placa e o palavrão ainda aparecem aqui; no vídeo pronto saem protegidos.'
-      : placa ? 'Prévia provisória: a placa ainda aparece aqui; no vídeo pronto sai borrada.' : 'Prévia provisória: o palavrão ainda aparece aqui; no vídeo pronto sai com bipe.'
-  }
-  else if (fonte === 'sem' && v && !sumiu && v.base.estado !== 'erro') {
-    if (v.base.estado !== 'ok') texto = ruim ? 'Este navegador não abre a filmagem. A imagem é uma amostra até a prévia ficar pronta.' : 'A imagem é uma amostra até a prévia ficar pronta.'
-    else if (!MOCK) texto = 'Não consegui abrir a prévia deste vídeo. A imagem é uma amostra.'
-  }
+/** Ao lado do vídeo em pé, nunca em cima dele: placa aparecendo, imagem de amostra, borrão que perdeu o alvo, texto embaixo dos
+ *  botões do TikTok. Com o vídeo deitado não sobra lado: tudo vai para a barra. */
+function Recados({ avisos, conflito, zonas, verZonas }: { avisos: Aviso[]; conflito: string; zonas: boolean; verZonas: () => void }) {
+  const { largura } = useEditor()
+  const celular = largura === 'celular'
   const cartao = 'rounded-lg border border-linha2 bg-painel/95 px-2.5 py-1.5 text-[12px] leading-4 text-texto2'
   return (
     <div className="dc-recados" aria-live="polite">
-      {texto && (largura === 'celular' ? <RecadoCurto curto={curto} texto={texto} classe={cartao} /> : <p className={cartao} data-recado="fonte">{texto}</p>)}
-      {conflito && largura === 'celular' && <RecadoCurto curto="O TikTok cobre aqui" texto={conflito} classe={cartao} recado="zona" acao={zonas ? undefined : { rotulo: 'Ver onde', fazer: verZonas }} />}
-      {conflito && largura !== 'celular' && (
+      {avisos.map((a) => (celular ? <RecadoCurto key={a.chave} curto={a.curto} texto={a.texto} classe={cartao} recado={a.chave} acao={a.acao} /> : (
+        <div key={a.chave} className={cartao} data-recado={a.chave}>
+          <p className={a.acao && 'font-medium text-texto'}>{a.texto}</p>
+          {a.acao && <Botao tam="sm" className="mt-1.5" onMouseDown={(e) => e.preventDefault()} onClick={a.acao.fazer}>{a.acao.rotulo}</Botao>}
+        </div>
+      )))}
+      {conflito && celular && <RecadoCurto curto="O TikTok cobre aqui" texto={conflito} classe={cartao} recado="zona" acao={zonas ? undefined : { rotulo: 'Ver onde', fazer: verZonas }} />}
+      {conflito && !celular && (
         <div className={cartao} data-recado="zona">
           <p>{conflito}</p>
           {!zonas && <Botao tam="sm" className="mt-1.5" onMouseDown={(e) => e.preventDefault()} onClick={verZonas}>Ver onde</Botao>}

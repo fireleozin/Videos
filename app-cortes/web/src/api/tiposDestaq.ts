@@ -154,7 +154,7 @@ export type NomeOp =
   | 'video.inserir' | 'trecho.cortar' | 'trecho.devolver' | 'trecho.dividir' | 'trecho.aparar' | 'trecho.mover' | 'trecho.copiar'
   | 'fala.riscar' | 'fala.devolver' | 'pausas.definir' | 'pausa.mudar' | 'volume.definir'
   | 'musica.inserir' | 'musica.mudar' | 'musica.apagar' | 'legenda.trocar' | 'legenda.esconder'
-  | 'regra.definir' | 'regra.apagar' | 'desfoque.inserir' | 'desfoque.apagar' | 'placa.ignorar' | 'dado.ignorar'
+  | 'regra.definir' | 'regra.apagar' | 'desfoque.inserir' | 'desfoque.mudar' | 'desfoque.apagar' | 'placa.ignorar' | 'placa.voltar' | 'dado.ignorar' | 'dado.voltar'
   | 'enquadramento.definir' | 'formato.definir' | 'projeto.renomear'
 export interface Op { op: NomeOp; [campo: string]: unknown }
 
@@ -172,6 +172,7 @@ export interface OpcaoChat {
 export interface BotaoChat { id: string; rotulo?: string; n?: number; quantos?: number; agora?: boolean }
 export interface RespostaChat {
   tipo: TipoResposta; resumo: string; ops?: Op[]; ir_para?: { video: string; s: number } | null
+  /** em `nao_sei` e `nao_achei`: até 3 caminhos prontos, com `ops`. Sem `pendencia`, a tela manda as `ops` ela mesma */
   opcoes?: OpcaoChat[]; todas?: boolean; pergunta?: string; guardado?: PedidoGuardado | null; botoes?: BotaoChat[]
   /** resposta da IA: uma frase por mudança e o que a pessoa precisa saber. A tela mostra TODAS antes de "Aplicar" */
   linhas?: string[]; avisos?: string[]
@@ -186,6 +187,8 @@ export interface PedidoGuardado { frase: string; agulha: { video: string; s: num
 
 // ------------------------------------------------------------------ rotas (seção 9)
 export interface ResumoProjeto {
+  /** para "começar igual ao último" oferecer só projeto do mesmo canal (proposta; sem ele, só quando há um canal) */
+  canal?: string
   id: string; nome: string; quando: string; dur: number; miniatura: string | null
   estado: 'editando' | 'preparando' | 'fila' | 'gerando' | 'pronto' | 'erro' | string; pronto: boolean
   /** 0 a 1, enquanto prepara ou gera (opcional) */
@@ -257,4 +260,6 @@ export interface CorpoGerar { qualidade: string | null; a_noite: boolean; seguro
 // ------------------------------------------------------------------ tempo (seção 3)
 export interface PecaMontagem { trecho: string; video: string; ini: number; fim: number; em: number; parado?: number }
 export interface Passada { de: number; ate: number; vel: number; em: number }
-export interface Tempo { fps: number; montagem: PecaMontagem[]; passadas: Passada[]; total_montado: number; total_final: number }
+export interface Tempo { fps: number; montagem: PecaMontagem[]; passadas: Passada[]; total_montado: number; total_final: number
+  /** muda quando muda qualquer coisa que entra na conta, inclusive a fala que chegou */
+  marca?: string }

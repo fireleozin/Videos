@@ -2,11 +2,14 @@
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { MutableRefObject, RefObject } from 'react'
 import { flushSync } from 'react-dom'
-import { FastForward, Mic, Pause, Scissors, Undo2 } from 'lucide-react'
+import { FastForward, Mic, Pause, RotateCcw, Scissors, Undo2 } from 'lucide-react'
+import { apiDestaq } from '../../../api/destaq'
 import type { JeitoPausa, Preparo } from '../../../api/tiposDestaq'
+import { useToast } from '../../../components/Toast'
 import { Barra, Botao, Segmentado } from '../../../components/ui'
 import type { Edl } from '../../../lib/destaq/edl.ts'
 import { cx } from '../../../lib/formato'
+import { useEditor } from '../editor'
 import type { Editor } from '../editor'
 import { duracao, mmssCurto } from '../nomes'
 import { semFoco } from './comum'
@@ -51,11 +54,13 @@ export function Bloco({ n, linhas, raiz }: { n: number; linhas: LinhaFala[]; rai
 function TituloNarracao({ l }: { l: Extract<LinhaFala, { tipo: 'narracao' }> }) {
   const recado = l.estado === 'vazio' || l.estado === 'ouvindo' ? 'Ouvindo a gravação. O texto aparece sozinho.'
     : l.estado === 'sem_fala' ? 'Não achei fala nesta gravação.'
+      : l.estado === 'erro' ? 'Não consegui ouvir a sua narração, e ela pode ter um dado pessoal. Tente de novo ou tire a narração.'
       : l.toca ? 'Só para ler: clique numa palavra para ir até ela.' : 'Nada do que ela diz toca no vídeo. Mude o começo dela ou estique a ponta na linha do tempo.'
   return (
     <div data-narracao={l.item} className="mb-1 mt-3 px-1 first:mt-1">
       <h3 className="flex items-center gap-2 text-[13px] font-semibold tracking-normal text-texto"><Mic className="h-3.5 w-3.5 shrink-0 text-texto2" aria-hidden /><span className="shrink-0">Narração</span>{l.nome && <span className="truncate font-sans text-[12px] font-normal text-texto3" title={l.nome}>{l.nome}</span>}</h3>
       <p className="mt-1 text-[13px] leading-5 text-texto2">{recado}</p>
+      {l.estado === 'erro' && <OuvirDeNovo video={l.item} />}
     </div>
   )
 }
@@ -63,17 +68,29 @@ function TituloNarracao({ l }: { l: Extract<LinhaFala, { tipo: 'narracao' }> }) 
 function TituloVideo({ l }: { l: Extract<LinhaFala, { tipo: 'video' }> }) {
   const { preparo, muitos, modelo } = useContext(CtxFala)
   const f = preparo[l.video]?.fala
+  const comErro = f?.estado === 'erro' || (l.estado === 'erro' && !f)
   const recado = l.estado === 'sem_fala' ? 'Ninguém fala neste vídeo. Para mexer nele, pare no ponto certo e peça no chat com “aqui”.'
-    : f?.estado === 'erro' ? 'Não consegui ouvir este vídeo. Dá para editar do mesmo jeito, parando no ponto certo.'
+    : comErro ? `Não consegui ouvir o ${l.nome}. Dá para editar parando no ponto.`
       : f?.estado === 'fila' || l.estado === 'vazio' ? 'Ainda vou ouvir este vídeo.' : f?.estado === 'fazendo' ? `Ouvi até ${mmssCurto(f.ate_s ?? 0)}. O resto aparece sozinho.` : ''
   const nomear = muitos || modelo.narracoes.length > 0
   if (!nomear && !recado) return null
   return (
     <div className="mb-1 mt-3 px-1 first:mt-1">
       {nomear && <h3 className="flex items-baseline gap-2 text-[13px] font-semibold tracking-normal text-texto"><span className="shrink-0">{muitos ? `Vídeo ${l.n}` : 'Vídeo'}</span><span className="truncate font-sans text-[12px] font-normal text-texto3" title={l.nome}>{l.nome}</span></h3>}
-      {recado && <p className="mt-1 text-[13px] leading-5 text-texto2">{recado}</p>}
+      {recado && <p className="mt-1 text-[13px] leading-5 text-texto2 [overflow-wrap:anywhere]" role={comErro ? 'alert' : undefined}>{recado}</p>}
+      {comErro && <OuvirDeNovo video={l.video} />}
     </div>
   )
+}
+/** Pede ao app para tentar ouvir outra vez o vídeo que deu erro. */
+function OuvirDeNovo({ video }: { video: string }) {
+  const { id, controle, largura } = useEditor()
+  const toast = useToast()
+  const [indo, setIndo] = useState(false)
+  return <Botao tam="sm" icone={RotateCcw} carregando={indo} className={cx('mt-2', largura === 'celular' && '!h-11')} {...semFoco} onClick={async () => {
+    setIndo(true)
+    try { await apiDestaq.prepararDeNovo(id, video); await controle.consultar() } catch (e) { toast.erro(e) } finally { setIndo(false) }
+  }}>Ouvir de novo</Botao>
 }
 
 const nomePalavra = (w: PalavraTela) => [w.texto || w.dito, w.risco && 'riscada', w.trocada && `corrigida, a fala é ${w.dito}`, w.escondida && 'sem legenda', w.muda && 'sem som'].filter(Boolean).join(', ')

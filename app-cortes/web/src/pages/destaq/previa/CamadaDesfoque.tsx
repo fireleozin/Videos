@@ -4,6 +4,8 @@ import { memo, useEffect, useMemo, useRef } from 'react'
 import type { Desfoque, Projeto } from '../../../api/tiposDestaq'
 import { useEditor } from '../editor'
 import { nomeDesfoque } from '../nomes'
+import { fonteEm } from './pedacos.ts'
+import { noQuadro, recorteEm } from './recorte.ts'
 import type { PlayerEditor } from './usePlayer'
 
 type Area = Pick<Desfoque, 'x' | 'y' | 'w' | 'h'>
@@ -21,28 +23,41 @@ export function areaNaTela(d: Desfoque, p: Pick<Projeto, 'videos' | 'formato'>, 
   return v && v.h > 0 && Math.abs(v.w / v.h / ar - 1) < 0.03 ? { x: d.x, y: d.y, w: d.w, h: d.h } : null
 }
 
+/** Sobre o original, o recorte é o da tela (e não o que o app usou em `quadros`): a caixa marcada fica onde foi marcada, e o
+ *  caminho achado entra como diferença. */
+function areaNoOriginal(d: Desfoque, p: Pick<Projeto, 'videos' | 'formato' | 'enquadramento'>, s: number): Area {
+  const s0 = d.s ?? d.inicio, a = noQuadro(d, recorteEm(p, d.video, s))
+  if (!d.quadros || d.quadros.length < 2) return a
+  const q = areaEm(d.quadros, s), q0 = areaEm(d.quadros, s0), k = q0.w > 0 ? a.w / q0.w : 1, kh = q0.h > 0 ? a.h / q0.h : 1
+  return { x: a.x + (q.x - q0.x) * k, y: a.y + (q.y - q0.y) * kh, w: q.w * k, h: q.h * kh }
+}
+
 export const CamadaDesfoque = memo(function CamadaDesfoque({ p }: { p: PlayerEditor }) {
   const { projeto, selecao, escolher, mandar, relogio, largura, abrirLinha } = useEditor()
-  const { desfoques, videos, formato } = projeto
-  const lista = useMemo(() => desfoques.flatMap((d) => { const a = areaNaTela(d, { videos, formato }); return a ? [{ d, a }] : [] }), [desfoques, videos, formato])
+  const { desfoques, videos, formato, enquadramento } = projeto
+  const lugares = useMemo(() => ({ videos, formato, enquadramento }), [videos, formato, enquadramento])
   const els = useRef(new Map<string, HTMLElement>())
-  const { aoQuadro, player } = p
+  const { aoQuadro, player, fontes } = p
   useEffect(() => aoQuadro(() => {
     const pl = player.current, video = pl?.atual?.origem, s = pl?.origem ?? 0
-    for (const { d } of lista) {
-      const el = els.current.get(d.id), v = video === d.video && s >= d.inicio - 0.001 && s < d.fim ? '' : 'none'
-      if (el && el.style.display !== v) el.style.display = v
-      if (el && !v && d.quadros?.length) Object.assign(el.style, lugar(areaEm(d.quadros, s)))
+    for (const d of desfoques) {
+      const el = els.current.get(d.id)
+      if (!el) continue
+      const vale = video === d.video && s >= d.inicio - 0.001 && s < d.fim
+      const a = !vale ? null : fonteEm(fontes[d.video], s)?.fonte === 'base' ? areaNaTela(d, lugares, s) : areaNoOriginal(d, lugares, s)
+      const v = a ? '' : 'none'
+      if (el.style.display !== v) el.style.display = v
+      if (a) Object.assign(el.style, lugar(a))
     }
-  }), [aoQuadro, player, lista])
+  }), [aoQuadro, player, desfoques, lugares, fontes])
   const escolhido = selecao?.tipo === 'desfoque' ? selecao.id : null
   const abrir = (id: string) => { relogio.pausar(); escolher({ tipo: 'desfoque', id }); if (largura === 'celular') abrirLinha(false) }
   return (
     <>
-      {lista.map(({ d, a }) => (
+      {desfoques.map((d) => (
         <div key={d.id} ref={(el) => { if (el) els.current.set(d.id, el); else els.current.delete(d.id) }} data-borrao={d.id} className="dc-borrao"
-          role="button" tabIndex={0} aria-pressed={escolhido === d.id} aria-label={`${nomeDesfoque(d)}. Enter escolhe, Delete apaga`} data-escolhido={escolhido === d.id || undefined}
-          style={{ ...lugar(a), display: 'none' }}
+          role="button" tabIndex={0} aria-pressed={escolhido === d.id} aria-label={`${nomeDesfoque(d)}${d.estado === 'seguindo' ? ', seguindo o alvo' : ''}. Enter escolhe, Delete apaga`} data-escolhido={escolhido === d.id || undefined}
+          data-estado={d.estado} style={{ display: 'none' }}
           onMouseDown={(e) => e.preventDefault()} onClick={(e) => { e.stopPropagation(); abrir(d.id) }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') abrir(d.id)

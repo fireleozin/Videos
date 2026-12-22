@@ -35,10 +35,11 @@ const FAIXAS: { id: FaixaPeca; nome: string; um: string; varios: string; icone: 
   { id: 'texto', nome: 'Textos', um: 'texto', varios: 'textos', icone: Type }, { id: 'efeito', nome: 'Efeitos', um: 'efeito', varios: 'efeitos', icone: Sparkles },
   { id: 'midia', nome: 'Memes e sons', um: 'meme ou som', varios: 'memes e sons', icone: Laugh }, { id: 'musica', nome: 'Música', um: 'música', varios: 'músicas', icone: Music },
 ]
+const DICA_VAZIA = 'Textos, efeitos, memes e música aparecem aqui. Use Colocar ou peça no chat.'
 const chaveDe = (s: Selecao | null) => (s ? `${s.tipo}:${s.id}` : null)
 interface Vista { pxs: number; bloco: number; /** no meio do zoom: só o que está à vista; a sobra dos lados vem quando ele para */ justa?: boolean }
 
-export function LinhaFaixas() {
+export function LinhaFaixas({ aoContar }: { /** quantas faixas e filas há além de Vídeo e Fala: quem monta a tela dá altura para elas */ aoContar?: (faixas: number, filas: number) => void }) {
   const ed = useEditor()
   const { projeto, edl, relogio, fala, preparo, selecao, escolher, setAba, mandar, largura } = ed
   const dedo = largura === 'celular'
@@ -68,6 +69,8 @@ export function LinhaFaixas() {
     const pos = lista.flatMap(({ chave, i }) => { const j = janela(edl, pedacos, i); return j ? [{ chave, a: j[0], b: j[1] }] : [] })
     return pos.length ? [{ ...f, ...empilhar(pos) }] : []
   }), [projeto.itens, projeto.musicas, projeto.desfoques, edl, pedacos])
+  const nFilas = faixas.reduce((s, f) => s + f.filas, 0)
+  useLayoutEffect(() => aoContar?.(faixas.length, nFilas), [aoContar, faixas.length, nFilas])
   const onde = useMemo(() => {
     const m = new Map<string, { a: number; b: number }>()
     for (const f of faixas) for (const i of f.itens) m.set(i.chave, i)
@@ -106,7 +109,7 @@ export function LinhaFaixas() {
   const [tela, setTela] = useState({ larg: 0, alt: 0 })
   const [vista, setVista] = useState<Vista | null>(null)
   // janela baixa (notebook, celular pequeno): faixas mais finas, para textos, efeitos e memes aparecerem sem rolar
-  const baixa = tela.alt > 0 && tela.alt < (dedo ? 345 : 200)
+  const baixa = tela.alt > 0 && (dedo ? tela.alt < 345 : tela.alt < 150 || (tela.alt < 200 && window.innerHeight < 760))
   const ROT = dedo ? 44 : 124, H_REGUA = dedo ? 28 : baixa ? 20 : 22, H_ITEM = dedo ? 44 : baixa ? 20 : 24, H_FALA = dedo ? (baixa ? 28 : 44) : baixa ? 20 : 24, VAO = dedo ? 3 : 2
   const pos = useRef({ x: 0, alvo: null as number | null, mexeuZoom: false, rolando: 0, segue: true })
   const { larg } = tela
@@ -158,12 +161,15 @@ export function LinhaFaixas() {
 
   // ---------------------------------------------------------------- medidas das faixas
   const alturaFaixas = faixas.reduce((s, f) => s + f.filas * (H_ITEM + VAO) + VAO + 1, 0)
-  const H_VIDEO = dedo ? (baixa ? 44 : 60) : Math.round(prender(tela.alt - H_REGUA - H_FALA - 6 - (alturaFaixas || 40) - 14, baixa ? 32 : 40, 74))
+  // só Vídeo e Fala: a dica do que falta mora embaixo se couber; senão, na barra. Ela nunca tira altura do vídeo
+  const sobraVideo = tela.alt - H_REGUA - H_FALA - 6 - alturaFaixas - (faixas.length ? 14 : 4)
+  const dicaEmbaixo = !faixas.length && (dedo || sobraVideo >= 40 + 40)
+  const H_VIDEO = dedo ? (baixa ? 44 : 60) : Math.round(prender(sobraVideo - (dicaEmbaixo ? 40 : 0), baixa ? 32 : 40, 74))
   const alturaTudo = H_REGUA + H_VIDEO + 6 + H_FALA + alturaFaixas
   // faixa escondida embaixo: a borda esmaece
   const [mais, setMais] = useState(false)
   // pela conta, sem perguntar à página: perguntar a cada passo do zoom faz ela refazer as contas dela
-  const verMais = () => { const el = rol.current; if (el) setMais(alturaTudo + (faixas.length ? 0 : 40) - tela.alt - el.scrollTop > 6) }
+  const verMais = () => { const el = rol.current; if (el) setMais(alturaTudo + (dicaEmbaixo ? 40 : 0) - tela.alt - el.scrollTop > 6) }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(verMais, [tela, alturaTudo, faixas.length])
   const justa = !!vista?.justa, sobra = justa ? 0 : 1
@@ -666,7 +672,7 @@ export function LinhaFaixas() {
   const cortadoEscolhido = selecao?.tipo === 'cortado' ? cortes.find((c) => c.cortes.some((x) => idCortado(x) === selecao.id)) : null
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <BarraLinha janelaDe={janelaDe} zoom={(f) => zoomPara(pxs * f)} verTudo={verTudo} pertoDoFim={{ menos: pxs <= pxsDeTudo(larg, total) + 1e-6, mais: pxs >= PXS_MAX - 0.01 }} />
+      <BarraLinha dica={!dedo && !faixas.length && !dicaEmbaixo ? DICA_VAZIA : ''} janelaDe={janelaDe} zoom={(f) => zoomPara(pxs * f)} verTudo={verTudo} pertoDoFim={{ menos: pxs <= pxsDeTudo(larg, total) + 1e-6, mais: pxs >= PXS_MAX - 0.01 }} />
       {naoVeio && (
         <div role="alert" data-nao-baixou onClickCapture={(e) => { if (performance.now() - avisoEm.current < 400) { e.stopPropagation(); e.preventDefault() } }} className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-erro/30 bg-erro/[0.08] px-3 py-1.5">
           <CloudOff className="h-4 w-4 shrink-0 text-erro" aria-hidden />
@@ -701,7 +707,7 @@ export function LinhaFaixas() {
                   escolhido={chave === chaveSel} tab={chave === tab} sumiu={!!v?.sumiu} dedo={dedo} rot={ROT} tapaIni={ci ? Math.round(ci.x + ci.w - a + 2) : 0} tapaFim={cf ? Math.round(z - cf.x + 2) : 0} />
               })}
               <BotaoIcone icone={Plus} rotulo="Mais vídeos no fim" className="!absolute top-0 border border-dashed border-contorno !rounded-md bg-painel text-texto" style={{ left: total * pxs + 6, width: dedo ? 44 : 36, height: H_VIDEO }}
-                onMouseDown={(e) => e.preventDefault()} onClick={pedirMaisVideos} />
+                onMouseDown={(e) => e.preventDefault()} onClick={() => pedirMaisVideos('fim')} />
               {/* esta faixa fica presa no alto e cobre a linha branca de baixo: tem a dela */}
               <div aria-hidden className="pointer-events-none absolute -inset-y-[3px] left-0 z-10">
                 <div ref={guia2} className="absolute inset-y-0 left-0 w-px bg-primario-borda opacity-0" />
@@ -735,13 +741,14 @@ export function LinhaFaixas() {
                 {f.itens.map((i) => {
                   if (!aVista(i) || (i.fila < 0 && i.chave !== chaveSel && i.chave !== tab)) return null
                   const d = porId.get(i.chave) as Item | MusicaProj, mus = f.id === 'musica', it = d as Item, borrao = i.chave.startsWith('desfoque:'), picos = f.id === 'narracao' ? ondaDe(it.id)?.picos : null
-                  const nome = mus ? (d as MusicaProj).nome : borrao ? nomeDesfoque(d as unknown as Desfoque) : nomeItem(it), esp = !mus && it.estado === 'esperando', falhou = !mus && it.estado === 'erro'
+                  const nome = mus ? (d as MusicaProj).nome : borrao ? nomeDesfoque(d as unknown as Desfoque) : nomeItem(it), alvo = borrao ? (d as unknown as Desfoque).estado : undefined, esp = alvo === 'seguindo' || (!mus && it.estado === 'esperando'), falhou = alvo === 'perdeu' || (!mus && it.estado === 'erro')
                   // de longe a peça é fina: o nome vai ao lado, se houver lugar
                   const lado = (i.prox - i.b) * pxs
                   const tipo = mus ? 'Música' : borrao ? 'Borrão' : ehNarracao(it) ? 'Narração' : it.tipo === 'midia' ? (it.midia === 'som' ? 'Som' : 'Meme') : NOME_TIPO[it.tipo]
                   return <Peca key={i.chave} chave={i.chave} faixa={f.id} icone={mus ? 'musica' : borrao ? 'desfoque' : iconeDe(it)} nome={nome} x={i.a * pxs} w={Math.max((i.b - i.a) * pxs, dedo ? 14 : 8)} y={VAO + (i.fila < 0 ? MAX_FILAS - 1 : i.fila) * (H_ITEM + VAO)} h={H_ITEM}
                     lado={Math.round(prender(lado, 0, 160) / 10) * 10}
-                    aria={`${nome.startsWith(tipo) ? nome : `${tipo} ${nome}`}, de ${mmssd(i.a)} a ${mmssd(i.b)}${borrao || d.ligado ? '' : ', desligado'}${esp ? ', esperando o arquivo' : falhou ? ', não baixou' : ''}`}
+                    aria={`${nome.startsWith(tipo) ? nome : `${tipo} ${nome}`}, de ${mmssd(i.a)} a ${mmssd(i.b)}${borrao || d.ligado ? '' : ', desligado'}${alvo === 'seguindo' ? ', seguindo o alvo' : alvo === 'perdeu' ? ', perdeu o alvo no fim' : esp ? ', esperando o arquivo' : falhou ? ', não baixou' : ''}`}
+                    dica={alvo === 'seguindo' ? `${nome}: seguindo o alvo` : alvo === 'perdeu' ? `${nome}: perdi o alvo no fim. Marque de novo` : undefined}
                     escolhido={i.chave === chaveSel} tab={i.chave === tab} desligado={!borrao && !d.ligado} esperando={esp} falhou={falhou} dedo={dedo} rot={ROT}
                     onda={picos ? { picos, comeco: it.comeco ?? 0, de: x0, ate: x0 + largCanvas, pxs, cor } : undefined} />
                 })}
@@ -750,7 +757,7 @@ export function LinhaFaixas() {
           ))}
           <div className="flex min-h-0 flex-1">
             <div data-rotulo className="sticky left-0 z-20 shrink-0 border-r border-linha bg-painel" style={{ width: ROT }} />
-            {!faixas.length && <p className="sticky self-start px-3 py-2.5 text-[13px] text-texto3" style={{ left: ROT, maxWidth: larg }}>Textos, efeitos, memes e música aparecem aqui. Use Colocar ou peça no chat.</p>}
+            {dicaEmbaixo && <p className="sticky self-start px-3 py-2.5 text-[13px] text-texto3" style={{ left: ROT, maxWidth: larg }}>{DICA_VAZIA}</p>}
           </div>
           <div aria-hidden className="pointer-events-none absolute inset-y-0 z-10" style={{ left: ROT }}>
             <div ref={guia} className="absolute inset-y-0 left-0 w-px bg-primario-borda opacity-0" />

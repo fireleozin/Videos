@@ -2,14 +2,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Mic, Music2, Plus, Smile, Sparkles, Type, Video, Volume2, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import type { OpcaoAcervo } from '../../api/tiposDestaq'
+import type { Op, OpcaoAcervo } from '../../api/tiposDestaq'
 import { Botao, BotaoIcone } from '../../components/ui'
 import { useToast } from '../../components/Toast'
 import { finalParaMontado } from '../../lib/destaq/edl.ts'
 import { DUR_PADRAO } from '../../lib/destaq/ops.ts'
 import { pedirMaisVideos } from './AcrescentarVideos'
 import { useEditor } from './editor'
-import { ListaAcervo, ListaMusicas } from './paineis/Acervo'
+import { ListaAcervo } from './paineis/Acervo'
+import { MUSICA_ENTROU } from './paineis/chegando'
+import { ListaMusicas } from './paineis/Musicas'
 import { naAgulha, porEEscolher, semFoco } from './paineis/comum'
 import { BORRAR, Cena, EFEITOS, emendaPerto, opDoEfeito, pedirArea } from './paineis/Efeitos'
 import { DoMeuPc } from './paineis/DoMeuPc'
@@ -25,8 +27,8 @@ const OPCOES: { id: Tela | 'texto' | 'video'; nome: string; dica: string; icone:
   { id: 'meme', nome: 'Meme', dica: 'Risada, susto, figuras', icone: Smile, cor: 'text-tl-meme' },
   { id: 'som', nome: 'Som', dica: 'Moeda, sino, risada', icone: Volume2, cor: 'text-tl-meme' },
   { id: 'narracao', nome: 'Narração', dica: 'A sua voz por cima do vídeo', icone: Mic, cor: 'text-texto2' },
-  { id: 'musica', nome: 'Música', dica: 'Da sua biblioteca', icone: Music2, cor: 'text-tl-musica' },
-  { id: 'video', nome: 'Mais vídeos', dica: 'Entram no fim do projeto', icone: Video, cor: 'text-texto2' },
+  { id: 'musica', nome: 'Música', dica: 'As suas, ou busque outra', icone: Music2, cor: 'text-tl-musica' },
+  { id: 'video', nome: 'Mais vídeos', dica: 'Aqui ou no fim do projeto', icone: Video, cor: 'text-texto2' },
 ]
 const TITULO: Record<Exclude<Tela, 'menu'>, string> = { efeito: 'Efeito', meme: 'Meme', som: 'Som', narracao: 'Narração', musica: 'Música' }
 
@@ -45,6 +47,12 @@ export function Colocar({ barra }: { barra?: boolean }) {
     window.addEventListener('destaq:colocar', abrir)
     return () => window.removeEventListener('destaq:colocar', abrir)
   }, [relogio])
+  // a música que estava baixando chegou e já entrou
+  useEffect(() => {
+    const f = () => setTela((t) => (t === 'musica' ? null : t))
+    window.addEventListener(MUSICA_ENTROU, f)
+    return () => window.removeEventListener(MUSICA_ENTROU, f)
+  }, [])
   const fechar = () => { setTela(null); ref.current?.querySelector('button')?.focus({ preventScroll: true }) }
   const onde = () => { const a = naAgulha(ed); if (!a) toast.erro('Não há vídeo neste ponto.'); return a }
   const por = (f: (a: { video: string; inicio: number }) => void) => { const a = onde(); if (a) { setTela(null); f(a) } }
@@ -67,6 +75,12 @@ export function Colocar({ barra }: { barra?: boolean }) {
       if (t < relogio.t) relogio.ir(t)
     })
   }
+  const opMusica = (f: { id: string; titulo: string }): Op | null => {
+    const a = onde()
+    // toca até o fim do vídeo pronto; posta no começo, vale para o vídeo todo (e continua valendo se ele crescer).
+    // Com o vídeo parado no fim, não sobraria música para ouvir: vale para o vídeo todo também
+    return a && { op: 'musica.inserir', faixa: f.id, nome: f.titulo, ...(relogio.t < 0.5 || relogio.t > edl.total_final - 1 ? { inteiro: true } : musicaDe(edl, relogio.t, edl.total_final) ?? a), comeco: 0, volume: 'medio', ajuste: 0 }
+  }
   const abrir = () => { if (tela) fechar(); else { relogio.pausar(); setTela('menu') } }
   const emenda = tela === 'efeito' ? emendaPerto(edl, relogio.t) : null
   return (
@@ -85,7 +99,7 @@ export function Colocar({ barra }: { barra?: boolean }) {
             <div role="menu" aria-label="O que colocar" className="flex flex-col gap-1 overflow-y-auto px-2 pb-2 pt-1">
               {OPCOES.map((o) => (
                 <Botao key={o.id} role="menuitem" data-seta data-foco={o.id === 'texto' ? '' : undefined} variante="fantasma" className="h-12 w-full !justify-start gap-3 !border-transparent !px-2.5 text-left hover:!border-linha2"
-                  onClick={() => { if (o.id === 'texto') texto(); else if (o.id === 'video') { setTela(null); pedirMaisVideos() } else setTela(o.id) }}>
+                  onClick={() => { if (o.id === 'texto') texto(); else if (o.id === 'video') { setTela(null); pedirMaisVideos('aqui') } else setTela(o.id) }}>
                   <o.icone className={`h-[18px] w-[18px] shrink-0 ${o.cor}`} aria-hidden />
                   <span className="min-w-0 flex-1"><span className="block text-[14px] leading-5 text-texto">{o.nome}</span><span className="block truncate text-[12px] font-normal leading-4 text-texto2">{o.dica}</span></span>
                   {o.id !== 'texto' && o.id !== 'video' && <ChevronRight className="h-4 w-4 shrink-0 text-texto3" aria-hidden />}
@@ -120,12 +134,7 @@ export function Colocar({ barra }: { barra?: boolean }) {
             </div>
           )}
           {(tela === 'meme' || tela === 'som') && <ListaAcervo key={tela} qual={tela} dedo={celular} escolher={midia} />}
-          {tela === 'musica' && <ListaMusicas canal={projeto.canal} dedo={celular} escolher={(f) => por((a) => {
-            // toca até o fim do vídeo pronto; posta no começo, vale para o vídeo todo (e continua valendo se ele crescer).
-            // Com o vídeo parado no fim, não sobraria música para ouvir: vale para o vídeo todo também
-            const onde = relogio.t < 0.5 || relogio.t > edl.total_final - 1 ? { inteiro: true } : musicaDe(edl, relogio.t, edl.total_final) ?? a
-            porEEscolher(ed, { op: 'musica.inserir', faixa: f.id, nome: f.titulo, ...onde, comeco: 0, volume: 'medio', ajuste: 0 })
-          })} />}
+          {tela === 'musica' && <ListaMusicas canal={projeto.canal} dedo={celular} op={opMusica} escolher={(op) => { setTela(null); porEEscolher(ed, op) }} />}
         </Flutuante>
       )}
     </span>

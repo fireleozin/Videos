@@ -8,6 +8,7 @@ import type { EstimativaIA } from '../../../api/tiposDestaq'
 import { Botao } from '../../../components/ui'
 import { novoUid } from '../../../lib/destaq/controle'
 import { useEditor } from '../editor'
+import { useSemInternet } from './internet'
 import { cancelarEspera, esperar, useFimIA } from './esperaIA'
 
 type Fase = { f: 'vendo' } | { f: 'preco'; e: EstimativaIA; deNovo?: boolean } | { f: 'lendo'; pedido: string | null } | { f: 'fim'; texto: string } | { f: 'erro'; texto: string }
@@ -22,6 +23,7 @@ const msg = (e: unknown) => (e instanceof Error ? e.message : String(e))
 export function PedidoIA({ frase, agulha, selecionado, fechar, acabou }: { frase: string; agulha: CorpoChat['agulha']; selecionado: string | null; fechar: () => void; acabou: () => void }) {
   const { id, escreverNoChat } = useEditor()
   const [fase, setFase] = useState<Fase>({ f: 'vendo' })
+  const semInternet = useSemInternet()
   const [aberto, setAberto] = useState(false)
   const vivo = useRef(true)
   const vez = useRef(0)
@@ -75,8 +77,9 @@ export function PedidoIA({ frase, agulha, selecionado, fechar, acabou }: { frase
           <p className="text-[14px] leading-5 text-texto">{preco(fase.e)} <span className="text-texto2">Nada entra no vídeo sem você confirmar.</span></p>
           {fase.e.aviso && <p className="mt-1.5 flex items-start gap-1.5 text-[13px] leading-5 text-atencao"><Info className="mt-[3px] h-3.5 w-3.5 shrink-0" aria-hidden /><span className="min-w-0 break-words">{fase.e.aviso}</span></p>}
           {aberto && <p className="mt-2 max-h-[140px] overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-linha bg-painel2 px-2.5 py-2 text-[13px] leading-5 text-texto2" data-rolagem tabIndex={0}>{envio || `Só o seu pedido ("${frase}") e as frases perto deste ponto do vídeo. Nenhuma imagem e nenhum som.`}</p>}
+          {semInternet && <p role="status" className="mt-1.5 text-[13px] leading-5 text-atencao">Sem internet: a IA só responde quando ela voltar. O resto do chat continua funcionando.</p>}
           <div className="mt-2 flex flex-wrap gap-1.5">
-            <Botao tam="sm" variante="primario" icone={Sparkles} onClick={() => void pedir()}>Pedir</Botao>
+            <Botao tam="sm" variante="primario" icone={Sparkles} disabled={semInternet} onClick={() => void pedir()}>Pedir</Botao>
             <Botao tam="sm" aria-expanded={aberto} onClick={() => setAberto(!aberto)}>{aberto ? 'Esconder' : 'Ver o que vai'}</Botao>
             <Botao tam="sm" variante="fantasma" onClick={() => { fechar(); escreverNoChat(frase) }}>Escrever de outro jeito</Botao>
           </div>

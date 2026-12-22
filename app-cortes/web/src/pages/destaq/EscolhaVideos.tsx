@@ -18,6 +18,8 @@ export interface Video {
   caminho?: string; url?: string; progresso?: number; erro?: string; tamanho?: number; dur?: number | null
   gravado?: string | null; vertical?: boolean; mini?: string | null; cancelar?: () => void
 }
+/** a partir daqui, copiar demora e ocupa: pergunta antes */
+const GRANDE = 200 * 1024 * 1024
 const local = (ms: number) => { const d = new Date(ms); return new Date(ms - d.getTimezoneOffset() * 60000).toISOString().slice(0, 19) }
 const quando = (iso?: string | null) => { const d = iso ? new Date(iso) : null; return d && !isNaN(+d) ? d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', '') : '' }
 const mesmo = (a?: string, b?: string) => !!a && !!b && a.replace(/\\/g, '/').toLowerCase() === b.replace(/\\/g, '/').toLowerCase()
@@ -70,10 +72,9 @@ export function useVideosEscolhidos({ comeco = [], naMaoNoComeco = false, aoMexe
     for (const n of novos) if (n.dur == null || n.vertical == null || !n.mini) completar(n.chave, n.caminho!)
   }, [completar, setVideos])
   const envios = useRef(new Map<string, () => void>())
-  const enviar = useCallback((arquivos: File[]) => {
-    mexeu.current?.()
-    setRecusados(arquivos.filter((f) => !ehVideo(f)).map((f) => f.name))
-    for (const f of arquivos.filter(ehVideo)) {
+  const [paraCopiar, setParaCopiar] = useState<File[]>([])
+  const copiarJa = useCallback((arquivos: File[]) => {
+    for (const f of arquivos) {
       const chave = `a:${f.name}:${f.size}:${f.lastModified}`
       if (envios.current.has(chave)) continue
       const { promessa, cancelar } = api.enviarVideo(f, (progresso) => mudar(chave, { progresso }))
@@ -85,6 +86,16 @@ export function useVideosEscolhidos({ comeco = [], naMaoNoComeco = false, aoMexe
         .finally(() => envios.current.delete(chave))
     }
   }, [completar, mudar, setVideos])
+  /** arquivos soltos na janela (ou do seletor do navegador): entram copiando. Se for muita coisa, a tela pergunta antes */
+  const enviar = useCallback((arquivos: File[]) => {
+    mexeu.current?.()
+    setRecusados(arquivos.filter((f) => !ehVideo(f)).map((f) => f.name))
+    const l = arquivos.filter(ehVideo)
+    if (l.reduce((s, f) => s + f.size, 0) < GRANDE) { copiarJa(l); return }
+    setParaCopiar((x) => [...x, ...l.filter((f) => !x.some((y) => y.name === f.name && y.size === f.size))])
+  }, [copiarJa])
+  const naoCopiar = useCallback(() => setParaCopiar([]), [])
+  const copiar = () => { copiarJa(paraCopiar); naoCopiar() }
   async function abrirJanela() {
     mexeu.current?.()
     try {
@@ -121,7 +132,7 @@ export function useVideosEscolhidos({ comeco = [], naMaoNoComeco = false, aoMexe
   const prontos = videos.filter((v) => v.estado === 'pronto'), enviando = videos.filter((v) => v.estado === 'enviando')
   const pct = enviando.length ? Math.floor((enviando.reduce((t, v) => t + (v.progresso ?? 0), 0) / enviando.length) * 100) : 0
   return {
-    videos, naMao, ordenar, recusados, limparRecusados: () => setRecusados([]), arrastando, abrindo, elemento, abrirJanela, enviar, doPc, tirar, porLinks, limpar: () => setCrus([]), aberta, setAberta, celular, recebendo,
+    videos, naMao, ordenar, recusados, limparRecusados: () => setRecusados([]), arrastando, abrindo, elemento, abrirJanela, enviar, paraCopiar, copiar, naoCopiar, doPc, tirar, porLinks, limpar: () => setCrus([]), aberta, setAberta, celular, recebendo,
     prontos, arquivos: prontos.filter((v) => v.tipo === 'arquivo').map((v) => v.caminho!), links: prontos.filter((v) => v.tipo === 'link').map((v) => v.url!),
     /** algum vídeo ainda está chegando: o que dizer no botão enquanto isso */
     chegando: enviando.length ? `Copiando ${plural(enviando.length, 'vídeo', 'vídeos')}: ${pct}%` : recebendo ? `Recebendo do celular: ${recebendo.pct}%` : '',
