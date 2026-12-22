@@ -139,6 +139,7 @@ class _Mao(BaseHTTPRequestHandler):
 
 @pytest.fixture
 def servidor(app_isolado, monkeypatch):
+    claude.aquecer()                                      # carregar o SDK (1 a 3 s) não entra no relógio dos testes
     s = Falso()
     threading.Thread(target=s.serve_forever, daemon=True).start()
     for k in list(os.environ):                            # nada do ambiente desta máquina entra no teste
