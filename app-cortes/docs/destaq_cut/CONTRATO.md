@@ -338,6 +338,8 @@ Toda mudança do projeto é uma lista de operações, venha do chat, da IA, da m
 | `legenda.esconder` | `video, inicio, fim, ligado` | não |
 | `regra.definir` / `regra.apagar` | `chave, valor, frase?` / `chave` | não |
 | `desfoque.inserir` / `desfoque.apagar` | `video, inicio, fim, x, y, w, h, motivo, s?, segue?` (1.1, §8.6) / `id` | não |
+| `desfoque.mudar` (1.1) | `id, inicio?, fim?, x?, y?, w?, h?, s?, segue?, motivo?` | não. Encurtar guarda o caminho; esticar põe `estado:"seguindo"` e guarda o que já foi achado; mudar a área, o `s` ou ligar `segue` apaga a `trilha` e segue de novo |
+| `placa.voltar` / `dado.voltar` (1.1) | `id` do item em `placas_ignoradas` / `dados_ignorados` | não (proteger de novo não pergunta) |
 | `placa.ignorar` | `video, inicio, fim, x, y, w, h` ("não é placa") | sempre |
 | `dado.ignorar` (1.0) | `video, inicio, fim` ("não é dado pessoal": aquele bipe sai) | sempre |
 | `enquadramento.definir` | `video, modo: auto\|rosto\|duplo\|cinema\|livre`; (1.1, §8.5) `inicio?, fim?` (só aquele pedaço) e, no `livre`, `x_pct, y_pct, escala` | não |
@@ -924,7 +926,7 @@ interface Risco { emenda?: [number, number] }
 interface MusicaProj { ganho_previa?: number | null }
 interface Desfoque { s?: number; segue?: boolean; estado?: 'seguindo' | 'pronto' | 'perdeu'; quadros?: [number, number, number, number, number][] }
 interface Regra { sempre?: boolean }
-type NomeOp = … | 'dado.ignorar' | 'video.inserir'
+type NomeOp = … | 'dado.ignorar' | 'video.inserir' | 'desfoque.mudar' | 'placa.voltar' | 'dado.voltar'
 interface BotaoChat { n?: number; quantos?: number; agora?: boolean }
 interface RespostaOps { tempo: Tempo; voltar_em_s?: number }           interface RespostaPedido { tempo: Tempo; voltar_em_s?: number }
 interface Tempo { marca?: string }
@@ -1286,7 +1288,7 @@ por gravar entre 02:04 e 02:25 UTC); preços vindos de `ia/uso.py`.
 **(1.1)** = novo; o resto já era pedido da 1.0 e ainda falta. Olhado às 02:25 UTC de 22/12; o que já saiu desta lista está feito. Dentro de cada equipe, o de cima vem primeiro.
 
 **Coordenador**
-- (1.1) **Feito:** `ops.py` e `ops.json` (87 casos) com zoom mirado, `enquadramento.definir` por pedaço e `livre`, `desfoque.inserir` com `s` e `segue`, `minimo_s` a partir de 0,4.
+- (1.1) **Feito:** `ops.py` e `ops.json` (89 casos) com zoom mirado, `enquadramento.definir` por pedaço e `livre`, `desfoque.inserir` com `s` e `segue`, `minimo_s` a partir de 0,4.
 - (1.1) As perguntas da §16 à dona; chamar quem escreve as 100 frases (§7.4) e quem nunca viu a tela (§12.3); mandar as 149 frases à equipe do chat; `LEIAME.md` e novidades dizendo o que o celular ainda não faz.
 
 **Núcleo, N‑A**

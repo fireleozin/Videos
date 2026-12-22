@@ -150,9 +150,14 @@ OPS = {
     "desfoque.inserir": _op("borrar uma parte", {**_TEMPO, **_AREA, "tmp": _c("tmp"), "s": _c("seg"), "segue": _c("bool"),
                                                  "motivo": _c("opcao", valores=["rosto", "placa", "tela", "documento", "outro"])},
                             ("video", "x", "y", "w", "h")),
+    "desfoque.mudar": _op("mudar o borrão", {"id": _c("id", lista="desfoques"), "inicio": _c("seg"), "fim": _c("seg"), **_AREA,
+                                             "s": _c("seg"), "segue": _c("bool"),
+                                             "motivo": _c("opcao", valores=["placa", "rosto", "tela", "documento", "outro"])}, ("id",)),
     "desfoque.apagar": _op("tirar o borrão que você pôs", {"id": _c("id", lista="desfoques")}, ("id",)),
     "placa.ignorar": _op("avisar que não é placa", {**_TEMPO, **_AREA}, ("video", "inicio", "fim", "x", "y", "w", "h")),
+    "placa.voltar": _op("voltar a borrar", {"id": _c("id", lista="placas_ignoradas")}, ("id",)),
     "dado.ignorar": _op("avisar que não é dado pessoal", {**_TEMPO}, ("video", "inicio", "fim")),
+    "dado.voltar": _op("voltar a esconder", {"id": _c("id", lista="dados_ignorados")}, ("id",)),
     # livre: a pessoa moveu e aumentou a imagem; x_pct e y_pct = centro do recorte, em % da filmagem
     "enquadramento.definir": _op("mudar o enquadramento", {**_TEMPO, "modo": _c("opcao", valores=["auto", "rosto", "duplo", "cinema", "livre"]),
                                                            "x_pct": _c("num", min=0, max=100), "y_pct": _c("num", min=0, max=100),
@@ -1070,6 +1075,29 @@ def _conf_segue(x, proj):
         x["fim"] = round(min(x["s"] + 3.0, d or x["s"] + 3.0), 3)
 
 
+def _conf_desfoque_mudar(x, proj):
+    if len(x) <= 2:
+        raise Recusa("Faltou dizer o que mudar.")
+    d = _acha(proj["desfoques"], x["id"])
+    y = {**d, **x}
+    if "s" in x and x.get("segue") is not False:                # marcou o alvo de novo
+        y["segue"] = x["segue"] = True
+    if {"x", "y", "w", "h"} & set(x):
+        y["w"], y["h"] = round(min(y["w"], 1 - y["x"]), 4), round(min(y["h"], 1 - y["y"]), 4)
+        if y["w"] <= 0.004 or y["h"] <= 0.004:
+            raise Recusa("A área ficou pequena demais.")
+        x.update({k: y[k] for k in ("x", "y", "w", "h")})
+    if "inicio" in x or "fim" in x:
+        _conf_faixa(y, proj)
+        x["inicio"], x["fim"] = y["inicio"], y["fim"]
+    if y.get("segue"):
+        total = _dur(proj, d["video"])
+        if y.get("s") is None:
+            x["s"] = y["s"] = y["inicio"]
+        if total and y["s"] >= total:
+            raise Recusa(f"Esse vídeo só vai até {relogio(total)}.")
+
+
 def _conf_dado(x, proj):
     _cabe(proj, "dados_ignorados")
     _conf_faixa(x, proj)
@@ -1109,7 +1137,7 @@ _CONFERIR = {
     "fala.devolver": _conf_devolver_fala, "pausa.mudar": _conf_intervalo, "volume.definir": _conf_intervalo,
     "musica.inserir": _conf_musica, "musica.mudar": _conf_musica, "legenda.trocar": _conf_trocar,
     "legenda.esconder": _conf_esconder, "regra.definir": _conf_regra, "regra.apagar": _conf_regra_apagar,
-    "desfoque.inserir": _conf_area, "placa.ignorar": _conf_area, "dado.ignorar": _conf_dado, "formato.definir": _conf_formato,
+    "desfoque.inserir": _conf_area, "desfoque.mudar": _conf_desfoque_mudar, "placa.ignorar": _conf_area, "dado.ignorar": _conf_dado, "formato.definir": _conf_formato,
     "enquadramento.definir": _conf_enquadrar,
 }
 
@@ -1572,12 +1600,35 @@ def _ap_desfoque(n, x, c):
     _tmp(n, x, d["id"])
 
 
+def _ap_desfoque_mudar(n, x, c):
+    d = _acha(n["desfoques"], x["id"])
+    novo = {**d, **{k: v for k, v in x.items() if k not in ("op", "id")}}
+    if not novo.get("segue"):               # voltou a ser uma caixa parada
+        for k in ("segue", "s", "trilha", "estado"):
+            novo.pop(k, None)
+    elif any(novo.get(k) != d.get(k) for k in ("x", "y", "w", "h", "s", "segue")):
+        novo.pop("trilha", None)            # outro alvo: o caminho de antes não serve
+        novo["estado"] = "seguindo"
+    elif novo["inicio"] < d["inicio"] - _PERTO or novo["fim"] > d["fim"] + _PERTO:
+        novo["estado"] = "seguindo"         # esticou: falta achar o caminho do pedaço novo
+    d.clear()
+    d.update(novo)
+
+
 def _ap_desfoque_apagar(n, x, c):
     n["desfoques"].remove(_acha(n["desfoques"], x["id"]))
 
 
 def _ap_placa(n, x, c):
     n["placas_ignoradas"].append({"id": _id(n, "p"), **{k: x[k] for k in ("video", "inicio", "fim", "x", "y", "w", "h")}})
+
+
+def _ap_placa_voltar(n, x, c):
+    n["placas_ignoradas"].remove(_acha(n["placas_ignoradas"], x["id"]))
+
+
+def _ap_dado_voltar(n, x, c):
+    n["dados_ignorados"].remove(_acha(n["dados_ignorados"], x["id"]))
 
 
 def _ap_dado(n, x, c):
@@ -1920,6 +1971,7 @@ _APLICAR = {
     "musica.apagar": _ap_musica_apagar, "legenda.trocar": _ap_trocar, "legenda.esconder": _ap_esconder,
     "regra.definir": _ap_regra, "regra.apagar": _ap_regra_apagar, "desfoque.inserir": _ap_desfoque,
     "desfoque.apagar": _ap_desfoque_apagar, "placa.ignorar": _ap_placa, "dado.ignorar": _ap_dado,
+    "desfoque.mudar": _ap_desfoque_mudar, "placa.voltar": _ap_placa_voltar, "dado.voltar": _ap_dado_voltar,
     "enquadramento.definir": _ap_enquadrar,
     "formato.definir": _ap_formato, "projeto.renomear": _ap_nome,
 }
@@ -2164,7 +2216,8 @@ def frase(op: dict, proj: dict, quando=None) -> str:
         return f"{r}: {v:g}" if isinstance(v, (int, float)) else r
     return {"regra.apagar": "Apagou uma regra da legenda", "desfoque.inserir": "Borrou uma parte da imagem",
             "desfoque.apagar": "Tirou um borrão posto à mão", "placa.ignorar": "Marcou que não é placa",
-            "dado.ignorar": "Marcou que não é dado pessoal",
+            "dado.ignorar": "Marcou que não é dado pessoal", "placa.voltar": "Voltou a borrar uma placa",
+            "dado.voltar": "Voltou a esconder um dado pessoal", "desfoque.mudar": "Mudou um borrão posto à mão",
             "enquadramento.definir": "Moveu a imagem" + em() if op.get("modo") == "livre" else "Mudou o enquadramento" + (em() if "inicio" in op else ""), "projeto.renomear": f"Nome do projeto: {_curto(op.get('nome'))}",
             "formato.definir": "Vídeo em pé" if op.get("formato") == "vertical" else "Vídeo deitado"}[nome]
 
