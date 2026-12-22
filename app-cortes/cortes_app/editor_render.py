@@ -200,6 +200,19 @@ def avisar_desfoque_estragado(corte: dict) -> None:
                f"{ruins} borrões que você marcou estão estragados e não entraram. Marque de novo.")
 
 
+def avisar_bipe_estragado(corte: dict) -> None:
+    """Destaq Cut: bipe pedido que o render não consegue usar (sem hora, ou com mais de 30 s) não pode sumir calado."""
+    from .renderizar import MOTIVOS_BIPAR, _itens_ocultar   # noqa: PLC0415
+    ruins = 0
+    for x in corte.get("ocultar") if isinstance(corte.get("ocultar"), list) else []:
+        bipa = isinstance(x, dict) and (x.get("acao") == "bipar" or not x.get("acao") and x.get("motivo") in MOTIVOS_BIPAR)
+        if bipa and not _itens_ocultar({"ocultar": [x]}):
+            ruins += 1
+    if ruins:
+        avisar(f"{ruins} bipe não entrou: está sem hora certa ou passa de 30 segundos. Marque de novo, em partes." if ruins == 1 else
+               f"{ruins} bipes não entraram: estão sem hora certa ou passam de 30 segundos. Marque de novo, em partes.")
+
+
 def _trilha_do_desfoque(lista) -> list:
     """Os pontos que prestam, em ordem de tempo e aparados no quadro. Nenhum = caixa parada."""
     out = []
@@ -1274,7 +1287,8 @@ def _filtro_passada(j: int, passada: tuple, fps: int, W: int, H: int, com_som: b
                        f"eq=brightness='0.55*max(0,1-t/0.12)':eval=frame")
         if m >= 3 * n and que == "pausa":
             imagem += f",tmix=frames={min(int(m / n), 8)}"        # rastro do movimento: não pisca
-        imagem += (f",setpts={f'(PTS-{f / fps:.7f}/TB)' if f else 'PTS'}*{de[1]}/{de[0]},fps={fps}{':start_time=0' if f else ''},tpad=stop_mode=clone:stop_duration=1,trim=end_frame={n},"
+        # a mesma régua de tempo no vídeo final e na janela: numa régua grossa (1/30 s) a conta escolhia outro quadro
+        imagem += (f",settb=1/90000,setpts={f'(PTS-{f / fps:.7f}/TB)' if f else 'PTS'}*{de[1]}/{de[0]},fps={fps}{':start_time=0' if f else ''},tpad=stop_mode=clone:stop_duration=1,trim=end_frame={n},"
                    f"setpts=PTS-STARTPTS")
     s0, s1 = (x + f) / fps - s_base, y / fps - s_base
     out = [f"{imagem},setsar=1,format=yuv420p[pv{j}]"]
@@ -1551,16 +1565,15 @@ def garantir_palavroes(corte: dict, transcricoes: dict, cfg: dict) -> int:
                 continue
         return False
 
-    def coberto(vid, ini):                  # cada palavrão conta sozinho: "caralho porra" são dois bipes
-        return ja_tem(valem + novos, vid, lambda x: float(x.get("inicio", x.get("ini"))) <= ini + 0.06 and float(x["fim"]) >= ini + 0.1)
+    def coberto(vid, ini, fim):             # cada palavrão conta sozinho: "caralho porra" são dois bipes
+        return ja_tem(valem + novos, vid, lambda x: float(x.get("inicio", x.get("ini"))) <= ini + 0.06 and float(x["fim"]) >= max(ini + 0.1, fim - 0.05))
 
     def liberado(vid, ini):                 # a mesma folga do renderizar._liberado
         return ja_tem(lib, vid, lambda x: abs(float(x.get("inicio", x.get("ini"))) - ini) < 0.6)
     for t in corte.get("trechos") or []:
-        vid = t.get("video")
         try:
-            a, b = float(t["inicio"]), float(t["fim"])
-        except (KeyError, TypeError, ValueError):
+            vid, a, b = t.get("video"), float(t["inicio"]), float(t["fim"])
+        except (AttributeError, KeyError, TypeError, ValueError):
             continue
         for w in (transcricoes.get(vid) or {}).get("palavras") or []:
             try:
@@ -1572,7 +1585,7 @@ def garantir_palavroes(corte: dict, transcricoes: dict, cfg: dict) -> int:
             if not dentro or not e_palavrao(str(w[2]), cfg):
                 continue
             ini = round(max(0.0, w0 - 0.04), 2)
-            if coberto(vid, ini) or liberado(vid, ini):
+            if coberto(vid, ini, min(w1, pausas._fim_real((w0, w1, w[2])))) or liberado(vid, ini):
                 continue
             novos.append({"video": vid, "inicio": ini, "fim": round(w1 + 0.04, 2), "motivo": "palavrao",
                           "acao": "bipar", "texto": str(w[2])})

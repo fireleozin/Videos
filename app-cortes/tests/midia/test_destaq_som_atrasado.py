@@ -46,10 +46,14 @@ def test_tudo_no_relogio_do_arquivo(pronto, cena, tmp_path, que):  # noqa: F811
     v0, a0 = (ATRASO, 0.0) if que == "imagem" else (0.0, ATRASO)
     assert B.atrasos(f) == pytest.approx((v0, a0), abs=0.03) and B.atrasos(cena / "v.mp4") == (0.0, 0.0)
     cfg = dict(pronto, limpar_audio=False)
+    # a escuta antiga pulava o começo do arquivo nos dois casos (com a imagem atrasada, até o pacote de som mais perto dela)
     fala = B.falas_no_relogio(f, FALA)
-    assert fala[1][0] == pytest.approx(4.0 + a0, abs=0.03) and FALA[1][0] == 4.0
-    inteira = B.falas_no_relogio(f, {"palavras": FALA, "segmentos": [{"ini": 1.0, "fim": 2.0, "texto": "x"}]})
-    assert B.falas_no_relogio(f, inteira) == inteira or not a0                                     # não soma duas vezes
+    assert fala[1][0] == pytest.approx(4.0 + ATRASO, abs=0.1) and FALA[1][0] == 4.0
+    pulo = fala[1][0] - 4.0
+    antiga = [[x - pulo + a0, y - pulo + a0, *r] for x, y, *r in FALA]             # o que ela gravou para um palavrão em 4 + a0
+    fala = B.falas_no_relogio(f, antiga)
+    inteira = B.falas_no_relogio(f, {"palavras": antiga, "segmentos": [{"ini": 1.0, "fim": 2.0, "texto": "x"}]})
+    assert B.falas_no_relogio(f, inteira) == inteira and inteira["palavras"] == fala                                     # não soma duas vezes
     ouvido = np.abs(midia.audio_16k(f))                     # o que o Whisper, a energia e o detector de voz leem conta do arquivo
     assert len(ouvido) / 16000 == pytest.approx(7 + a0, abs=0.05) and (not a0 or ouvido[:int(16000 * (a0 - 0.05))].max() < 1e-3)
     assert len(midia.audio_16k(f, 2.0, 1.0)) == pytest.approx(16000, abs=400)
@@ -71,7 +75,7 @@ def test_tudo_no_relogio_do_arquivo(pronto, cena, tmp_path, que):  # noqa: F811
     conferir(r["arquivo"], B.fazer_som(f, "V1", c, cfg, tmp_path / "b.m4a", falas={"V1": fala})["arquivo"], 0)
     for ini, projeto in ((0, True), (1.0, True), (0, False), (1.0, False)):           # e a edição de hoje, que tinha o mesmo furo
         saida = tmp_path / f"f{ini}{projeto}.mp4"
-        M.renderizar.renderizar_corte(corte(ini, projeto), {"V1": f}, {"V1": {"palavras": copy.deepcopy(FALA), "segmentos": []}}, dict(cfg),
+        M.renderizar.renderizar_corte(corte(ini, projeto), {"V1": f}, {"V1": {"palavras": copy.deepcopy(antiga), "segmentos": []}}, dict(cfg),
                                       tmp_path / f"t{ini}{projeto}", saida, previa=True)
         conferir(saida, saida, ini, *([] if projeto else [(0, 5, 20, 60)]))        # depois disso a edição dá zoom sozinha
     j = J.renderizar_janela(corte(0), {"V1": f}, {"V1": fala}, cfg, 0, 5.5, None, tmp_path / "j.mp4")

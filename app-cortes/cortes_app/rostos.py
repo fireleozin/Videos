@@ -374,15 +374,17 @@ def desfocar_passageiros(caminho: str, inicio: float, fim: float, inf: midia.Inf
     escala = LARG_ANALISE / w
     alt_an = int(h * escala) // 2 * 2
     dur = fim - inicio
+    from .destaq.base import atrasos   # noqa: PLC0415
+    desloca = any(atrasos(caminho))        # som ou imagem que começam depois ficam no lugar deles também na cópia
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     leitor = subprocess.Popen(
         [midia.FFMPEG, "-v", "error", "-ss", f"{inicio:.3f}", "-t", f"{dur:.3f}"] + midia.HWACCEL + ["-i", caminho,
-         "-vf", f"{midia.filtro_sdr(inf)}fps={fps},scale={w}:{h},format=bgr24", "-f", "rawvideo", "-"],
+         "-vf", f"{midia.filtro_sdr(inf)}fps={fps}{':start_time=0' if desloca else ''},scale={w}:{h},format=bgr24", "-f", "rawvideo", "-"],
         stdout=subprocess.PIPE, creationflags=flags)
     escritor = subprocess.Popen(
         [midia.FFMPEG, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{w}x{h}",
          "-r", f"{fps}", "-i", "-", "-ss", f"{inicio:.3f}", "-t", f"{dur:.3f}", "-i", caminho,
-         "-map", "0:v", "-map", "1:a?", "-c:v", "libx264", "-preset", "veryfast", "-crf", "14",
+         "-map", "0:v", "-map", "1:a?"] + (["-af", "aresample=48000:async=1:first_pts=0"] if desloca and inf.tem_audio else []) + ["-c:v", "libx264", "-preset", "veryfast", "-crf", "14",
          "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le", "-shortest", saida],
         stdin=subprocess.PIPE, creationflags=flags)
     tam = w * h * 3

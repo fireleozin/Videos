@@ -46,6 +46,11 @@ def _da_pessoa(e: dict) -> bool:
     return e.get("origem") == "arquivo"
 
 
+def _ouvida(f) -> bool:
+    """A fala está inteira? Lista de palavras, ou a ficha dela com o estado "ok" ou "sem_fala"."""
+    return isinstance(f, list) or isinstance(f, dict) and isinstance(f.get("palavras"), list) and f.get("estado") in (None, "ok", "sem_fala")
+
+
 def som_protegido(corte: dict, cfg: dict, avisos: list, falas: dict | None = None) -> dict:
     """O corte sem o som do que a pessoa trouxe ou gravou e ninguém ouviu (vídeo, áudio, narração): a imagem continua, e a pessoa
     é avisada. falas = as do projeto, com a da narração pelo id do item: narração ouvida pelo núcleo já vem na cópia com bipe."""
@@ -53,7 +58,7 @@ def som_protegido(corte: dict, cfg: dict, avisos: list, falas: dict | None = Non
     calados = []                          # o som que a pessoa pôs, por id do objeto
     for e in midia_item._com_som(corte):
         narra = e.get("papel") == "narracao"
-        if not (narra or _da_pessoa(e)) or e.get("som_protegido") is True or narra and str(e.get("id")) in (falas or {}):
+        if not (narra or _da_pessoa(e)) or e.get("som_protegido") is True or narra and _ouvida((falas or {}).get(str(e.get("id")))):
             continue
         cam = acervo.caminho(str(e.get("origem") or ""), str(e.get("ref") or ""), cfg.get("_projeto"))
         if cam is not None and midia_item._tem_audio(cam):
@@ -86,9 +91,13 @@ def _video_sem_placa(caminho: str, corte: dict, cfg, de: float, ate: float, dest
     trab.mkdir(parents=True, exist_ok=True)
     inf = base._info(caminho)
     muitas = len(areas) > editor_render.MAX_AREAS_TRECHO
+    # quadros em intervalo fixo desde o zero, como na filmagem: sem isso o borrão se perdia no último quadro, no arquivo cuja
+    # imagem começa depois e no de celular com quadros variáveis. A área que vai até o fim passa dele
+    fps = min(round(inf.fps) or 30, 60)
+    areas = [dict(a, t1=a["t1"] + 1.0) if a.get("t1") is not None and a["t1"] >= ate - de - 0.2 else a for a in areas]
     borrar = editor_render.filtro_borrar({"borrar": areas, "inf": inf, "pasta_borrar": str(trab) if muitas else None,
-                                          "fps_saida": round(inf.fps) or 30}, "0")
-    (trab / "filtro.txt").write_text(f"[0:v]{midia.filtro_sdr(inf)}setpts=PTS{borrar},scale='min(1920,iw)':-2,format=yuv420p[v]",
+                                          "fps_saida": fps}, "0")
+    (trab / "filtro.txt").write_text(f"[0:v]{midia.filtro_sdr(inf)}fps={fps}:start_time=0,setpts=PTS-STARTPTS{borrar},scale='min(1920,iw)':-2,format=yuv420p[v]",
                                      encoding="utf-8")
     midia.rodar([midia.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{de:.3f}", "-t", f"{ate - de:.3f}", "-i",
                  str(Path(caminho).resolve()), *midia.args_filtro_arquivo("filtro.txt"), "-map", "[v]", "-an", "-c:v", "libx264",

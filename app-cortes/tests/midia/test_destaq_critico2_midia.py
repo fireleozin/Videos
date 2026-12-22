@@ -73,6 +73,7 @@ def test_janela_no_meio_de_uma_passada_comprida(cfg, tmp_path, monkeypatch, vel)
     """Só monta o que está perto, em partes pequenas, e mostra os mesmos quadros do vídeo final."""
     monkeypatch.setattr(J, "PASSADA_INTEIRA_S", 0.5)
     monkeypatch.setattr(J, "PEDACOS_POR_VEZ", 3)
+    monkeypatch.setattr(J, "SONS_POR_VEZ", 4)
     v = E.relogio(tmp_path / "v.mp4", 33)
     falas = [[t + 0.1 * k, t + 0.1 * k + 0.1, "oi", 0.9] for t in range(0, 33, 2) for k in range(5)]
     c = E.projeto(trechos=[{"id": "t1", "video": "V1", "inicio": 0, "fim": 32.034}], edicoes=[E.e("velocidade", 1, 32.03, velocidade=vel)],

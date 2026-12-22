@@ -612,6 +612,23 @@ def args_filtro_arquivo(nome: str) -> list:
     return ["-/filter_complex", nome] if versao_ffmpeg() >= 7 else ["-filter_complex_script", nome]
 
 
+def _filtro_longo(filtro: str, saida: str) -> list:
+    """Centenas de bipes passam do limite de tamanho de um comando no Windows: aí o filtro vai num arquivo, ao lado da saída."""
+    if len(filtro) < 6000:
+        return ["-filter_complex", filtro]
+    arq = str(saida) + ".filtro.txt"
+    with open(arq, "w", encoding="utf-8") as f:
+        f.write(filtro)
+    return args_filtro_arquivo(arq)
+
+
+def _apagar_filtro(saida: str) -> None:
+    try:
+        _os.remove(str(saida) + ".filtro.txt")
+    except OSError:
+        pass
+
+
 def deep_filter() -> str | None:
     """Limpador de ruído DeepFilterNet (motor, rua). Instalado pelo instalador em ferramentas/deepfilter."""
     from pathlib import Path
@@ -655,12 +672,14 @@ def limpar_voz(video: str, saida: str, pasta_trabalho: str, atenuacao_db: int = 
             filtro += ";" + mistura.filtro("[a]", 2, "am")
             rot = "[am]"
         filtro, rot = _com_fade_fim(filtro, rot, fade_fim)
-        rodar([FFMPEG, "-v", "error", "-y", "-i", video, "-i", str(limpo)] + extras + ["-filter_complex", filtro,
+        rodar([FFMPEG, "-v", "error", "-y", "-i", video, "-i", str(limpo)] + extras + [*_filtro_longo(filtro, saida),
                "-map", "0:v", "-map", rot, "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
                "-movflags", "+faststart", saida], timeout=120.0 + 20.0 * info_duracao(video), parado=120.0)
         return os.path.getsize(saida) > 0
     except Exception:
         return False
+    finally:
+        _apagar_filtro(saida)
 
 
 def _com_fade_fim(filtro: str, rot: str, fade_fim: float | None, dur: float = 0.2) -> tuple:
@@ -677,9 +696,11 @@ def misturar_audio(video: str, saida: str, mistura, fade_fim: float | None = Non
     import os
     try:
         filtro, rot = _com_fade_fim(mistura.filtro("[0:a]", 1, "am"), "[am]", fade_fim)
-        rodar([FFMPEG, "-v", "error", "-y", "-i", video] + mistura.entradas() + ["-filter_complex", filtro,
+        rodar([FFMPEG, "-v", "error", "-y", "-i", video] + mistura.entradas() + [*_filtro_longo(filtro, saida),
                "-map", "0:v", "-map", rot, "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
                "-movflags", "+faststart", saida], timeout=120.0 + 20.0 * info_duracao(video), parado=120.0)
         return os.path.getsize(saida) > 0
     except Exception:
         return False
+    finally:
+        _apagar_filtro(saida)

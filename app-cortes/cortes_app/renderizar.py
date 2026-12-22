@@ -410,7 +410,9 @@ def _grafo(trechos: list, ow: int, oh: int, fps: int, zoom: bool, n_pedaco: int,
         inf = t["inf"]
         # +0,1 s de folga: os pedaços estão na grade de quadros e o último pode passar meio quadro do fim
         desloca = t.get("desloca")           # som ou imagem que começam depois ficam no relógio do arquivo
-        entradas += (["-ss", f"{t['a']:.3f}"] if not desloca or t["a"] > 0 else []) + ["-t", f"{t['d'] + 0.1:.3f}"] + HWACCEL + ["-i", t["src"]]
+        # (projeto: meio milésimo antes, senão 0,0667 vira 0,067 e o primeiro quadro, que está em 0,06667, fica de fora)
+        ss = f"{max(t['a'] - 0.0005, 0):.6f}" if t.get("proj") else f"{t['a']:.3f}"
+        entradas += (["-ss", ss] if not desloca or t["a"] > 0 else []) + ["-t", f"{t['d'] + 0.1:.3f}"] + HWACCEL + ["-i", t["src"]]
         # pedaços: (ini, fim, plano_aberto, emenda_seca, papel). plano_aberto = sem rosto na câmera (mostra tudo);
         # emenda_seca = começa depois de um corte de pausa (leva microfade e alterna o zoom)
         trans = t.get("trans") if i > 0 else None
@@ -940,7 +942,8 @@ def _trechos_manter(corte: dict, trechos: list, videos: dict, transcricoes: dict
     """Trechos do projeto com a conta de tempo do Destaq Cut (destaq/tempo.py): cada um leva `_rel` (o que fica, em
     segundos na grade de quadros). As passadas (velocidade, pausa acelerada, replay) ficam em corte["_passadas"]."""
     for v in dict.fromkeys(t["video"] for t in trechos):       # palavrão e dado pessoal só se acham na fala
-        if infos[v].tem_audio and (transcricoes.get(v) or {}).get("palavras") is None:
+        if infos[v].tem_audio and (not midia_imagem._ouvida(transcricoes.get(v)) or not destaq_base._ouvido_ate(
+                corte, v, max(min(float(t["fim"]), infos[v].duracao) for t in trechos if t["video"] == v))):
             raise RuntimeError("Ainda estou ouvindo os vídeos do projeto: gere de novo quando a fala estiver pronta.")
     pausas.gravar_emendas(corte, videos, transcricoes)
     base = dict(corte, trechos=[dict(t, id=t.get("id") or f"t{t['_oi'] + 1}") for t in trechos])
@@ -2275,6 +2278,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                     for v, x in transcricoes.items()}
     if corte.get("manter_tudo"):
         editor_render.avisar_desfoque_estragado(corte)
+        editor_render.avisar_bipe_estragado(corte)
     if _plano_v2(corte):             # corte à mão / trechos mexidos: o bipe de palavrão do canal vale igual
         editor_render.garantir_palavroes(corte, transcricoes, cfg)
     etapas = {}                      # tempo de cada etapa (s): vai para o relatório do render
@@ -3134,8 +3138,11 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         env = "+".join(f"clip((t-{a:.3f})/0.01,0,1)*clip(({b:.3f}-t)/0.01,0,1)" for a, b in sorted(mudos)) if not manter \
             else destaq_base._rampas(destaq_base._unir_exato(sorted(mudos)))       # centenas de bipes sem pesar
         silencio = f"aeval=exprs='val(0)*(1-min(1,{env}))|val(1)*(1-min(1,{env}))':c=same,"
+    # projeto de menos de 3 s: o loudnorm divide pelo silêncio e o som não sai
+    curto = ("apad=whole_dur=4,", f",atrim=end={total:.6f}") if manter and total < 4 else ("", "")
     # asetpts: o loudnorm deixa um salto no relógio e o som dos últimos 3 s saía até 0,1 s atrasado (tests/salto_loudnorm.py)
-    filtros.append(f"[ca]{silencio}{limpeza}loudnorm=I=-14:TP=-2.0:LRA=11,aresample=48000,asetpts=N/SR/TB,afade=t=in:st=0:d=0.03[anorm]")
+    filtros.append(f"[ca]{silencio}{limpeza}{curto[0]}loudnorm=I=-14:TP=-2.0:LRA=11,aresample=48000,"
+                   f"asetpts=N/SR/TB{curto[1]},afade=t=in:st=0:d=0.03[anorm]")
 
     # ---------- tela final ----------
     final_total = total

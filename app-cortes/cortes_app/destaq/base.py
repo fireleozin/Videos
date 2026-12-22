@@ -175,7 +175,7 @@ class _Tarefa:
         if dur - feito > self.sem_imagem + 1.0 + 2.0 / max(fps, 0.1):
             self.curtas.append(dur - feito)
 
-    def rodar(self, args: list, timeout=None, parado=300.0, duracao=None, cwd=None, original_s: float = 0.0, **_):
+    def rodar(self, args: list, timeout=None, parado=300.0, duracao=None, cwd=None, original_s: float = 0.0, minimo: float = 300.0, **_):
         """Um FFmpeg que obedece ao cancelar. Falhou com a placa de vídeo: repete no processador."""
         from .. import midia   # noqa: PLC0415
         tentativas = [self.args(args)]
@@ -184,7 +184,7 @@ class _Tarefa:
         for k, cmd in enumerate(tentativas):
             self.lido += original_s
             try:
-                return self._rodar(cmd, timeout, max(parado or 0.0, 300.0), duracao, cwd, midia)
+                return self._rodar(cmd, timeout, max(parado or 0.0, minimo), duracao, cwd, midia)
             except RuntimeError:
                 if k == len(tentativas) - 1:
                     raise
@@ -437,12 +437,25 @@ def atrasos(caminho) -> tuple:
         return 0.0, 0.0
 
 
+@functools.lru_cache(maxsize=64)
+def _pulo_da_escuta(ident: str, caminho: str) -> float:
+    """Quantos segundos do começo do arquivo a escuta antiga não contava (até a 1.7.4: `-ss 0` e sem completar o silêncio). Medido
+    refazendo o começo dos dois jeitos: com a imagem atrasada, o corte cai no pacote de som mais perto, e não na hora exata."""
+    from .. import midia   # noqa: PLC0415
+    novo = len(midia.audio_16k(caminho, 0.0, 20.0))
+    antigo = len(midia.rodar([midia.FFMPEG, "-v", "error", "-ss", "0", "-t", "20", "-i", caminho, "-vn", "-ac", "1", "-ar", "16000",
+                              "-f", "f32le", "-"], timeout=160.0).stdout) // 4
+    return max((novo - antigo) / 16000, 0.0)
+
+
 def falas_no_relogio(caminho, falas):
     """A fala como o app a ouviu ([[ini, fim, palavra, ...]], ou a transcrição inteira) conta do começo do SOM: aqui ela vai para o
     relógio do arquivo, que é o do projeto. Sem atraso, volta a mesma lista. Transcrição já convertida ("relogio": "arquivo")
     não é convertida de novo."""
-    a = atrasos(caminho)[1]
-    if not a or not falas:
+    if not falas or not any(atrasos(caminho)):
+        return falas
+    a = _pulo_da_escuta(_id_arquivo(caminho), str(caminho))
+    if not a:
         return falas
     if isinstance(falas, dict):
         if falas.get("relogio") == "arquivo":
@@ -1846,6 +1859,12 @@ def _palavras(corte: dict, video: str, falas) -> list | None:
     return f.get("palavras") if isinstance(f, dict) else f
 
 
+def _ouvido_ate(corte: dict, video: str, ate: float) -> bool:
+    """A fala do vídeo já foi ouvida até ali? corte["ouvido"] = {video: s} dos que ainda estão sendo ouvidos."""
+    o = tempo._f((corte.get("ouvido") if isinstance(corte.get("ouvido"), dict) else {}).get(video))
+    return o is None or o >= ate - 0.05
+
+
 def fazer_som(caminho, video: str, corte: dict, cfg: dict, destino, cancelar=None, falas: dict | None = None) -> dict:
     """Som do vídeo inteiro em .m4a: voz limpa, volume de publicação e bipe. `falas` = {video: [[ini, fim, palavra, prob]]}
     (ou corte["falas"]). Sem a fala não dá para achar palavrão: sai só com o que já estiver em corte["ocultar"], e
@@ -1861,7 +1880,7 @@ def fazer_som(caminho, video: str, corte: dict, cfg: dict, destino, cancelar=Non
         limpar = bool(cfg.get("limpar_audio", True))
         out = {"arquivo": str(destino), "segundos": round(dur, 3), "faixas": [[round(x, 3), round(y, 3)] for x, y in faixas],
                "bipe": bipe, "tem_som": bool(inf.tem_audio), "chave": chave, "reaproveitado": True,
-               "falta_fala": palavras is None and bool(inf.tem_audio)}
+               "falta_fala": bool(inf.tem_audio) and (palavras is None or not _ouvido_ate(corte, video, dur))}
         if _ja_pronto(destino, chave):
             return out
         out["reaproveitado"] = False
