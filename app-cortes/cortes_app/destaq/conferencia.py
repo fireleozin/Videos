@@ -1458,7 +1458,8 @@ def _sem_prova(le: Leitura) -> list:
             break
     # e) "cada vídeo", "todos os vídeos": a conta tem de bater
     vids = {f.video for f in le.feitos if f.video}
-    if re.search(r" (cada|todos os|todo) videos? ", n) and vids and len(vids) < len(ctx["projeto"]["videos"]):
+    if re.search(r" (cada|todos os|todo) videos? ", n) and not any(
+            f.tipo == "transicao" for f in le.feitos) and vids and len(vids) < len(ctx["projeto"]["videos"]):
         falta("Você falou de cada vídeo, e isso não pega todos")
     return out
 
@@ -2408,6 +2409,285 @@ def _conferir(frase, resposta, ctx):
     parada = _parada(resposta, ctx) if resposta["tipo"] == "aplicado" else None
     dv = [] if parada else duvidas(frase, resposta["ops"], ctx)
     return parada or (_perguntar(resposta, dv, ctx) if dv else resposta)
+
+
+# ------------------------------------------------------------------ para sair direto, toda palavra tem dono
+# palavras que parecem enfeite, mas pedem alguma coisa: cada uma só passa com a operação que a explica
+_PEDE_ALGO = {
+    **dict.fromkeys(("cor", "cores"), lambda f: bool(f.cores)),
+    **dict.fromkeys(("tamanho",), lambda f: "tamanho" in f.lado or f.op.get("tamanho") or "tamanho" in str(
+        f.op.get("chave"))),
+    **dict.fromkeys(("posicao", "lugar", "lado", "frente", "tras", "atras"), lambda f: "pos" in f.faz or "move" in
+                    f.faz or "tempo" in f.lado or "altura" in f.lado),
+    **dict.fromkeys(("duracao", "durar", "dura", "dure"), lambda f: "dura" in f.lado or "dura" in f.faz or f.novo),
+    **dict.fromkeys(("tarde", "cedo"), lambda f: "tempo" in f.lado or "move" in f.faz or f.item),
+    **dict.fromkeys(("maximo", "minimo"), lambda f: bool(f.lado) or bool(f.numeros)),
+    **dict.fromkeys(("parado", "parada"), lambda f: f.tipo == "congelar" or f.nome in (
+        "pausas.definir", "trecho.cortar") or f.tipo == "velocidade"),
+    **dict.fromkeys(("rindo", "gritando", "torcendo"), lambda f: f.tipo == "midia"),
+    **dict.fromkeys(("estilo", "fonte", "tom", "diferente", "especial", "nova", "novo", "novamente", "denovo"),
+                    lambda f: f.tipo == "velocidade" or f.nome in ("midia.inserir", "texto.mudar",
+                                "projeto.renomear", "trecho.devolver",
+                                         "fala.devolver", "item.copiar", "trecho.copiar") or f.tipo == "replay"
+                    or "volta" in f.faz or str(f.op.get("chave")).endswith("estilo") or bool(f.op.get("estilo"))),
+    **dict.fromkeys(("dramatico", "dramatica", "impacto"), lambda f: f.tipo in ("zoom", "midia", "velocidade", "tremor",
+                                                                                 "replay") or f.nome.startswith(
+                                                                                             "musica.")),
+    **dict.fromkeys(("sombra", "contorno", "borda"), lambda f: False),
+}
+
+
+def _livre(le: Leitura, k: int) -> bool:
+    """A palavra `k` não pede nada, ou alguma operação faz o que ela diz?"""
+    t, c = le.t[k], le.c(k)
+    if le.papel[k] or t.k == "pont":
+        return True
+    if k in le.verbos:
+        return bool(le.manda[k]) or V.ACAO[c] in _GENERICOS or le.c(k - 1) in ("que", "pra", "para") or any(
+            set(_ACEITA.get(V.ACAO[c], "").split()) & f.faz for f in le.feitos) or V.ACAO[c] not in _ACEITA or V.ACAO[
+            c] == "tirar" and any(f.nome in ("item.mover", "texto.mudar") for f in le.feitos)
+    if (c in V.ACAO or c in V.PASSADO) and re.search(r"[ai]d[oa]s?$", t.n) and le.c(k - 1) not in ("tinha", "foi",
+                "ta", "esta", "tava", "que",
+                                                                              "ficou", "esse", "o", "um", "do",
+                                                                              "aquele") and not (
+            t.n.startswith(("deslig", "ligad", "escondid")) and any("legenda" in str(f.nome) + str(f.op.get(
+                "chave")) for f in le.feitos)):
+        return any(set(_ACEITA.get(V.ACAO[c], "").split()) & f.faz for f in le.feitos)      # "zoom centralizado"
+    if (c in V.GRANDE or c in V.FORTE or c in V.LEVE) and all(f.nome == "volume.definir" and _n(
+            f.op.get("ganho_db")) <= -50 for f in le.feitos):
+        return False                                       # "tira o som bem forte"
+    if t.n in _PEDE_ALGO:
+        return any(_PEDE_ALGO[t.n](f) for f in le.feitos) or _explica(le, t.n)
+    return _solta(le, k) or _do_contexto(le, k)
+
+
+def _do_contexto(le: Leitura, k: int) -> bool:
+    """Palavra que diz de que cena, item ou vídeo se fala, ou conta uma história: não pede nada a mais."""
+    t, F, antes, ant2 = le.t[k], le.feitos, le.c(k - 1), le.c(k - 2)
+    if t.k in ("num", "grana") and re.sub(r"\D", "", t.n) in {re.sub(r"\D", "", w) for f in F if f.item for w in str(
+            f.item.get("texto") or "").split()} - {""}:
+        return True                                        # "muda o texto R$ 20 pra R$ 22": o 20 diz qual texto
+    onde = {q["tipo"] for _i, _j, q in le.quandos}
+    if t.k == "pal" and t.c not in V.CORES and t.c not in V.REACAO and t.c not in V.OBJETO and t.c not in _JEITO:
+        if antes in ("no", "na", "nos", "nas", "do", "da") and onde & {"isso", "ponto", "faixa"}:
+            return True                                    # "zoom no pão aqui"
+        if antes in ("o", "a", "os", "as") and "faixa" in onde and all(f.nome in _CENA for f in F):
+            return True                                    # "acelera o trânsito de 2:35 a 2:45"
+        if antes in ("do", "da", "dos", "das") and (ant2 in ("video", "nome", "nomes")) and any(
+                f.video or f.item for f in F):
+            return True                                    # "o vídeo da cozinha", "o nome da receita"
+        if t.n[-2:] in ("ei", "ou") and (antes in ("eu", "ele", "ela", "quem", "que") or k == 0):
+            return True                                    # "que ali eu gaguejei"
+        if k == 0 and le.n > 1 and le.t[1].k == "pont" or antes == "sem" and t.n == "graca" or antes == "que" and (
+                t.n == "tal") or antes == "nao" and t.n[:6] == "esquec":
+            return True                                    # "Marcos, corta…", "tá sem graça", "que tal"
+        if any(f.nome.startswith("musica.") and f.lado for f in F) and any(
+                le.c(x) == "que" and le.c(x + 2) == "musica" for x in range(k, le.n)):
+            return True                                    # "o parabéns mais alto que a música": baixa a música
+        if any(f.nome == "trecho.copiar" for f in F) and A.ditas(le.ctx, t.orig):
+            return True                                    # "repete o ganhei ganhei"
+        if t.n in ("motion", "speed", "ramp", "slow") and any(f.tipo == "velocidade" for f in F):
+            return True
+        if t.n in ("nome", "nomes") and any(f.item or f.nome.startswith("projeto.") for f in F):
+            return True
+    if t.n == "voz" and any(f.nome in ("volume.definir", "musica.mudar") for f in F) or t.c == "hora" and any(
+            re.search(r"\d:\d\d", str(f.op.get("texto"))) for f in F):
+        return True
+    if t.k == "num" and antes == "e" and any("entre" == le.c(x) for x in range(k)):
+        return True                                        # "transição entre o vídeo 1 e 2"
+    dois = next((x for x in range(k, le.n) if le.t[x].k == "pont" and le.t[x].orig == ":"), None)
+    if dois and not any(V.ACAO.get(le.c(x)) or le.t[x].c in V.CORES for x in range(k, dois)):
+        return True                                        # "errei tudo, que vergonha: zoom nisso"
+    return len(t.n) > 3 and any(_dito_perto(le.ctx, f, {t.n}, 3) for f in F if f.a is not None)
+
+
+def _ditado_que_pede(o: dict, frase: str) -> bool:
+    """O texto ditado sem aspas nem MAIÚSCULAS traz um verbo de pedido no meio ("do preço coloca R$ 13")?"""
+    t = str(o.get("texto") or "") if o.get("op") == "texto.inserir" else ""
+    if not t or re.search(r"[\"“”]", frase) or not re.search(r"[a-zà-ú]", t) or re.search(
+            r":\s*" + re.escape(t), frase):
+        return False
+    ws = V.norma_frase(t)
+    return any(V.ACAO.get(w) in ("por", "escrever", "tirar", "cortar", "deixar", "aumentar", "diminuir", "mover",
+                                 "acelerar", "aproximar", "tremer", "congelar", "corrigir", "mutar") and w not in (
+        "vai", "volta", "fica", "passa", "faz", "da", "fico", "leva", "vira", "ficou", "ficar", "deixa", "corta")
+        for w in ws)
+
+
+def cobertura(frase: str, r: dict, ctx: dict) -> dict:
+    """Última porta do que sai direto: palavra de conteúdo que nenhuma operação, lugar ou texto usou vira cartão."""
+    partes = r["partes"] or [r]
+    if not any(x["tipo"] == "aplicado" and x["ops"] for x in partes):
+        return r
+    ops = [o for x in partes for o in x["ops"] or [y for z in x["opcoes"] for y in z.get("ops") or []]]
+    ditado = next((o for x in partes if x["tipo"] == "aplicado" for o in x["ops"] if _ditado_que_pede(o, frase)), None)
+    le = Leitura(frase, [Feito(o, ctx) for o in ops], ctx)
+    sobra = [k for k in range(le.n) if not _livre(le, k)]
+    if not sobra and not ditado:
+        return r
+    grupo = [k for k in sobra if k - sobra[0] <= 2 + sobra.index(k)] if sobra else []
+    nota = f"Não entendi a parte “{le.aspas_de(grupo)}”." if sobra else (
+        "Não sei se tudo isso é para escrever.")
+
+    def muda(x):
+        return {**x, **{c: v for c, v in _cartao(f"Entendi: {_lista(x['ops'], ctx)}. {nota} Faço assim?", x[
+            "ops"]).items() if c in ("tipo", "resumo", "botoes")}} if x["tipo"] == "aplicado" and x["ops"] else x
+    return {**r, "partes": [muda(x) for x in r["partes"]]} if r["partes"] else muda(r)
+
+
+# ------------------------------------------------------------------ o cartão que diz tudo (ctx["confirma_sempre"])
+_PCT = {"legenda.tamanho", "legenda.altura"}
+
+
+def _onde_no_video(op: dict, f: Feito, ctx: dict, faixa: bool) -> str:
+    """"em 1:00 do vídeo 2, por 3 segundos", "de 1:00 a 1:10, no vídeo 1", "no vídeo 2 inteiro"."""
+    ordem = A.ordem_dos_videos(ctx["projeto"])
+    n = f" {ordem.index(f.video) + 1}" if f.video in ordem and len(ordem) > 1 else ""
+    if op.get("inteiro"):
+        return "do começo ao fim" if not n else f"no vídeo{n} inteiro" if f.video else "em todos os vídeos"
+    x, y = (_final(ctx, f.video, t) if t is not None else None for t in (f.a, f.b))
+    if x is None:
+        return f"no vídeo{n}" if n else ""
+    onde = f", no vídeo{n}" if n else ""
+    if y is None:
+        y = _final(ctx, f.video, max(f.a, f.b - 0.06)) if f.b is not None else None
+    dura = (f.b or f.a) - f.a
+    trechos = [t for t in ctx["projeto"].get("trechos") or [] if t["video"] == f.video]
+    if faixa and trechos and f.a <= min(t["inicio"] for t in trechos) + 0.1 and (f.b or 0) >= max(
+            t["fim"] for t in trechos) - 0.1:
+        return f"no vídeo{n} inteiro" if n else "no vídeo inteiro"
+    if faixa and y is not None and int(y) > int(x):
+        return f"de {_hora(x)} a {_hora(y)}{onde}"
+    return f"em {_hora(x)}{onde}" + (f", por {O._duracao(dura)}" if dura >= 0.95 and not faixa else "")
+
+
+def _jeito_todo(op: dict, f: Feito) -> list:
+    out = [x for x in _mais(op, f) if x not in ("que fica",)]
+    if op.get("tamanho") and "%" not in " ".join(out):
+        out.append(f"no tamanho {_n(op['tamanho']):g}%")
+    pos = op.get("pos") if isinstance(op.get("pos"), dict) else {}
+    if pos.get("y_pct") is not None and "altura" not in f.lado:
+        y = _n(pos["y_pct"])
+        out.append("em cima" if y < 35 else "embaixo" if y > 65 else "no meio da tela")
+    if op.get("estilo") == "tarja" and "com fundo" not in out:
+        out.append("com fundo")
+    if op.get("op") == "efeito.inserir" and op.get("tipo") == "transicao" and op.get("estilo"):
+        out.append(f"“{ {'preto': 'escurecer'}.get(op['estilo'], op['estilo'])}”")
+    if op.get("op") == "efeito.inserir" and op.get("intensidade"):
+        k = _n(op["intensidade"])
+        out.append("forte" if k > 1.05 else "fraco" if k < 0.95 else "")
+    if op.get("op", "").startswith("volume.") and -50 < _n(op.get("ganho_db")) != 0:
+        out.append(f"({_n(op['ganho_db']):+g} dB)")
+    if op.get("volume_db") is not None:
+        out.append(f"({_n(op['volume_db']):+g} dB)")
+    if op.get("fica"):
+        out.append("que fica até o fim desse pedaço")
+    return [x for x in out if x]
+
+
+def dizer_tudo(ops: list, ctx: dict) -> str:
+    """Tudo o que vai mudar, em palavras de gente: o quê, onde, quanto, cor e texto. O repetido junta os lugares."""
+    grupos: dict = {}
+    for op in ops:
+        f, nome = Feito(op, ctx), str(op.get("op"))
+        jeito = " ".join(["", *_jeito_todo(op, f)])
+        if nome == "texto.inserir":
+            oque, onde = f"escrever “{op.get('texto')}”{jeito}", _onde_no_video(op, f, ctx, False)
+        elif nome == "efeito.inserir":
+            oque = re.sub(r" em \d+:\d\d$", "", descrever({k: v for k, v in op.items() if k != "fica"}, ctx))
+            ja = set(_mais({k: v for k, v in op.items() if k != "fica"}, f))
+            oque += " ".join(["", *(x for x in _jeito_todo(op, f) if x not in ja)])
+            onde = _onde_no_video(op, f, ctx, op.get("tipo") == "velocidade" or bool(op.get("fica")))
+        elif nome == "midia.inserir":
+            oque, onde = f"pôr “{op.get('nome') or 'som'}”{jeito}", _onde_no_video(op, f, ctx, False)
+        elif nome in ("trecho.cortar", "trecho.devolver", "volume.definir", "legenda.esconder", "pausa.mudar",
+                      "trecho.copiar"):
+            oque = re.sub(r" (de \d+:\d\d a \d+:\d\d|em \d+:\d\d)$", "", descrever(op, ctx))
+            oque += f" {_jeito_todo(op, f)[-1]}" if nome == "volume.definir" and _jeito_todo(op,
+                        f) and "dB" in jeito else ""
+            onde = _onde_no_video(op, f, ctx, True)
+        elif nome == "texto.mudar" and op.get("texto"):
+            jeito = [x for x in _jeito_todo(op, f)]
+            oque = f"trocar o texto “{(f.item or {}).get('texto')}” por “{op['texto']}”" + (
+                f", {', '.join(jeito)}" if jeito else "")
+            onde = _onde_no_video({}, f, ctx, False).split(", por ")[0]
+        elif nome.endswith(".mudar") and op.get("id") and not nome.startswith("musica."):
+            base = descrever(op, ctx).split(": ")[0]
+            jeito = _jeito_todo(op, f)
+            oque = base + (f": {', '.join(jeito)}" if jeito else "")
+            onde = _de_que_video(f, ctx)
+        elif nome in ("item.apagar", "item.mover", "item.copiar", "item.ligar"):
+            oque = descrever(op, ctx)
+            onde = _de_que_video(f, ctx) if nome == "item.apagar" or "por" in oque.split() else _onde_no_video(
+                op, f, ctx, False).split(", por ")[0].partition(", ")[2]
+            oque += "," if onde and nome != "item.apagar" else ""
+            if nome == "item.mover" and 0 < abs(f.anda) < 1:
+                oque = f"mover {oque[15:].split(') para ')[0]}) {abs(f.anda):.1f}".replace(".", ",") + (
+                    " segundo para " + ("trás" if f.anda < 0 else "a frente")) if ") para " in oque else oque
+        elif nome in ("musica.inserir", "musica.mudar") and op.get("inicio", op.get("fim")) is not None:
+            m = next((y for y in ctx["projeto"].get("musicas") or [] if y.get("id") == op.get("id")), {})
+            v2 = op.get("video_fim") or op.get("video") or m.get("video")
+            a = _final(ctx, op.get("video") or m.get("video"), _n(op.get("inicio", m.get("inicio"))))
+            b = _final(ctx, v2, _n(op.get("fim", m.get("fim"))))
+            oque = f"{'pôr' if nome == 'musica.inserir' else 'deixar'} a música “{O._curto(op.get('nome') or m.get(
+                        'nome') or '')}”"
+            oque = oque.replace(" “”", "") + (" tocando" if nome == "musica.mudar" else "")
+            onde = " ".join(x for x in (f"de {_hora(a)}" if a is not None else "", f"a {_hora(b)}" if b is not None
+                                        else "", _de_que_video(f, ctx).replace("no vídeo", "a partir do vídeo")) if x)
+        elif nome in ("musica.mudar", "musica.apagar"):
+            m = next((y for y in ctx["projeto"].get("musicas") or [] if y.get("id") == op.get("id")), {})
+            oque = descrever(op, ctx) + (f" “{O._curto(m['nome'])}”" if m.get("nome") and nome.endswith(
+                        "apagar") else "")
+            a, b = (_final(ctx, v, _n(m.get(x))) if m.get(x) is not None else None for v, x in (
+                (m.get("video"), "inicio"), (m.get("video_fim") or m.get("video"), "fim")))
+            onde = "do vídeo todo" if m.get("inteiro") or b is None else f"de {_hora(a or 0)} a {_hora(b)}"
+        elif nome == "pausas.definir":
+            oque, onde = descrever(op, ctx) + (f" em {_n(op['velocidade']):g}x" if op.get("velocidade") else ""), ""
+        elif nome == "enquadramento.definir":
+            modo = {"rosto": "centralizar no rosto", "meio": "centralizar a imagem", "centro": "centralizar a imagem"}
+            oque = modo.get(str(op.get("modo")), "mudar o enquadramento") + (
+                f" ({_n(op['escala']):g}x)" if op.get("escala") else "")
+            onde = _onde_no_video(op, f, ctx, True)
+        elif nome == "regra.definir":
+            v = op.get("valor")
+            oque = descrever(op, ctx) + (f" ({_n(v):g}%)" if op.get("chave") in _PCT and not isinstance(v, bool)
+                        else "")
+            onde = "em todos os vídeos" if len(A.ordem_dos_videos(ctx["projeto"])) > 1 else "no vídeo todo"
+        else:
+            oque, onde = descrever(op, ctx), _de_que_video(f, ctx) if f.video else ""
+            oque += "," if onde and re.search(r"\d:\d\d$", oque) else ""
+        grupos.setdefault(oque.strip(), [])
+        if onde and onde not in grupos[oque.strip()]:
+            grupos[oque.strip()].append(onde)
+    frases = [oque + (" " + "; e ".join(ls) if ls else "") for oque, ls in grupos.items()]
+    if len(frases) > 6:                                    # muitos itens: quantos e quais lugares, sem "e mais 2"
+        return f"{len(frases)} mudanças: " + "; ".join(frases)
+    return "; ".join(frases)
+
+
+def _de_que_video(f: Feito, ctx: dict) -> str:
+    ordem = A.ordem_dos_videos(ctx["projeto"])
+    v = (f.item or {}).get("video") or f.video
+    return f"no vídeo {ordem.index(v) + 1}" if v in ordem and len(ordem) > 1 else ""
+
+
+_AVISO = re.compile(r"\b(não|nao|só|todos|todas|mas|fica|ficou|você|isso vale|entrou|parece|pode ser|mais de um)\b",
+        re.I)
+
+
+def cartao_inteiro(x: dict, ctx: dict) -> dict:
+    """Primeira linha: o que não foi entendido. Depois, tudo o que vai mudar. Um toque em Aplicar resolve."""
+    if x["tipo"] not in ("aplicado", "confirmar") or not x["ops"]:
+        return x
+    avisos = [] if x["tipo"] == "aplicado" else [
+        t.strip() for t in re.findall(r"(?:“[^”]*”|\"[^\"]*\"|\d:\d|[^.?])+[.?]", str(x["resumo"]))
+        if not t.strip().endswith("?") and not t.strip().startswith("Entendi:") and _AVISO.search(
+            re.sub(r"“[^”]*”|\"[^\"]*\"", "", t)) and not t.strip().startswith("Isso mexe em")]
+    avisos.sort(key=lambda t: not t.startswith(("Não entendi", "Ficou de fora")))
+    texto = (" ".join(avisos) + "\n" if avisos else "") + f"Entendi: {dizer_tudo(x['ops'], ctx)}. Faço assim?"
+    outros = [b for b in x["botoes"] if b.get("id") not in ("aplicar", "nao")] if x["tipo"] == "confirmar" else []
+    return {**x, "tipo": "confirmar", "resumo": texto, "botoes": [{"id": "aplicar", "rotulo": "Aplicar"}, {
+        "id": "nao", "rotulo": "Não era isso"}] + outros}
 
 
 # ------------------------------------------------------------------ "Não era isso"

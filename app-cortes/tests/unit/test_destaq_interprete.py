@@ -4289,3 +4289,203 @@ def test_os_dois_primeiros_de_tres_videos(com_conferencia):
 def test_mudar_texto_que_nao_existe_nao_escreve(com_conferencia):
     r = _q("muda DIA 30 pra 31")
     assert r["tipo"] == "nao_achei" and not r["ops"], r
+
+
+# ------------------------------------------------------------------ para sair direto, toda palavra tem dono
+def _direto(r):
+    return any(x["tipo"] == "aplicado" and x["ops"] for x in r["partes"] or [r])
+
+
+_INTRUSAS = ["vermelho", "girando", "piscando", "com sombra", "de lado", "borrado", "desfocado", "centralizado", "com eco",
+             "invertido", "transparente", "com moldura", "itálico", "com fogo", "dourado", "com fumaça", "quadrado"]
+
+
+@pytest.mark.parametrize("frase", ["bota um zoom em 1:00", "bota palmas em 1:00", "corta de 1:00 a 1:10",
+                                   "treme a tela em 1:00", "tira o som de 1:00 a 1:10", "acelera de 1:00 a 1:10"])
+def test_palavra_que_ninguem_usou_nao_sai_direto(frase, com_conferencia):
+    assert _direto(_q(frase))
+    for w in _INTRUSAS:
+        assert not _direto(_q(f"{frase} {w}")), w
+    for w in ("por favor", "mano", "aí pra mim", "que vai ficar top"):
+        assert _direto(_q(f"{frase} {w}")) or "zoom" in frase, w
+
+
+def test_cobertura_nao_enche_de_cartao(monkeypatch, com_conferencia):
+    casos, cx = M.carregar()
+    diretos = [c for c in casos if _direto(I.interpretar(c["frase"], M.montar_ctx(cx[c["contexto"]], c.get("muda"))))]
+    monkeypatch.setattr(I, "_toda_palavra", lambda f, r, c: r)
+    antes = sum(_direto(I.interpretar(c["frase"], M.montar_ctx(cx[c["contexto"]], c.get("muda")))) for c in casos)
+    assert antes == len(diretos)
+
+
+@pytest.mark.parametrize("frase", ["escreve coloca o cinto e põe a mão", "escreve bora tira a roupa aqui",
+                                   "escreve apaga tudo na tela"])
+def test_ditado_com_verbo_de_pedido_pede_cartao(frase, com_conferencia):
+    r = _q(frase)
+    assert r["tipo"] == "confirmar" and r["ops"][0]["op"] == "texto.inserir", r
+
+
+@pytest.mark.parametrize("frase,campos", [
+    ("escreve SEGREDO e deixa vermelho quando eu falar mofado", {"texto": "SEGREDO", "cor": "#FF4040"}),
+    ("escreve OI e bota em verde quando eu falar mofado", {"texto": "OI", "cor": "#3EE58A"}),
+    ("escreve OI e deixa grande quando eu falar mofado", {"texto": "OI", "tamanho": 130}),
+    ("bota um zoom e deixa forte quando eu falar mofado", {"tipo": "zoom"})])
+def test_e_deixa_ajusta_o_que_acabou_de_ser_pedido(frase, campos, com_conferencia):
+    r = _q(frase)
+    assert len(r["ops"]) == 1 and (r["ops"][0]["video"], r["ops"][0]["inicio"]) == ("V1", 26.75), r
+    assert {k: r["ops"][0].get(k) for k in campos} == campos, r["ops"]
+
+
+def test_no_texto_coloca_e_troca(com_conferencia):
+    item = {"id": "i80", "tipo": "texto", "video": "V1", "inicio": 50.0, "fim": 53.0, "texto": "R$ 12"}
+    proj = CTX["reforma"]["projeto"]
+    proj = {**proj, "itens": [*proj["itens"], item]}
+    for frase, tipo, fica in (("no texto R$ 12 coloca R$ 12,50", "aplicado", "R$ 12,50"),
+                              ("no texto do preço coloca R$ 13", "confirmar", "R$ 13")):
+        r = _q(frase, projeto=proj)
+        assert r["tipo"] == tipo and r["ops"] == [{"op": "texto.mudar", "id": "i80", "texto": fica}], r
+    assert _q("no texto ANTES coloca AGORA")["ops"] == [{"op": "texto.mudar", "id": "i1", "texto": "AGORA"}]
+    assert _q("no texto do preço coloca R$ 13")["tipo"] == "nao_achei"
+
+
+@pytest.mark.parametrize("fora", ["menos", "exceto", "tirando", "fora", "sem ser"])
+def test_o_excluido_nunca_entra(fora, com_conferencia):
+    for acao in ("bota um zoom em todos os vídeos", "acelera todos os vídeos", "acelera todos",
+                 "tira o som de todos os vídeos", "escreve OI em todos os vídeos"):
+        for dito, v in (("o primeiro", "V1"), ("o do meio", "V2"), ("o último", "V3"), ("o vídeo 2", "V2")):
+            r = _q(f"{acao} {fora} {dito}", "motorista")
+            assert r["tipo"] == "confirmar" and {o["video"] for o in r["ops"]} == {"V1", "V2", "V3"} - {v}, r
+            assert "Fica de fora: o vídeo" in r["resumo"]
+    for acao in ("aumenta todos os textos", "deixa todos os textos amarelos", "apaga todos os textos"):
+        r = _q(f"{acao} {fora} o ANTES")
+        assert r["tipo"] == "confirmar" and [o["id"] for o in r["ops"]] == ["i2"], r
+
+
+def test_um_verbo_dois_textos_e_grito_com_nome_de_texto(com_conferencia):
+    r = _q("escreve INICIO na primeira fala e FIM na última")
+    assert [(o["texto"], o["inicio"]) for o in r["ops"]] == [("INICIO", 2.0), ("FIM", 185.0)], r
+    assert _q("ESCREVE ANTES PRONTA NA PRIMEIRA FALA")["ops"][0]["texto"] == "ANTES PRONTA"
+    r = _q("primeiro escreve OPA depois bota uma tremida quando eu falar mofado")
+    assert r["tipo"] == "confirmar" and [o["inicio"] for o in r["ops"]] == [26.75] * 2, r
+
+
+def test_tem_pedido_nao_e_recusa(com_conferencia):
+    assert _q("não precisa cortar nada só bota um zoom aqui")["ops"][0]["tipo"] == "zoom"
+    assert _q("em vez de palmas bota risada")["tipo"] == "escolher"
+
+
+def test_respostas_que_nao_faziam_sentido(com_conferencia):
+    assert "emendas" in _q("transição em todas as emendas", "motorista")["pergunta"]
+    assert _q("muda a cor da palavra destacada pra azul")["ops"][0]["chave"] == "legenda.cor_destaque"
+    alto, baixo = _q("ANTES tá muito no alto"), _q("ANTES tá muito embaixo")
+    assert "para baixo" in alto["resumo"] and "para cima" in baixo["resumo"]
+    r = _q("treme a tela e fica vermelha quando eu falar merda", "motorista")
+    assert not _direto(r) and all(o["op"] == "efeito.inserir" for o in _todas_ops(r)), r
+
+
+def test_itens_contados_pedaco_e_dois_tempos(com_conferencia):
+    r = _q("deixa os dois primeiros textos amarelos")
+    assert [(o["id"], o["cor"]) for o in r["ops"]] == [("i1", "#FFD400"), ("i2", "#FFD400")], r
+    r = _q("acelera esse pedaço até o fim do vídeo")
+    assert {o["video"] for o in _todas_ops(r)} == {"V1"} and r["ops"][0]["inicio"] == 141.0, r
+    assert [o["inicio"] for o in _todas_ops(_q("zoom em 1:00 depois em 2:00"))] == [60.0, 120.0]
+
+
+# ------------------------------------------------------------------ modo "sempre perguntar antes"
+def _confirma(frase, ctx):
+    return I.interpretar(frase, {**ctx, "confirma_sempre": True})
+
+
+def _todos_os_casos():
+    casos, cx = M.carregar()
+    for c in casos:
+        yield c["frase"], M.montar_ctx(cx[c["contexto"]], c.get("muda"))
+    for linha in BANCO.strip().split("\n"):
+        p = linha.split(" | ")
+        yield p[1], CTX[p[0]]
+
+
+def test_sempre_perguntar_nada_sai_direto_e_as_acoes_sao_as_mesmas(com_conferencia):
+    toques = 0
+    for frase, ctx in _todos_os_casos():
+        a, r = I.interpretar(frase, ctx), _confirma(frase, ctx)
+        assert not _direto(r), (frase, r)
+        assert _todas_ops(a) == _todas_ops(r), frase
+        toques += _direto(a)
+        for x in r["partes"] or [r]:
+            if x["tipo"] == "confirmar" and x["ops"]:
+                assert [b["id"] for b in x["botoes"]][:2] == ["aplicar", "nao"], x
+                assert x["resumo"].endswith("Faço assim?") and "Entendi: " in x["resumo"], x
+    assert toques > 100
+
+
+def _falta_no_cartao(o, texto, ctx):
+    n, falta = V.norma_sp(texto), []
+    falta += [c for c in ("texto", "para") if o.get(c) and V.norma_sp(o[c]) not in n]
+    cor = o.get("cor") or (o.get("valor") if str(o.get("chave")).startswith("legenda.cor") else None)
+    if isinstance(cor, str) and V.norma(V.NOME_COR.get(cor, "outra cor"))[:-1] not in n:
+        falta.append("cor")
+    if o["op"].endswith(".inserir") and o.get("inicio") is not None and not o.get("inteiro"):
+        t = A.para_final(ctx, o["video"], o["inicio"])
+        if t is not None and I.mmss(t) not in texto and "inteiro" not in texto:
+            falta.append("lugar")
+    if o.get("chave") in ("legenda.tamanho", "legenda.altura") and "%" not in texto:
+        falta.append("valor")
+    if o.get("velocidade") and not re.search(r"\dx", texto):
+        falta.append("velocidade")
+    return falta
+
+
+def test_sempre_perguntar_o_cartao_diz_tudo(com_conferencia):
+    ruins = []
+    for frase, ctx in _todos_os_casos():
+        r = _confirma(frase, ctx)
+        for x in r["partes"] or [r]:
+            for o in x["ops"] if x["tipo"] == "confirmar" else ():
+                falta = _falta_no_cartao(o, x["resumo"], ctx)
+                if falta:
+                    ruins.append((frase, falta, x["resumo"], o))
+    assert not ruins, ruins[:5]
+
+
+def test_sempre_perguntar_duvida_na_primeira_linha(com_conferencia):
+    r = _confirma("bota um zoom em 1:00 girando", CTX["reforma"])
+    linhas = r["resumo"].split("\n")
+    assert linhas[0].startswith("Não entendi") and "girando" in linhas[0], r
+    assert linhas[1] == "Entendi: pôr zoom em 1:00, no vídeo 1, por 2 segundos. Faço assim?", r
+
+
+def test_sempre_perguntar_excecoes(com_conferencia):
+    ctx = {**CTX["reforma"], "confirma_sempre": True}
+    corta = I.interpretar("corta", ctx)
+    assert I.completar(corta["guardado"], "de 1:00 a 1:10", ctx)["tipo"] == "aplicado"      # preencheu o que faltava
+    r = I.completar(corta["guardado"], "tira a música", ctx)                              # pedido novo
+    assert r["tipo"] == "confirmar" and r["ops"][0]["op"] == "musica.apagar", r
+    zoom = I.interpretar("bota um zoom em 1:00", ctx)
+    assert K.responder_pendencia(zoom, "sim") == {"opcao": "aplicar"}
+    assert K.responder_pendencia(zoom, "sim, e bota um zoom em 2:00") is None
+    assert not _direto(I.interpretar("sim, e bota um zoom em 2:00", ctx))
+    assert not _direto(I.nao_era_isso("bota um zoom em 1:00", zoom, ctx))
+
+
+def test_sempre_perguntar_desligado_e_igual(com_conferencia):
+    for frase in ("bota um zoom em 1:00", "legenda verde", "tira os textos", "escreve OI e bota palmas em 1:00"):
+        assert _q(frase) == _q(frase, confirma_sempre=False)
+
+
+def test_excecao_no_plural_sem_todos_e_por_fala(com_conferencia):
+    for frase in ("aumenta os textos exceto o ANTES", "aumenta todos menos o ANTES", "todos os textos em azul menos o ANTES"):
+        assert [o["id"] for o in _todas_ops(_q(frase))] == ["i2"], frase
+    assert not _todas_ops(_q("deixa os textos verdes tirando o FEIRA"))
+    r = _q("corta tudo menos a primeira fala")
+    assert r["resumo"].startswith("Deixar só de 0:02 a 0:04"), r
+
+
+def test_nao_quero_isso_so_aquilo(com_conferencia):
+    r = _q("não quero zoom só palmas")
+    assert [o["op"] for o in _todas_ops(r)] == ["midia.inserir"], r
+
+
+def test_menos_o_comeco_nao_e_o_primeiro_video(com_conferencia):
+    r = _q("acelera o vídeo todo menos o começo", "motorista")
+    assert r["tipo"] == "completar" and not r["ops"], r
