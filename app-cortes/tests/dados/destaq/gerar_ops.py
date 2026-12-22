@@ -118,6 +118,9 @@ CASOS = [
     ("nome de arquivo com dois pontos no meio", [], [{**MEME, "origem": "arquivo", "ref": "sons/a..b.mp4"}, {**MEME, "origem": "arquivo", "ref": "sons/../b.mp4"}, {**MEME, "origem": "arquivo", "ref": "./b.mp4"}]),
     # acrescentados na 0.6 (pedido da equipe da tela)
     ("aparar a narração", [NARRA], [{"op": "midia.mudar", "id": "i1", "dur": 12.5}, {"op": "midia.mudar", "id": "i1", "linha": 14.4, "comeco": 2, "dur": 10}, {"op": "midia.mudar", "id": "i1", "inicio": 5, "fim": 8}, {"op": "midia.mudar", "id": "i1", "dur": 0.05}]),
+    # acrescentados na 1.0
+    ("não é dado pessoal", [], [V("dado.ignorar", 12, 14.5), V("dado.ignorar", 0, 60), {"op": "dado.ignorar", "video": "V1", "inicio": 5}]),
+    ("borrão à mão com o quadro da prévia", [], [V("desfoque.inserir", 5, 9, x=0.1, y=0.2, w=0.3, h=0.1, quadro={"x": 0.25, "y": 0.3, "w": 0.5, "h": 0.2}), V("desfoque.inserir", 5, 9, x=0.1, y=0.2, w=0.3, h=0.1, quadro={"x": 2, "y": 0, "w": 1, "h": 1})]),
 ]
 
 
