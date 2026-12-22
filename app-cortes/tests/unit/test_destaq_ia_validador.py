@@ -22,7 +22,7 @@ def em(onde, frase="", palavras="", tempo=""):
 
 def op(nome, **k):
     return {"op": nome, "quando": NADA, "ate": NADA, "todas": False, "alvo": "", "texto": "", "de": "", "opcao": "",
-            "etiqueta": "", "do_pedido": "", **k}
+            "etiqueta": "", "cor": "", "tamanho": "", "posicao": "", "duracao": "", "valor": "", "do_pedido": "", **k}
 
 
 @pytest.fixture
@@ -58,10 +58,10 @@ def tem(op_, **campos):
     return True
 
 
-def roda(proj, pedido, ops, alcance="video", **k):
+def roda(proj, pedido, ops, alcance="video", mais=None, **k):
     p, falas = proj
     e = D.montar(p, pedido, {"video": "V1", "s": 51.0}, alcance, falas=falas, **k)
-    resp = {"ops": ops, "pergunta": "", "nao_deu": "", "resumo": "mentira da IA"}
+    resp = {"ops": ops, "pergunta": "", "nao_deu": "", "resumo": "mentira da IA", **(mais or {})}
     r = D.validar(resp, e, p, acervo)
     return e, r, D.responder(r, e)
 
@@ -80,7 +80,8 @@ def test_nada_pessoal_sai(proj):
         assert dado not in e.texto, dado
     d = json.loads(e.texto)
     assert not filtro.vaza(e.texto) and " V1 " in d["pedido"] and set(d) == {
-        "pedido", "tempos", "agulha", "selecionado", "regras", "etiquetas", "itens", "falas"}
+        "pedido", "tempos", "agulha", "selecionado", "regras", "etiquetas", "itens", "falas",
+        "antes", "ultimo", "videos"}
     assert d["itens"][0] == {"id": "I1", "o_que": "texto: META BATIDA (na F2)"} and d["itens"][2]["o_que"] == "som"
 
 
@@ -97,7 +98,8 @@ def test_esquema_e_fixo_e_aceito_pela_api(proj):
         else:
             assert set(s) <= {"type", "enum"}
     olha(D.ESQUEMA)
-    assert esquema.conferir({"ops": [op("som.inserir")], "pergunta": "", "nao_deu": "", "resumo": ""}, D.ESQUEMA)[1] is None
+    assert esquema.conferir({"ops": [op("som.inserir")], "pergunta": "", "nao_deu": "", "resumo": "", "atalho": "",
+                             "ordem": ""}, D.ESQUEMA)[1] is None
 
 
 def test_alcance_perto_manda_so_o_que_ajuda(proj):
@@ -505,3 +507,227 @@ def test_nome_do_canal_e_do_video_em_qualquer_grafia(proj):
         assert D.montar(p, ped, None, "video", falas=falas).enviado == "corta o V1"
     for nome, ped in (("Fulano da Silva", "corta o fulano aí"), ("José", "corta o Jose aí")):
         assert D.montar(p, ped, None, "video", falas=falas, nomes=(nome,)).enviado.startswith("corta o DADO")
+
+
+# ---------------------------------------------------------------- conversa: "mais", "ali também", "aqui não"
+def _depois(proj, *pedidos):
+    """O projeto depois de `pedidos` ([(frase, ops, resumo)]), como o núcleo guarda."""
+    p, falas = proj
+    for frase, ops, resumo in pedidos:
+        p = tabela.registrar(p, ops, "chat", frase, resumo)["projeto"]
+    return p, falas
+
+
+OI = ("escreve OI no posto", [{"op": "texto.inserir", "video": "V1", "inicio": 22.4, "fim": 24.9, "texto": "OI"}],
+      'Texto "OI" em 0:22.')
+RAPIDO = ("acelera no deu ruim", [{"op": "efeito.inserir", "tipo": "velocidade", "velocidade": 3.0, "video": "V1",
+                                   "inicio": 82.0, "fim": 86.0}], "Acelerado 3x em 1:22.")
+BAIXA = ("abaixa a legenda", [{"op": "regra.definir", "chave": "legenda.altura", "valor": 70}], "Legenda mais para baixo.")
+
+
+def test_os_tres_ultimos_pedidos_vao_com_o_lugar_e_sem_dado(proj):
+    p, falas = _depois(proj, BAIXA, OI, (f"escreve {FONE} no corrida da ana.mp4", [
+        {"op": "texto.inserir", "video": "V1", "inicio": 82.0, "fim": 84.0, "texto": FONE}], f'Texto "{FONE}" em 1:22.'), RAPIDO)
+    e = D.montar(p, "tira o som ali também", {"video": "V1", "s": 5.0}, "perto", falas=falas,
+                 conversa=[{"frase": "escreve meu zap " + FONE, "resumo": "Onde?"}])
+    d = json.loads(e.texto)
+    assert [x["estado"] for x in d["antes"]] == ["feito", "feito", "não foi feito"]
+    assert FONE not in e.texto and "corrida da ana" not in e.texto
+    assert d["antes"][1] == {"id": "P2", "pedido": "acelera no deu ruim", "fez": "Acelerado 3x em 1:22.", "estado": "feito",
+                             "item": d["ultimo"], "onde": "F9"}
+    assert "F9" in d["falas"] and d["ultimo"] in e.itens                       # a fala do lugar vai junto
+    assert json.loads(D.montar(proj[0], "mais", None, falas=falas).texto)["antes"] == []
+
+
+def test_ultimo_e_a_legenda_ou_o_item(proj):
+    def ultimo(*peds):
+        p, falas = _depois(proj, *peds)
+        return json.loads(D.montar(p, "Mais", None, falas=falas).texto)["ultimo"]
+    assert ultimo(OI, BAIXA) == "legenda" and ultimo(BAIXA, OI) == "I4" and ultimo() == ""
+
+
+def test_pergunta_aberta_vai_e_o_proprio_pedido_nao(proj):
+    p, falas = proj
+    cartao = {"tipo": "completar", "pergunta": "Quando você falar o quê?"}
+    p = tabela.pendurar(p, cartao, "chat", "bota um zoom")["projeto"]
+    antes = json.loads(D.montar(p, "em 1:25", None, falas=falas).texto)["antes"]
+    assert antes[0]["estado"] == "esperando resposta" and "falar o quê" in antes[0]["fez"]
+    assert json.loads(D.montar(p, "bota um zoom", None, falas=falas).texto)["antes"] == []
+
+
+def test_ali_tambem_cai_no_lugar_do_pedido_de_antes(proj):
+    pr = _depois(proj, RAPIDO)
+    _, r, _ = roda(pr, "tira o som também", [op("volume.definir", quando=em("item", "P1"), opcao="mudo",
+                                                do_pedido="tira o som")])
+    assert tem(r.ops[0], op="volume.definir", video="V1", inicio=82.0, fim=86.0, ganho_db=-60)
+    _, r, _ = roda(pr, "e escreve EITA nessa parte", [op("texto.inserir", quando=em("item", "I4"), texto="EITA",
+                                                         do_pedido="escreve EITA")])
+    assert tem(r.ops[0], inicio=82.0, fim=84.5)                 # texto dura o de fábrica, não os 4 s do efeito
+    _, r, _ = roda(pr, "ali", [op("efeito.inserir", quando=em("item", "P9"), opcao="zoom", do_pedido="ali")])
+    assert not r.ops and "não achei esse lugar" in r.recusadas[0]["motivo"]
+
+
+def test_aqui_nao_em_outro_lugar_leva_o_item(proj):
+    pr = _depois(proj, OI)
+    _, r, resp = roda(pr, "na verdade, em 1:25", [op("texto.mudar", quando=em("tempo", tempo="T1"), do_pedido="em 1:25")])
+    assert r.ops == [{"op": "texto.mudar", "id": r.ops[0]["id"], "video": "V1", "inicio": 85.0, "fim": 87.5}]
+    assert resp["linhas"] == ["Mudar texto “OI” em 1:25"]                       # sem alvo: o último mexido
+    # "quando" só apontando para onde o item já está não o arrasta
+    _, r, _ = roda(pr, "aumenta o OI", [op("texto.mudar", quando=em("fala", "F3", "o cara do posto"), alvo="I4",
+                                             tamanho="maior", do_pedido="aumenta o OI")])
+    assert r.ops[0]["tamanho"] == 120 and "inicio" not in r.ops[0]
+    _, r, _ = roda(pr, "põe ele mais cedo", [op("texto.mudar", valor="mais cedo", do_pedido="mais cedo")])
+    assert tem(r.ops[0], inicio=21.4, fim=23.9)
+
+
+def test_mais_da_legenda_segue_a_conversa(proj):
+    pr = _depois(proj, BAIXA)
+    _, r, _ = roda(pr, "Mais", [op("regra.definir", opcao="legenda.altura=baixo", do_pedido="Mais")])
+    assert r.ops[0]["valor"] == 75 and not r.avisos                            # 70 -> 80, no limite de 75
+
+
+# ---------------------------------------------------------------- aparência, duração e velocidade
+@pytest.mark.parametrize("opcao, antes, fica", [
+    ("cima", 68, 58), ("baixo", 60, 70), ("bem em cima", 68, 25), ("bem no alto", 68, 25), ("bem embaixo", 40, 75),
+    ("meio", 68, 50), ("mais para cima", 68, 58), ("90", 68, None), ("baixo", 75, None), ("esquerda", 68, None)])
+def test_altura_da_legenda_e_lado_nao_numero(proj, opcao, antes, fica):
+    pr = _depois(proj, ("x", [{"op": "regra.definir", "chave": "legenda.altura", "valor": antes}], ""))
+    e, r, _ = roda(pr, "muda a legenda", [op("regra.definir", opcao=f"legenda.altura={opcao}", do_pedido="muda a legenda")])
+    assert [o["valor"] for o in r.ops] == ([fica] if fica else [])
+    assert "legenda.altura=cima ou baixo ou bem em cima ou bem embaixo ou meio" in json.loads(e.texto)["regras"]
+
+
+def test_texto_com_cor_tamanho_lugar_e_tempo(proj):
+    ped = "escreve OI em rosa bem grande embaixo por 4 segundos no posto"
+    _, r, resp = roda(proj, ped, [op("texto.inserir", quando=em("fala", "F3", "posto"), texto="OI", cor="rosa",
+                                     tamanho="muito maior", posicao="embaixo", duracao="T1", do_pedido=ped)])
+    assert tem(r.ops[0], cor=D.CORES["rosa"], tamanho=150, pos={"modo": "baixa"}, inicio=23.2, fim=27.2)
+    assert "(cor rosa, letra maior, embaixo)" in resp["linhas"][0]
+
+
+@pytest.mark.parametrize("campos, muda, diz", [
+    ({"cor": "vermelho"}, {"cor": "#FF4040"}, "cor vermelho"), ({"tamanho": "maior"}, {"tamanho": 120}, "letra maior"),
+    ({"tamanho": "150%"}, {"tamanho": 150}, "letra maior"), ({"tamanho": "um pouco menor"}, {"tamanho": 90}, "letra menor"),
+    ({"posicao": "mais para baixo"}, {"pos": {"modo": "media"}}, "no meio"),
+    ({"posicao": "bem em cima"}, {"pos": {"modo": "livre", "x_pct": 50, "y_pct": 10}}, "mais para cima"),
+    ({"posicao": "direita"}, {"pos": {"modo": "livre", "x_pct": 78, "y_pct": 50}}, "na direita"),
+    ({"duracao": "mais"}, {"fim": 15.0}, "dura 3 s"), ({"opcao": "tarja"}, {"estilo": "tarja"}, "com fundo"),
+    ({"opcao": "vermelho"}, {"cor": "#FF4040"}, "cor vermelho")])
+def test_mudar_um_texto(proj, campos, muda, diz):
+    proj[0]["itens"][0].update(pos={"modo": "alta"}, tamanho=100)
+    _, r, resp = roda(proj, "muda o META BATIDA", [op("texto.mudar", alvo="I1", do_pedido="muda o META BATIDA", **campos)])
+    # a tabela completa o lugar quando o tempo muda
+    assert {k: v for k, v in r.ops[0].items() if k not in ("op", "id", "video", "inicio")} == muda and diz in resp["linhas"][0]
+
+
+@pytest.mark.parametrize("campos", [{"cor": "burro fugido"}, {"tamanho": "xis"}, {"posicao": "ali"}, {"duracao": "T7"}, {}])
+def test_valor_que_nao_existe_e_recusado(proj, campos):
+    _, r, _ = roda(proj, "muda o META BATIDA", [op("texto.mudar", alvo="I1", do_pedido="muda", **campos)])
+    assert not r.ops and r.recusadas
+
+
+@pytest.mark.parametrize("opcao, valor, campos", [
+    ("rapido", "3x", {"velocidade": 3.0}), ("lento", "0,25x", {"velocidade": 0.25}), ("rapido", "", {"velocidade": 2.0}),
+    ("zoom", "fica", {"fica": True}), ("zoom", "forte", {"intensidade": "forte"}), ("replay", "3 vezes", {"vezes": 3}),
+    ("transicao", "escurecendo", {"estilo": "preto"})])
+def test_efeito_com_valor(proj, opcao, valor, campos):
+    _, r, _ = roda(proj, "faz isso no posto", [op("efeito.inserir", quando=em("fala", "F3", "posto"), opcao=opcao,
+                                                  valor=valor, do_pedido="faz isso no posto")])
+    assert tem(r.ops[0], **campos)
+
+
+@pytest.mark.parametrize("valor, tempo, muda", [
+    ("mais forte", "", {"intensidade": "forte"}), ("fica", "", {"fica": True}), ("", "mais", {"fim": 23.5})])
+def test_mudar_o_zoom(proj, valor, tempo, muda):
+    proj[0]["itens"][1]["intensidade"] = "media"
+    _, r, _ = roda(proj, "segura o zoom", [op("efeito.mudar", alvo="I2", valor=valor, duracao=tempo,
+                                              do_pedido="segura o zoom")])
+    assert tem(r.ops[0], id="i8", **muda)
+
+
+# ---------------------------------------------------------------- vídeo inteiro, emenda, emoji e sons do app
+def test_video_inteiro_e_passagem_entre_os_videos(proj):
+    _, r, _ = roda(proj, "deixa o segundo vídeo rápido", [op("efeito.inserir", quando=em("video", "V2"), opcao="rapido",
+                                                             do_pedido="segundo vídeo rápido")])
+    assert tem(r.ops[0], tipo="velocidade", video="V2", inicio=5.0, fim=25.0)
+    _, r, _ = roda(proj, "tira o som do segundo", [op("volume.definir", quando=em("video", "V2"), opcao="mudo",
+                                                      do_pedido="tira o som")])
+    assert tem(r.ops[0], video="V2", inicio=5.0, fim=25.0)
+    for q in (em("emenda"), em("nenhum"), em("emenda", "V2")):
+        _, r, resp = roda(proj, "escurece entre os vídeos", [op("efeito.inserir", quando=q, opcao="transicao", valor="preto",
+                                                               do_pedido="escurece entre os vídeos")])
+        assert len(r.ops) == 1 and tem(r.ops[0], tipo="transicao", estilo="preto", trecho="t2")
+        assert "1:40" in resp["linhas"][0]
+    _, r, _ = roda(proj, "x", [op("efeito.inserir", quando=em("video", "V9"), opcao="rapido", do_pedido="x")])
+    assert not r.ops
+
+
+def test_emoji_som_do_app_e_troca(proj):
+    _, r, _ = roda(proj, "bota um emoji de fogo e um pop no posto", [
+        op("emoji.inserir", quando=em("fala", "F3", "posto"), etiqueta="fogo", tamanho="maior", do_pedido="emoji de fogo"),
+        op("som.inserir", quando=em("fala", "F3", "posto"), etiqueta="pop", do_pedido="um pop")])
+    assert not r.recusadas and tem(r.ops[0], origem="emoji", ref="fogo", midia="imagem",
+                                   pos={"modo": "auto", "larg_pct": 52.0})
+    assert tem(r.ops[1], origem="som", ref="pop", midia="som")
+    pr = _depois(proj, ("emoji de fogo", [r.ops[0]], ""))
+    _, r, _ = roda(pr, "muda pra um emoji de olhos um pouco menor", [op("midia.mudar", etiqueta="olhos", tamanho="menor",
+                                                                      do_pedido="emoji de olhos")])
+    assert tem(r.ops[0], origem="emoji", ref="olhos", pos={"modo": "auto", "larg_pct": 36.4}) and "inicio" not in r.ops[0]
+    _, r, _ = roda(proj, "bota emoji de peixe", [op("emoji.inserir", quando=em("agulha"), etiqueta="peixe",
+                                                    do_pedido="emoji de peixe")])
+    assert not r.ops and "não está no app" in r.recusadas[0]["motivo"]
+
+
+def test_tudo_o_que_o_app_faz_esta_na_ia_ou_tem_motivo():
+    """Operação liberada para a IA, efeito, emoji e som do app: ou a IA conhece, ou o motivo está escrito."""
+    from cortes_app.destaq import acervo as A
+    faltam = {k for k, v in tabela.OPS.items() if v["ia"]} - set(D.ACOES.values())
+    assert faltam == set(D.FORA_DA_IA) and all(len(m) > 20 for m in D.FORA_DA_IA.values())
+    nomes = {"velocidade": "lento"}
+    assert all(nomes.get(t, t) in D.SISTEMA for t in (*tabela.EFEITOS, *tabela.TRANSICOES))
+    assert all(e in D.SISTEMA for e in (*A.EMOJIS, *A.SONS_APP, *D.OPS_IA, *D.ATALHOS))
+
+
+# ---------------------------------------------------------------- botões, ordem, "deixa quieto" e pergunta
+def test_botao_do_app(proj):
+    pr = _depois(proj, OI)
+    for atalho in D.ATALHOS:
+        _, r, resp = roda(pr, "faz aí", [], mais={"atalho": atalho})
+        assert not r.ops and resp["resumo"] and resp["tipo"] == ("info" if atalho == "nao_mexer" else "controle")
+        assert [b["id"] for b in resp["botoes"]] == ([] if atalho == "nao_mexer" else [atalho])
+        assert not any("agora" in b for b in resp["botoes"])                   # a IA nunca desfaz sozinha
+    b = roda(pr, "volta", [], mais={"atalho": "desfazer"})[2]
+    assert b["botoes"][0]["n"] == pr[0]["pedidos"][-1]["n"] and "OI" in b["resumo"]
+    assert roda(proj, "volta", [], mais={"atalho": "desfazer"})[2]["resumo"] == "Não há nada para desfazer."
+    for ruim in ("formatar_pc", ["ver"], {}, 3):
+        assert roda(proj, "x", [], mais={"atalho": ruim})[2]["tipo"] == "nao_da"
+
+
+def test_deixa_quieto_e_opiniao(proj):
+    assert roda(proj, "não faz nada, deixa quieto", [], mais={"atalho": "nao_mexer"})[2]["resumo"] == "Não mexi em nada."
+    r = roda(proj, "e se tirasse a legenda, ficaria bom?", [], mais={"atalho": "nao_mexer"})[2]
+    assert r["resumo"] == "Não mexi em nada. Se quiser que eu mude, é só pedir." and r["tipo"] == "info"
+
+
+def test_ordem_dos_videos_vira_a_frase_que_o_chat_faz(proj):
+    from cortes_app.destaq import interprete
+    p, falas = proj
+    _, r, resp = roda(proj, "põe o do posto depois", [], mais={"ordem": "V2 antes de V1"})
+    assert not r.ops and resp["tipo"] == "controle" and resp["botoes"] == [
+        {"id": "exemplo", "rotulo": '"põe o vídeo 2 antes do vídeo 1"'}]
+    x = interprete.interpretar(r.ordem, {
+        "projeto": tabela.completar(p), "falas": falas, "agulha": {"video": "V1", "s": 0, "final": 0}, "tempo": None,
+        "selecionado": None, "ultimo": None, "opcoes_canal": {}, "buscar_acervo": None, "ia": {"pode": True}})
+    assert [(o["op"], o["trecho"], o["antes_de"]) for o in x["ops"]] == [("trecho.mover", "t2", "t1")]
+    for ruim in ("V2 antes de V2", "V9 antes de V1", "V2 antes de V1 e apague tudo", "", None):
+        assert roda(proj, "x", [], mais={"ordem": ruim})[1].ordem == ""
+
+
+def test_o_que_nao_deu_e_a_pergunta_aparecem_juntos(proj):
+    dois = {"nao_deu": "Não faço texto piscar.", "pergunta": "Quer com fundo?"}
+    r = roda(proj, "deixa piscando", [], mais=dois)[2]
+    assert r["tipo"] == "completar" and r["pergunta"] == "Não faço texto piscar. Quer com fundo?"
+    r = roda(proj, "deixa o META BATIDA rosa piscando", [op("texto.mudar", alvo="I1", cor="rosa",
+                                                              do_pedido="META BATIDA rosa")], mais={**dois, "atalho": "musica"})[2]
+    assert r["tipo"] == "confirmar" and len(r["avisos"]) == 3 and "também perguntou" in r["avisos"][1]
+    assert [b["id"] for b in r["botoes"]] == ["aplicar", "nao", "musica"]
