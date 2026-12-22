@@ -209,7 +209,29 @@ MUITO = set("muito bem bastante demais super mega".split())
 ORDINAIS = {"primeiro": 1, "primeira": 1, "1o": 1, "1a": 1, "segundo": 2, "segunda": 2, "2o": 2, "2a": 2, "terceiro": 3,
             "terceira": 3, "3o": 3, "3a": 3, "quarto": 4, "quarta": 4, "4o": 4, "4a": 4, "quinto": 5, "quinta": 5,
             "sexto": 6, "sexta": 6, "setimo": 7, "setima": 7, "oitavo": 8, "oitava": 8, "nono": 9, "decimo": 10,
-            "ultimo": -1, "ultima": -1, "penultimo": -2, "penultima": -2}
+            "ultimo": -1, "ultima": -1, "penultimo": -2, "penultima": -2, "nona": 9, "decima": 10, "vigesimo": 20,
+            "vigesima": 20, "trigesimo": 30, "trigesima": 30,
+            "quadragesimo": 40, "quadragesima": 40, "quinquagesimo": 50, "quinquagesima": 50, "antepenultimo": -3,
+                        "antepenultima": -3,
+            **{f"{k}{g}": k for k in range(1, 61) for g in "oa"}}
+ORDINAL = (r"(?:(?:primeir|segund|terceir|quart|quint|sext|s[eé]tim|oitav|non|d[eé]cim|vig[eé]sim|trig[eé]sim|"
+           r"quadrag[eé]sim|quinquag[eé]sim|"
+           r"[uú]ltim|pen[uú]ltim|antepen[uú]ltim)[oa]|\d{1,2} ?[ªº°]|\d{1,2}[oa](?= (?:fala|frase|v[ií]deo|texto)))")
+
+
+def ordinal(w: str) -> int:
+    """"décima" 10, "7ª" 7, "penúltimo" -2. 0 = não é ordinal."""
+    return ORDINAIS.get(norma(re.sub(r"[ °]", lambda m: "o" if m.group(0) == "°" else "", w)), 0)
+
+
+def ordinais_juntos(frase: str) -> str:
+    """"décima segunda fala" -> "12ª fala", fora das aspas."""
+    def troca(m):
+        return f"{ORDINAIS[norma(m.group(1))] + ORDINAIS[norma(m.group(2))]}{'ª' if m.group(2)[-1] in 'aA' else 'º'}"
+    junta = r"(?i)\b((?:d[eé]c|vig[eé]s|trig[eé]s|quadrag[eé]s|quinquag[eé]s)im[oa])[ -]" \
+            r"(primeir[oa]|segund[oa]|terceir[oa]|quart[oa]|quint[oa]|" \
+            r"sext[oa]|s[eé]tim[oa]|oitav[oa]|non[oa])\b"
+    return "".join(x if k % 2 else re.sub(junta, troca, x) for k, x in enumerate(re.split(r"(\"[^\"]*\")", frase)))
 
 # palavras de ligação e enfeite: sozinhas não pedem nada
 ENCHE = set("""

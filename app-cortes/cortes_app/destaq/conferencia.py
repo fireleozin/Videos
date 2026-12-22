@@ -802,6 +802,9 @@ def _solta(le: Leitura, k: int) -> bool:
     if t.n in ("preto", "preta", "escuro", "fundo", "tarja") and any(f.op.get("estilo") in (
             "preto", "tarja") for f in F):
         return True
+    if t.n in ("falada", "destaque", "dita", "destacada") and any(f.op.get("chave") ==
+                "legenda.cor_destaque" for f in F):
+        return True                                        # "a palavra falada em amarelo"
     if t.n in ("camera", "cameras") and any(f.tipo in ("velocidade", "replay") for f in F):
         return True
     if c in V.CORES or t.n in V.CORES:
@@ -1591,7 +1594,8 @@ def descrever(op: dict, ctx: dict) -> str:
             return ("ligar " if v else "tirar ") + t
         if ch == "palavras_por_vez":
             return f"mostrar {_n(v):g} " + ("palavra" if v == 1 else "palavras") + " por vez na legenda"
-        return "deixar a legenda" + (jeito or {"hora": " com as horas", "numeros": " com os números"}.get(ch,
+        return ("deixar a palavra falada da legenda" if ch == "cor_destaque" else "deixar a legenda") + (jeito
+                or {"hora": " com as horas", "numeros": " com os números"}.get(ch,
             " em outro estilo")
                                      + (" em algarismo" if v == "algarismo" else " por extenso" if v == "extenso"
                                          else ""))
@@ -1715,7 +1719,7 @@ _TIPO = {"titulo": "texto", "tremida": "tremor", "som": "midia", "meme": "midia"
          "lento": "velocidade"}
 _POS = {"primeiro": 0, "primeira": 0, "segundo": 1, "segunda": 1, "terceiro": 2, "terceira": 2, "quarto": 3,
         "quinto": 4, "penultimo": -2, "ultimo": -1,
-        "ultima": -1}
+        "ultima": -1, **{w: k - 1 if k > 0 else k for w, k in V.ORDINAIS.items() if w not in ("segunda", "terceira")}}
 
 
 def _coisas(ctx: dict) -> list:
@@ -1823,8 +1827,10 @@ def freio(frase: str, r: dict, ctx: dict) -> dict:
         return menos
     direto = any(x["tipo"] == "aplicado" and x["ops"] for x in partes)
     so_tira, tirados = verbos - {"deixar"} <= _TIRAR, sum(map(_de_tirar, ops))
+    aberto = re.sub(r"^( \w+) (?:so|somente|apenas)(?= )", r"\1", n) if len(feitas) == 1 and n.split()[
+        0] in V.ACAO and V.ACAO[n.split()[0]] in _TIRAR else n     # "tira só a buzina": é uma coisa só, e foi ela
     if direto and tirados and verbos & _TIRAR and (
-            _ABERTO.search(n) or _MENOS.search(n) or tirados > 1 or so_tira and len(partes) > 1):
+            _ABERTO.search(aberto) or _MENOS.search(n) or tirados > 1 or so_tira and len(partes) > 1):
         # "escreve OI e tira tudo": só a parte de tirar vira cartão
         if not so_tira or not all(map(_de_tirar, feitas)):
             return {**r, "partes": [_so_cartao(x, ctx) for x in r["partes"]]} if r["partes"] else _so_cartao(r, ctx)
@@ -1843,7 +1849,8 @@ def freio(frase: str, r: dict, ctx: dict) -> dict:
 
 # ------------------------------------------------------------------ palavras que mandam
 # Lista fechada: cada uma tem de ter virado campo da operação (qual vídeo, qual item, quantos, onde, o que fica de fora)
-_ORD = r"(?:primeir[oa]|segund[oa]|terceir[oa]|quart[oa]|quint[oa]|sext[oa]|penultim[oa]|ultim[oa]|proxim[oa]|anterior)"
+_ORD = (r"(?:primeir[oa]|segund[oa]|terceir[oa]|quart[oa]|quint[oa]|sext[oa]|setim[oa]|oitav[oa]|non[oa]|decim[oa]|"
+        r"vigesim[oa]|(?:ante)?penultim[oa]|ultim[oa]|proxim[oa]|anterior|\d{1,2}[oa])")
 _QTD = {"dois": 2, "duas": 2, "tres": 3, "quatro": 4, "cinco": 5, "seis": 6, "sete": 7, "oito": 8, "nove": 9, "dez": 10}
 _PONTA = {"comeco": 0, "comecinho": 0, "inicio": 0, "comecos": 0, "inicios": 0, "fim": 2, "final": 2, "finalzinho": 2,
           "finais": 2, "meio": 1, "meios": 1, "metade": 1}
@@ -1922,7 +1929,7 @@ def _numeros_de_video(n: str) -> list:
 def _limpa_o_dito(frase: str, ops: list, ctx: dict) -> str:
     """A frase sem o texto a escrever, a fala citada e os nomes: nada disso manda."""
     if re.search(r"[a-zà-ú]", frase):
-        frase = re.sub(r"\b[A-ZÀ-Ú]{2,}(?:[ ,]+[A-ZÀ-Ú\d]+)*\b", " ¤ ", frase)
+        frase = re.sub(r"\b(?:\d+[ªº°] )?[A-ZÀ-Ú]{2,}(?:[ ,]+[A-ZÀ-Ú\d]+)*\b", " ¤ ", frase)
     frase = re.sub(r"[\"“].*?[\"”]", " ¤ ", frase)
     n = " " + " ".join(V.norma_frase(frase)) + " "
     fora = [o.get(c) for o in ops for c in ("texto", "de", "para", "nome") if isinstance(o.get(c), str)]
@@ -1969,6 +1976,9 @@ def _ordem_sem_dono(n: str, w: _Onde, citados: list) -> str:
             alvo = w.ordem[k] if k is not None and -len(w.ordem) <= k < len(w.ordem) else None
             if alvo and alvo in w.vids:
                 continue
+            if alvo and set(w.vids) == set(w.ordem) - {alvo} and re.search(
+                    r" (menos|exceto|fora|tirando|salvo|a nao ser|sem ser) (\w+ ){0,2}" + dito + " ", n):
+                continue                                   # "todos menos o segundo", e ele ficou mesmo de fora
             return f"{dito} {seg}".strip()
         tipos = _tipos([seg]) or ({"midia"} if V.REACAO.get(seg) else set())
         fila = sorted((x for x in itens if x.get("tipo") in tipos and (not citados or x.get("video") in citados)
@@ -2169,7 +2179,7 @@ def _como_disse(frase: str, solta: str) -> str:
     for k in range(len(ws) - len(alvo) + 1):
         if [V.norma(w) for w in ws[k:k + len(alvo)]] == alvo:
             return " ".join(ws[k:k + len(alvo)])
-    return solta
+    return _como_disse(frase, " ".join(alvo[:-1])) if len(alvo) > 1 else solta
 
 
 def _manda_no_cartao(frase: str, r: dict, ctx: dict) -> dict:
@@ -2184,18 +2194,26 @@ def _manda_no_cartao(frase: str, r: dict, ctx: dict) -> dict:
         solta = "…"
     if not solta:
         return r
-    nota = f" Não usei “{_como_disse(frase, solta)}”." if solta != "…" else ""
+    nota = f" Não entendi a parte “{_como_disse(frase, solta)}”." if solta != "…" else ""
+
+    def sem_repetir(t):                                    # "Não entendi “2 últimos”" dentro de "2 últimos vídeos"
+        ja = set(V.norma_frase(nota.split("“")[1])) if nota else set()
+        return re.sub(r" Não (?:entendi|achei com certeza onde é) “([^”]*)”\.", lambda m: "" if set(V.norma_frase(
+                m.group(
+            1))) & ja else m.group(0), t)
 
     def muda(x):
         if x["tipo"] == "aplicado" and x["ops"]:
             return _cartao(f"Entendi: {_lista(x['ops'], ctx)}.{nota} Faço assim?", x["ops"])
-        if x["tipo"] == "confirmar" and x["ops"] and nota and "Não usei" not in x["resumo"] and solta.split()[
+        if x["tipo"] == "confirmar" and x["ops"] and nota and "Não entendi a parte" not in x[
+                "resumo"] and solta.split()[
                 -1] not in (
                 V.norma_frase(x["resumo"])):
             m = re.search(r" (Faço|Tiro|Escrevo|Desfaço)[^.?]*\?$", x["resumo"])
-            corpo = x["resumo"][:m.start()] if m else x["resumo"].rstrip("?.") + "."
+            corpo = sem_repetir(x["resumo"][:m.start()] if m else x["resumo"].rstrip("?.") + ".")
             return {**x, "resumo": f"{corpo}{nota}{m.group(0) if m else ' Faço assim?'}"}
-        if x["tipo"] in ("escolher", "baixar") and nota.strip() not in (x["pergunta"] + x["resumo"]):
+        if x["tipo"] in ("escolher", "baixar") and not x["pergunta"].startswith("Não achei") and nota.strip() not in (
+                x["pergunta"] + x["resumo"]):
             c = "pergunta" if x["pergunta"] else "resumo"
             return {**x, c: x[c] + nota}
         return x

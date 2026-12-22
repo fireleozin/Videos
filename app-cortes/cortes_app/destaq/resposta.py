@@ -73,6 +73,13 @@ def _qual_opcao(ws: list, texto: str, resposta: dict) -> str | None:
     conta = re.fullmatch(r"(em |nas |nos |tod[oa]s )*(as|os|nas|nos|ambos|ambas) (duas|dois|tres|quatro|cinco)", curta)
     if conta:                                              # "os dois" de três: qual fica de fora? Pergunta de novo
         return "todas" if NUMEROS[conta.group(3)] == n and resposta.get("todas") else None
+    m = re.fullmatch(r"(so |somente )?[oa] (?:de|do) (baixo|cima)", " ".join(sem_verbo))
+    if m:                                                  # na lista; se os dois estão juntos na tela, pergunta de novo
+        ts = sorted(o["final"] for o in ops if isinstance(o.get("final"), (int, float))) or sorted(
+            t for t in (_tempo(str(o.get("rotulo") or "").split(" ·")[0]) for o in ops) if t is not None)
+        if len(ts) == n and all(b - a > 5 for a, b in zip(ts, ts[1:])):
+            return ids[-1 if m.group(2) == "baixo" else 0]
+        return None
     t = _tempo(texto)
     if t is not None:
         perto = [o["id"] for o in ops if isinstance(o.get("final"), (int, float)) and abs(o["final"] - t) < 1.01]
@@ -85,7 +92,8 @@ def _qual_opcao(ws: list, texto: str, resposta: dict) -> str | None:
     # não é escolha: nada muda sem a pessoa dizer qual
     if frase in ("qualquer uma", "qualquer um", "tanto faz"):
         return None
-    lig = {"o", "a", "os", "as", "do", "da", "de", "opcao", "numero", "na", "no", "ser", "foi", "que", "tem", "fala",
+    lig = {"so", "somente", "o", "a", "os", "as", "do", "da", "de", "opcao", "numero", "na", "no", "ser", "foi",
+                "que", "tem", "fala",
            "aquele", "aquela", "um", "uma", "vez", "essa", "esse", "em", "com", "pra", "eh"} | _ENFEITE
     if resposta.get("tipo") == "baixar":                   # "pode baixar" com várias: não diz qual
         lig |= {"baixa", "baixar", "baixe", "download"}
