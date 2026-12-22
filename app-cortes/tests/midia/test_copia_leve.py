@@ -61,21 +61,21 @@ def _compara(orig, copia, tol=0.012):
 def test_deitado_mesmas_fracoes_e_tempo(leve_isolado, tmp_path, monkeypatch):
     v = _video(tmp_path, "deitado 1080p ação.mp4")
     inf = midia.info(str(v))
-    orig = _ler(v, inf, 3.0, 9.0, 480, 270, False, monkeypatch)
-    copia = _ler(v, inf, 3.0, 9.0, 480, 270, True, monkeypatch)
+    orig = _ler(v, inf, 5.0, 8.5, 480, 270, False, monkeypatch)
+    copia = _ler(v, inf, 5.0, 8.5, 480, 270, True, monkeypatch)
     feitas = list(copia_leve.pasta().glob("*.mp4"))
-    assert len(feitas) == 1 and "_1000_14000_1280x720" in feitas[0].name     # [3-2, 12+2] em ms, 1280x720
+    assert len(feitas) == 1 and "_1500_14000_1280x720" in feitas[0].name     # [5-3,5, fim do vídeo] em ms, 1280x720
     ci = midia.info(str(feitas[0]))
     assert (ci.largura, ci.altura) == (1280, 720) and not ci.tem_audio
     _compara(orig, copia)
-    # a caixa anda: o instante também confere (centro x em t=3 s e t=11 s)
-    assert copia[0][1][0] == pytest.approx((200 + 60 * 3.0) / 1920, abs=0.01)
-    assert copia[-1][1][0] == pytest.approx((200 + 60 * 11.5) / 1920, abs=0.01)
+    # a caixa anda: o instante também confere (centro x em t=5 s e t=13 s)
+    assert copia[0][1][0] == pytest.approx((200 + 60 * 5.0) / 1920, abs=0.01)
+    assert copia[-1][1][0] == pytest.approx((200 + 60 * 13.0) / 1920, abs=0.01)
     # uma leitura menor dentro do trecho reaproveita a mesma cópia (não cria outra)
     sub = _ler(v, inf, 5.0, 2.0, 480, 270, True, monkeypatch)
     assert len(list(copia_leve.pasta().glob("*.mp4"))) == 1
     _compara(_ler(v, inf, 5.0, 2.0, 480, 270, False, monkeypatch), sub) if len(sub) >= 10 else None
-    assert copia_leve.para_ler(str(v), 5.0, 2.0, 480, 270)[1] == pytest.approx(4.0)   # 5 s do original = 4 s da cópia
+    assert copia_leve.para_ler(str(v), 5.0, 2.0, 480, 270)[1] == pytest.approx(3.5)   # 5 s do original = 3,5 s da cópia
 
 
 def test_em_pe_girado(leve_isolado, tmp_path, monkeypatch):
