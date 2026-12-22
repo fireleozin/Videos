@@ -279,13 +279,16 @@ da API.
 
 ## 6. Instalação, loja e iPhone
 
-- **APK direto (sideload) pelo GitHub Releases:** o APK é grátis e não tem segredo. **Atenção:** desde
-  **30/09/2026**, o Brasil está entre os primeiros países com a **verificação de desenvolvedor do Android**.
-  - Para a dona e o Danilo, a saída grátis é a **conta de "distribuição limitada"**: hobby, sem fim comercial, até 20
-    aparelhos autorizados, só com e-mail e verificação em 2 etapas.
-  - Também dá para instalar um app não registrado pelo "fluxo avançado" ou por ADB, com alerta de "desenvolvedor não
-    verificado".
-  - **Conferir na prática** como ficou no S26 Ultra.
+- **APK direto (sideload) pelo GitHub Releases:** o APK é grátis e não tem segredo. Conferido em 21/12 nas páginas oficiais:
+  - **Hoje** ainda dá para instalar um app de teste direto, sem conta e sem registro. Ele usa outro nome, terminado em `.teste`
+    (`app.destaq.celular.teste`), de propósito: a conta grátis só registra um nome que nunca apareceu em celular nenhum.
+  - No Samsung, o **"Bloqueador automático"** precisa estar desligado (Configurações › Segurança e privacidade).
+  - **A partir de janeiro de 2027** a exigência de registro (verificação de desenvolvedor do Android) começa a se espalhar, sem data
+    certa para app instalado direto. Prazo de segurança nosso para a versão definitiva: **1º de março de 2027**.
+  - Para a dona e o Danilo, a saída grátis é a **conta de "distribuição limitada"**: sem fim comercial, até **50 aparelhos**
+    autorizados um a um; pede nome legal, endereço, e-mail e verificação em 2 etapas.
+  - A chave de assinatura do app fica guardada em dois lugares (D: e Drive da dona): sem ela não dá para atualizar nem registrar.
+  - O app não pede permissão de SMS, de ler notificações nem de acessibilidade: o Play Protect bloqueia no Brasil.
 - **Produto vendido:** exige a verificação completa (com documento) e, para a Play Store, a taxa única de US$ 25. Isso
   **não é grátis** e é uma decisão para quando for vender.
 - **Atualização:** o app confere a versão (como o `atualizacao.py` faz no PC) e abre o download do novo APK. Não há
@@ -339,6 +342,6 @@ da API.
 - GoPro: TAMBÉM editada no celular (fora de casa). Precisa caber no plano: passar o vídeo da GoPro para o celular
   (GoPro Quik por Wi-Fi ou leitor de cartão USB-C), arquivos de ~4 GB, calor e bateria; prévia por cópia leve.
 - Começar o celular pela LEGENDA AUTOMÁTICA (legenda branca, placa, bipe no aparelho); o chat vem depois.
-- Instalar FORA da Play Store (APK com o aviso do Android ou conta grátis de até 20 aparelhos).
+- Instalar FORA da Play Store (APK com o aviso do Android ou conta grátis de até 50 aparelhos).
 - O projeto começado no celular deve APARECER SOZINHO no PC (sincronização automática; exige login com a conta do
   Google no app do celular e do PC — planejar Google Drive/appDataFolder ou similar, grátis, sem servidor próprio).
