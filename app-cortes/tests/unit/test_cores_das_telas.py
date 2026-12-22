@@ -285,6 +285,8 @@ def _pares(v, fundo):
             yield f"{t}-tinta", f"{b} (bolinha, barra)", contraste(v[f"{t}-tinta"], v[b]), 3
     for b in ("primario", "primario-hover", "primario-pressionado"):
         yield "primario-texto", b, contraste(v["primario-texto"], v[b]), 4.5
+        if b != "primario-pressionado":     # a segunda linha do botão grande do Hoje (80%), parado e com o mouse em cima
+            yield "primario-texto a 80%", b, contraste(sobre(v["primario-texto"], .8, v[b]), v[b]), 4.5
     for b in ("fundo", "painel", "painel2"):
         yield "contorno", b, contraste(v["contorno"], v[b]), 3
         yield "primario-borda", b, contraste(v["primario-borda"], v[b]), 3
@@ -420,6 +422,13 @@ def test_janela_nao_forca_o_escuro_do_navegador():
         if p.exists():
             assert "force-dark-mode" not in p.read_text(encoding="utf-8"), arq
     assert "force-dark-mode" not in (config.BASE / "iniciar.bat").read_text(encoding="utf-8", errors="replace")
+
+
+def test_escolher_a_cor_nao_perde_mudanca_de_outra_aba():
+    """O caminho até Cores do app passa por outra aba: Canal e Lote continuam vivas (escondidas) com o que foi digitado."""
+    pagina = (SRC / "pages" / "Configuracoes.tsx").read_text(encoding="utf-8")
+    for aba in ("canal", "lote"):
+        assert f"vistas.current.has('{aba}') && (" in pagina and f"hidden={{aba !== '{aba}'}}" in pagina, aba
 
 
 def test_nomes_das_cores_servem_para_qualquer_criador():

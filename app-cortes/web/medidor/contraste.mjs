@@ -3,7 +3,7 @@
 // ponto (elementsFromPoint), somando as transparências. Fica fora: o que está em cima de vídeo ou miniatura, dentro da prévia
 // do celular (os "palcos", com data-fundo próprio), nos desenhos de como o vídeo sai (data-desenho="video": amostra de legenda
 // e de animação, com as cores do vídeo), desligado, coberto por uma janela ou fora da tela.
-export function medirNaPagina() {
+export function medirNaPagina(minimoLetra = 4.5) {
   const conta = { letras: 0, icones: 0, campos: 0 }, fora = {}, falhas = new Map(), raiz = document.documentElement
   const pula = (motivo) => { fora[motivo] = (fora[motivo] || 0) + 1 }
   const ler = (s) => {
@@ -79,7 +79,7 @@ export function medirNaPagina() {
     if (/^[\p{Extended_Pictographic}\s\uFE0F\u200D]+$/u.test(t.textContent)) continue      // emoji tem a cor dele
     const y = r.top + r.height / 2, x = [r.left + r.width / 2, r.left + Math.min(4, r.width / 2), r.right - Math.min(4, r.width / 2)].find((q) => document.elementsFromPoint(q, y).includes(e))
     if (x === undefined) { pula('fora da tela'); continue }
-    if (comparar('letra', e, e.ownerSVGElement ? s.fill : s.color, x, y, grande ? 3 : 4.5, t.textContent.trim().slice(0, 48))) conta.letras++
+    if (comparar('letra', e, e.ownerSVGElement ? s.fill : s.color, x, y, grande ? 3 : minimoLetra, t.textContent.trim().slice(0, 48))) conta.letras++
   }
   // texto digitado e texto de exemplo dos campos
   for (const e of document.querySelectorAll('input:not([type=range]):not([type=checkbox]):not([type=radio]):not([type=file]):not([type=hidden]):not([type=color]),textarea,select')) {

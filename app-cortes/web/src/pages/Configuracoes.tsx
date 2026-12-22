@@ -449,6 +449,10 @@ export default function Configuracoes() {
   const [q, setQ] = useSearchParams()
   const hash = window.location.hash.slice(1)
   const aba: IdAba = abaDaSecao(hash) ?? (ehAba(q.get('aba')) ? (q.get('aba') as IdAba) : 'ia')
+  // Canal e Lote guardam o que foi digitado dentro delas: depois de abertas continuam vivas, só escondidas. Senão, ir à aba
+  // Sistema (escolher o fundo claro, por exemplo) perdia a mudança ainda não salva e o "Salvar" de lá não gravava nada
+  const vistas = useRef(new Set<IdAba>())
+  vistas.current.add(aba)
   const temForm = !!c
   useEffect(() => {
     const id = window.location.hash.slice(1)
@@ -738,8 +742,8 @@ export default function Configuracoes() {
             </Secao>
           </>
         )}
-        {aba === 'canal' && (
-          <>
+        {vistas.current.has('canal') && (
+          <div hidden={aba !== 'canal'} className="space-y-5">
             <Secao id="canais" titulo="Seus canais" descricao="Um canal para cada criador ou assunto. O canal padrão é o que abre no Estúdio e nas telas por canal.">
               <ListaDeCanais aoCriar={(x) => void canalCriado(x)} />
               {/* 1.7.4: a página inteira já passa para o canal novo (antes os seletores ficavam no antigo e a pessoa ligava
@@ -800,10 +804,10 @@ export default function Configuracoes() {
               descricao={<>Para usar {nomeConteudo} em outro PC (ou trazer de volta) sem configurar tudo de novo. Vão juntos as regras, as opções e o nome no vídeo (e a série, se estiver ligada, com o mesmo número nos dois PCs).</>}>
               <PacoteCanal canal={canalConteudo} nomeCanal={nomeConteudo} aoImportar={() => { atualizarConfig(); window.location.reload() }} />
             </Secao>
-          </>
+          </div>
         )}
-        {aba === 'lote' && (
-          <>
+        {vistas.current.has('lote') && (
+          <div hidden={aba !== 'lote'} className="space-y-5">
             <Secao id="lote" titulo="Regras do lote e do canal" acao={<SeletorCanal valor={canalConteudo} mudar={trocarCanal} pendente={mudouCanal} />}
               descricao={<>O que o app procura em cada lote de cortes de {nomeConteudo} e as regras que o Claude segue. Cada canal tem as suas.</>}>
               <LoteDoCanal ref={refLote} key={canalConteudo} canal={canalConteudo} nomeCanal={nomeConteudo} aoMudar={setLoteMudou} />
@@ -885,7 +889,7 @@ export default function Configuracoes() {
                 </div>
               )}
             </Secao>
-          </>
+          </div>
         )}
         {aba === 'sistema' && (
           <>

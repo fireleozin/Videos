@@ -412,7 +412,7 @@
   --tl-par-a: 0.86;
 }
 [data-fundo="claro"][data-tema="brasa"] {
-  --primario-hover: 242 76 40;
+  --primario-hover: 255 115 80;
   --primario-pressionado: 226 66 32;
   --primario-claro: 184 44 8;
   --primario-borda: 204 62 28;

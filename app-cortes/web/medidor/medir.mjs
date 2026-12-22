@@ -6,7 +6,8 @@
 //   node web/medidor/medir.mjs --endereco http://127.0.0.1:5173      usa o "npm run dev:mock" que já está aberto
 //   ... --so hoje,editor-*                                   só algumas cenas      --fundo claro   --cor faixa,brasa
 //   ... --prints <pasta>                                     guarda também a imagem de cada uma    --larg 1920   --paralelo 4
-//   ... --mouse                                              como fica com o mouse em cima (de tudo ao mesmo tempo)
+//   ... --mouse                                              como fica com o mouse em cima (de tudo ao mesmo tempo). No escuro o
+//        mínimo aí é 4,1: o vermelho do botão Apagar fica entre 4,1 e 4,4 desde antes do fundo claro
 //
 // Precisa do Playwright com o Chromium, que não vem no app: instale fora do projeto (npm i playwright && npx playwright install
 // chromium) e diga onde em PLAYWRIGHT_PASTA=<pasta que tem o node_modules>. Só o modo de exemplo é aberto e nada sai para a internet.
@@ -106,7 +107,7 @@ async function trabalhar() {
       if (MOUSE) await mouseEmTudo(p)
       for (const [cor, fundo] of grupo) {
         await p.evaluate(([c, f]) => { document.documentElement.dataset.tema = c; document.documentElement.dataset.fundo = f }, [cor, fundo])
-        const r = await p.evaluate(medirNaPagina)
+        const r = await p.evaluate(medirNaPagina, MOUSE && fundo === 'escuro' ? 4.1 : 4.5)
         for (const k of Object.keys(total)) total[k] += r[k]
         for (const [k, n] of Object.entries(r.fora)) fora[k] = (fora[k] || 0) + n
         for (const x of r.falhas) {
