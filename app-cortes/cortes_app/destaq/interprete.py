@@ -4605,6 +4605,11 @@ def _dois_nomeados(frase: str, ctx: dict) -> list:
     return ops if len({o["id"] for o in ops}) == len(ops) > 1 else []
 
 
+def _freio(frase: str, r: dict, ctx: dict) -> dict:
+    from . import conferencia
+    return conferencia.freio(frase, r, ctx)
+
+
 def _apagar_junto(frase: str, r: dict, ctx: dict) -> dict:
     """Frase de apagar várias coisas em que uma parte virou pergunta: nada sai sozinho, vai tudo num cartão só."""
     dois = _dois_nomeados(frase, ctx)
@@ -4641,12 +4646,23 @@ _SO_ELA = re.compile(
                 "sem pressa")
 
 
+def _onde_mexe(ops: list, ctx: dict) -> dict | None:
+    """O começo da mudança, no vídeo de origem: a tela leva a pessoa até lá antes do Aplicar."""
+    for o in ops:
+        t = next((t for t in ctx["projeto"].get("trechos") or [] if t["id"] == o.get("trecho")), None)
+        x = o if o.get("video") and o.get("inicio") is not None else A.item(ctx, o.get("id")) or t or {}
+        if x.get("video") and x.get("inicio") is not None:
+            return {"video": x["video"], "s": x["inicio"]}
+    return None
+
+
 def _botoes(frase: str, r: dict, ctx: dict) -> dict:
     """Cartão tem Aplicar e Não era isso; onde o app ficou na dúvida, tem a IA; e diz quando pega todos os vídeos."""
     varios = len({t["video"] for t in ctx["projeto"].get("trechos") or []}) > 1
     for x in r["partes"] or [r]:
         tipo, dito = x["tipo"], x["resumo"] + x["pergunta"]
         if tipo == "confirmar":
+            x["ir_para"] = x["ir_para"] or _onde_mexe(x["ops"], ctx)
             x["botoes"] = [_bt("aplicar", "Aplicar"), _bt("nao", "Não era isso")] + [
                 b for b in x["botoes"] if b["id"] not in ("aplicar", "nao")]
             vs = {o["video"] for o in x["ops"] if o.get("video") and o["op"] != "item.mover"}
@@ -4762,6 +4778,8 @@ _JEITOS = [(re.compile(a, re.I), b) for a, b in (
                 r"\1 tá \2"),
     (r" e (?:quero )?(?:a )?(?:minha )?voz mais alta$", " e aumenta a voz"),
     (r" e (?:quero )?(?:a )?(?:minha )?voz mais baixa$", " e abaixa a voz"),
+    (r"^(?:deixa |fica |quero |bota )?sem (?:nenhum )?(texto|t[ií]tulo|zoom|meme|efeito|emoji)s?(?: nenhum)?$",
+                r"tira todos os \1s"),
     (r"\bnos dois v[ií]deos$", "em cada vídeo"), (r"\btodo o (v[ií]deo \d)", r"o \1"),
     (r"^((?:tira|apaga|remov|corta)\w* .+?),? (?:e )?n[aã]o [oa]s? [^,]+$", r"\1"),
     (r"\bo (?:som|[aá]udio|volume) (?:em|n?d?e|de) (?:cada|todos os) v[ií]deos?$", "o volume do vídeo todo"),
@@ -5166,10 +5184,12 @@ def _sob_medida(frase: str, ctx: dict) -> dict | None:
         return R("completar", pergunta=f"Qual é {_q(m.group(1))}? Escreva do jeito que é para aparecer.",
                  guardado=f"escreve … {m.group(2).strip()}".strip())
     qual = "|".join(_POSICAO).replace("u", "[uú]")
-    m = re.match(rf"(?i)(.+?) (?:em|de|n?os|dos) todos(?: os v[ií]deos)?,? (?:menos|exceto|fora)(?: n?d?o| em)? "
+    m = re.match(rf"(?i)(.+?) (?:(?:em|de|n?os|dos) (?:todos|tudo)(?: os v[ií]deos)?,? )?(?:menos|exceto|fora)(?: "
+            "n?d?o| em)? "
             rf"(?:v[ií]deo )?({qual}|\d+)$",
                  frase)
-    par = re.match(rf"(?i)(.+?) (?:n?d?o )?(?:v[ií]deo )?({qual}|\d+) e (?:n?d?o )?(?:v[ií]deo )?({qual}|\d+)(?: "
+    par = re.match(rf"(?i)(.+?) (?:n?d?o )?(?:v[ií]deo )?({qual}|\d+) e (?:[oa]s? )?(?:n?d?o )?(?:v[ií]deo "
+            rf")?({qual}|\d+)(?: "
             "v[ií]deos?)?$", frase) if (
         re.search(r"(?i)v[ií]deo", frase)) else None
     lista = re.match(r"(?i)(.+?) (?:os |n?dos |nos )?v[ií]deos? (\d+(?:(?:, ?| e )\d+)+)$", frase)
@@ -5627,7 +5647,8 @@ def _continuar(guardado: dict, resposta: str, ctx: dict) -> dict:
     incompleto, frase = {"nao_sei", "completar", "nao_achei", "nao_da", "info"}, _limpar(guardado.get("frase"))
     limpa = resposta.strip(" .!,?")
     nega = re.match(r"(?i)(?:n[aã]o|nem) (?:quero|precisa)(?: mais)?(?: de)? (.+)$", limpa)   # "não quero música"
-    if not limpa.isupper() and (_DESISTE.fullmatch(limpa.lower()) or K.larga(limpa) or nega and set(V.norma_frase(
+    if not limpa.isupper() and (_DESISTE.fullmatch(limpa.lower()) or K.larga(limpa) or K.recusa(limpa) or nega
+                and set(V.norma_frase(
             nega.group(1))) <= set(V.norma_frase(frase)) | V.ARTIGO | V.ENCHE):
         return R("info", "Tudo bem, deixei como estava.")
     if not frase:
@@ -5733,8 +5754,9 @@ def interpretar(frase: str, ctx: dict) -> dict:
             return _nao_sei(ctx)
         r = _continuar(guardado, frase, ctx) if isinstance(guardado, dict) else _interpretar(frase, ctx)
         r = _com_caminhos(frase, r, ctx)
-        lida = _de_outro_jeito(r.pop("lida", frase), ctx)
-        r = _apagar_junto(frase, _conferir(lida, r, ctx), ctx)
+        dita = r.pop("lida", frase)
+        lida = _de_outro_jeito(dita, ctx)
+        r = _freio(dita, _apagar_junto(frase, _conferir(lida, r, ctx), ctx), ctx)
         return _botoes(frase, _agora(frase, _com_caminhos(lida, r, ctx, "sem_lugar")), ctx)
     except Exception:  # noqa: BLE001  (o chat nunca cai; os testes chamam `_interpretar` direto e veem o erro)
         return _nao_sei(ctx, frase)

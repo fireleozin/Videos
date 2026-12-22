@@ -1,6 +1,7 @@
 """Intérprete do chat do Destaq Cut, sem IA: os 60 pedidos das premissas, um banco de jeitos de falar, âncoras, relógio,
 segurança (nada destrutivo sai sozinho), robustez e a medição no conjunto escrito por quem não viu o intérprete."""
 import json
+import re
 import subprocess
 import sys
 import time
@@ -2674,6 +2675,7 @@ def test_cartao_com_uma_opcao_para_baixar_e_cartao_torto():
 
 def test_o_segundo_leitor_da_a_ultima_palavra(monkeypatch, com_conferencia):
     vistos, falso = [], type(sys)("cortes_app.destaq.conferencia")
+    falso.freio = lambda frase, r, ctx: r
     falso.conferir = lambda frase, r, ctx: vistos.append(frase) or {**r, "resumo": "conferido"}
     monkeypatch.setitem(sys.modules, falso.__name__, falso)
     monkeypatch.setattr(sys.modules["cortes_app.destaq"], "conferencia", falso, raising=False)
@@ -2774,9 +2776,9 @@ def _apaga(*ids):
      _texto("que dia foi esse", cor="#FFD400")),
     ("apaga tudo menos o meta batida", "motorista", ("confirmar", _apaga("i1", "i2", "i3", "m1"))),
     ("apaga tudo menos a música", "motorista", ("confirmar", _apaga("i1", "i2", "i3", "i4"))),
-    ("tira os textos e deixa só o zoom", "motorista", ("aplicado", _apaga("i1", "i4"))),
-    ("tira os textos menos o meta batida", "motorista", ("aplicado", _apaga("i1"))),
-    ("tira os efeitos menos o zoom", "jogos", ("aplicado", _apaga("i2"))),
+    ("tira os textos e deixa só o zoom", "motorista", ("confirmar", _apaga("i1", "i4"))),
+    ("tira os textos menos o meta batida", "motorista", ("confirmar", _apaga("i1"))),
+    ("tira os efeitos menos o zoom", "jogos", ("confirmar", _apaga("i2"))),
     ("joga fora o meta batida", "motorista", ("aplicado", _apaga("i4"))),
     ("tira os textos menos o do final", "motorista", ("completar", [])),
     ("tira a cor da legenda", "motorista",
@@ -3164,3 +3166,114 @@ def test_nao_era_isso_traz_outras_leituras_a_ia_e_a_frase(com_conferencia):
     assert 1 <= len(x["opcoes"]) <= 3 and x["opcoes"][0]["ops"][0]["id"] == "i2"
     y = I.nao_era_isso("treme", None, {**CTX["gato"], "ia": {"pode": False}})
     assert y["opcoes"] == [] and y["botoes"] == []
+
+
+# ------------------------------------------------------------------ freio: 5 padrões, varridos por combinação
+def _diretos(r):
+    return [x for x in r["partes"] or [r] if x["tipo"] == "aplicado" and x["ops"]]
+
+
+_TIRA = ("tira", "apaga", "remove", "pode tirar", "some com", "tira fora")
+_EXCECAO = ("menos {}", "exceto {}", "tirando {}", "mas não {}", "só deixa {}", "mas deixa {}", "e deixa só {}", "fora {}", ", {} não")
+
+
+@pytest.mark.parametrize("ctx, alvo, fica, ids", [
+    ("preco", "todos os textos", "o do preço", ["i1", "i3"]), ("preco", "os textos", "o R$ 40", ["i1", "i3"]),
+    ("preco", "todos os textos", "o preço", ["i1", "i3"]), ("motorista", "os dois textos", "o meta batida", ["i1"]),
+    ("motorista", "tudo", "o zoom", ["i1", "i3", "i4", "m1"]), ("reforma", "todos os textos", "o ANTES", ["i2"]),
+    ("reforma", "tudo", "as palmas", ["i1", "i2", "m1"])])
+def test_freio_1_excecao_nunca_sai_direto(ctx, alvo, fica, ids, com_conferencia):
+    c = CTX[ctx] if ctx != "preco" else M.montar_ctx({**CONTEXTOS["loja"], "itens": [
+        {"id": f"i{k}", "tipo": "texto", "faixa": "texto", "video": "V1", "inicio": 10.0 * k, "fim": 10.0 * k + 2, "texto": t}
+        for k, t in ((1, "COLEÇÃO VERÃO"), (2, "R$ 40"), (3, "CORRE"))]})
+    certos = n = 0
+    for t in _TIRA:
+        for e in _EXCECAO:
+            r = I.interpretar(f"{t} {alvo} {e.format(fica)}".replace(" ,", ","), c)
+            n += 1
+            assert not _diretos(r), (t, e, r["resumo"])
+            certos += [o.get("id") for o in r["ops"]] == ids and "Fica" in r["resumo"]
+    assert n == 54 and certos >= 36, certos
+
+
+@pytest.mark.parametrize("resto", ["e tudo", "e tudo mais", "e o resto", "e o que mais tiver", "e o restante", "e os outros", "e etc"])
+def test_freio_2_e_tudo_nunca_sai_direto(resto, com_conferencia):
+    for t in _TIRA:
+        for ctx, coisa in (("motorista", "a legenda"), ("motorista", "a música"), ("motorista", "o zoom"), ("reforma", "as palmas"),
+                           ("motorista", "o dia 12"), ("motorista", "a risada"), ("curso", "o texto")):
+            r = I.interpretar(f"{t} {coisa} {resto}", CTX[ctx])
+            assert not _diretos(r), (t, coisa, r["resumo"])
+
+
+@pytest.mark.parametrize("pedido", ["aumenta a voz", "abaixa o som", "tira a legenda", "tira o som", "acelera", "corta", "bota zoom"])
+def test_freio_3_dois_videos_citados(pedido, com_conferencia):
+    n = 0
+    for a, b in (("primeiro", "segundo"), ("segundo", "primeiro"), ("segundo", "último"), ("primeiro", "terceiro")):
+        for f in ("{p} d{a} vídeo e {q} d{b}", "{p} d{a} e d{b} vídeo", "{p} d{a} vídeo e d{b} vídeo", "{p} d{a} vídeo e também d{b}"):
+            f = f.format(p=pedido, q="a", a="o " + a, b="o " + b)
+            r = I.interpretar(f, CTX["motorista"])
+            vids = {o.get("video") for x in _diretos(r) for o in x["ops"]}
+            n += 1
+            assert not vids or len(vids) > 1, (f, r["resumo"])
+    assert n == 16
+
+
+@pytest.mark.parametrize("ctx, frase", [
+    (c, f"{t} {a}{j}{b}") for t in _TIRA for j in (" e ", ", ") for c, a, b in (
+        ("motorista", "o dia 12", "o meta batida"), ("motorista", "o zoom", "a risada"), ("motorista", "a música", "o dia 12"),
+        ("reforma", "o ANTES", "as palmas"), ("reforma", "o DEPOIS", "o ANTES"), ("gato", "a tremida", "o PAÇOCA"),
+        ("curso", "o 5 ERROS", "o zoom"), ("treino", "o susto", "a legenda"), ("pesca", "o grilo", "o zoom"))])
+def test_freio_3_duas_coisas_para_tirar_e_cartao(ctx, frase, com_conferencia):
+    assert not _diretos(I.interpretar(frase, CTX[ctx])), frase
+
+
+@pytest.mark.parametrize("coisa", ["", "de música", "de texto", "de legenda", "de nada", "disso", "mais"])
+def test_freio_4_recusar_com_pergunta_aberta_so_fecha(coisa, com_conferencia):
+    nome, n = re.sub(r"^d[e]? ?", "", coisa), 0
+    recusas = [f"não precisa {coisa}", f"não precisa {coisa} não", f"não quero {nome}", f"não quero {nome} não", f"nem precisa {coisa}",
+               f"sem {nome}" if nome else "sem", f"deixa sem {nome}", f"melhor sem {nome}", f"prefiro sem {nome}", "deixa pra lá, tá bom assim"]
+    for q in ("escreve", "bota música", "tira a parte do barulho", "muda o texto", "corta o segundo vídeo", "tira o texto"):
+        r = _q(q)
+        for f in recusas:
+            f = f.strip()
+            n += 1
+            assert K.responder_pendencia(r, f) == {"opcao": "nao"}, (q, f)
+            if r["guardado"]:
+                x = I.completar(r["guardado"], f, CTX["reforma"])
+                assert x["tipo"] == "info" and not x["ops"] and not x["opcoes"], (q, f, x)
+    assert n == 60
+
+
+@pytest.mark.parametrize("texto", ["não, quero o segundo", '"sem açúcar"', "SEM AÇÚCAR", "não precisa?"])
+def test_o_que_nao_e_recusa(texto):
+    assert not K.recusa(texto)
+
+
+@pytest.mark.parametrize("ctx", ["motorista", "festa"])
+def test_freio_5_texto_descrito_e_pergunta(ctx, com_conferencia):
+    n = 0
+    for v in ("escreve", "bota", "coloca", "põe", "quero"):
+        for o in ("um texto", "um título", "uma frase"):
+            for d in ("com quantos acordes são", "com o dia da semana", "igual", "igual ao outro", "sobre a viagem", "com a minha idade",
+                      "falando da meta", "explicando a conta", "com o nome dela", "que diga o preço"):
+                r = I.interpretar(f"{v} {o} {d}", CTX[ctx])
+                n += 1
+                assert not _diretos(r), (v, o, d, r["resumo"])
+    assert n == 150
+    for f in ("escreve um texto com DIA DE FESTA", 'bota um texto com "bora"', "bota um texto escrito bora trabalhar"):
+        assert _diretos(I.interpretar(f, CTX[ctx])), f
+
+
+def test_todo_cartao_que_fala_de_um_lugar_leva_ate_la(com_conferencia):
+    n = 0
+    frases = [(c, ln.split("|")[1].strip()) for banco in [BANCO] for ln in banco.strip().split("\n") if ln.count("|") > 1
+              for c in [ln.split("|")[0].strip()] if c in CTX] + [(c["contexto"], c["frase"]) for c in M.carregar()[0]]
+    for ctx, f in frases:
+        for x in [y for r in [I.interpretar(f, CTX[ctx])] for y in r["partes"] or [r] if y["tipo"] == "confirmar"]:
+            o = next((o for o in x["ops"] if o.get("video") and o.get("inicio") is not None), None)
+            if o:
+                n += 1
+                assert x["ir_para"] and x["ir_para"]["video"] == o["video"] and x["ir_para"]["s"] == o["inicio"], (f, x)
+            elif any(A.item(CTX[ctx], o.get("id")) for o in x["ops"]):
+                assert x["ir_para"], f
+    assert n > 100

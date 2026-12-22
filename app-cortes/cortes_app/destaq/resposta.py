@@ -107,9 +107,24 @@ _LARGA = re.compile(r"(ah |entao |melhor |nao |pode |ta |nem )*(deixa\w*|esquece
                     r"mudar|por)( nada| isso| mais)?))*")
 
 
+_RECUSA = re.compile(r"(ah |entao |melhor |prefiro |acho que |nao |hum )*((nao|n|nem) (quero|precisa|preciso)\b.*|"
+                     r"(deixa |fica |melhor |prefiro |quero |pode ser |pode deixar )*sem( .*)?|"
+                     r"deixa (pra la|quieto|assim|isso|como).*|esquece.*|melhor nao.*|precisa nao.*|quero nao.*)")
+
+
+def recusa(texto: str) -> bool:
+    """Resposta a uma pergunta que começa recusando: "não quero…", "não precisa de…", "melhor sem", "deixa sem"."""
+    depois = re.search(r"[,.;]\s*(?:quero|bota|coloca|p[oõ]e|troca|usa|escreve|o |a |em |mas |prefiro|\d)", texto, re.I)
+    return not depois and "?" not in texto and not re.search(r"[\"“]", texto) and not texto.strip(" .!").isupper(
+                ) and bool(
+        _RECUSA.fullmatch(" ".join(V.norma_frase(texto))))
+
+
 def larga(texto: str) -> bool:
     """"deixa", "nem precisa", "não quero mais", "deixa como tá": a pessoa desistiu da pergunta. Não é pedido nenhum."""
-    n = " ".join(V.norma_frase(texto))
+    n = re.sub(r" (ta|esta|ficou|tava) (bom|otimo|legal|certo|show|boa)( assim)?$", "", " ".join(V.norma_frase(texto)))
+    if n in ("melhor sem", "deixa sem", "fica sem"):
+        return True
     return "?" not in texto and not texto.strip(" .!").isupper() and n != "pode deixar" and bool(
         _LARGA.fullmatch(n) or _ASSIM.fullmatch(n))
 
@@ -128,7 +143,7 @@ def responder_pendencia(resposta: dict, texto: str, ctx: dict | None = None) -> 
         o.get("ops") or [], list) else []} for o in resposta["opcoes"]]
     texto = _GESTO.sub(lambda m: " sim " if m.group()[0] in "👍👌✅" else " nao ", texto)
     ws, tipo = palavras(texto), resposta.get("tipo")
-    if larga(texto) or " ".join(V.norma_frase(texto)) == "pode deixar":
+    if larga(texto) or recusa(texto) or " ".join(V.norma_frase(texto)) == "pode deixar":
         return {"opcao": "nao"}
     if re.fullmatch(r"(nao (era|eh|e|foi|quero) (bem )?(isso|esse|essa|assim)( nao)?|errado|ta errado|nada a ver|"
                     r"nao era isso que eu (queria|pedi))", " ".join(ws)) and tipo in (

@@ -1686,6 +1686,212 @@ def _conferir_varios(frase: str, r: dict, ctx: dict) -> dict:
     return {**r, "partes": partes}
 
 
+# ------------------------------------------------------------------ freio: frase que não pode sair direto
+_MENOS = re.compile(
+    r" (?:menos|exceto|salvo|tirando|poupando|com excecao d[aeo]s?|sem ser|a nao ser|fora(?= (?:o|a|os|as|esse|essa) )|"
+    r"(?:mas |e |so |mas so )?(?:nao|n)(?= (?:o|a|os|as|esse|essa|mexe|tira|apaga) )|"
+    r"(?:mas|e|so|mas so|e so) (?:deixa|mantem|fica|ficam|guarda|preserva|quero|sobra)(?: so| com)?|"
+    r"(?:deixa|deixando|fica|ficando|mantem|mantendo|sobra|sobrando) (?:so|somente|apenas)) (.+?) $")
+_ABERTO = re.compile(r" (tudo|resto|restante|menos|exceto|so|somente|apenas|etc|que mais|outros?|outras?|tal|coisas) ")
+_TIRAR = {"tirar", "cortar", "mutar", "esconder", "apagar"}
+_TIPO = {"titulo": "texto", "tremida": "tremor", "som": "midia", "meme": "midia", "emoji": "midia", "imagem": "midia",
+         "lento": "velocidade"}
+_POS = {"primeiro": 0, "primeira": 0, "segundo": 1, "segunda": 1, "terceiro": 2, "terceira": 2, "quarto": 3,
+        "quinto": 4, "penultimo": -2, "ultimo": -1,
+        "ultima": -1}
+
+
+def _coisas(ctx: dict) -> list:
+    """Tudo o que se apaga, na ordem do vídeo: (id, tipo, texto ou nome, operação)."""
+    proj = ctx["projeto"]
+    itens = sorted(proj.get("itens") or [], key=lambda x: A.para_final(ctx, x.get("video"), _n(x.get("inicio"))) or 0.0)
+    return [(x["id"], str(x.get("tipo")), str(x.get("texto") or x.get("nome") or ""), {"op": "item.apagar", "id": x[
+                "id"]})
+            for x in itens] + [(m["id"], "musica", str(m.get("nome") or ""), {"op": "musica.apagar", "id": m["id"]})
+                               for m in proj.get("musicas") or []]
+
+
+def _tipos(ws: list) -> set:
+    objs = {V.OBJETO.get(w) or V.OBJETO.get(w.rstrip("s")) for w in ws} - {None}
+    return {_TIPO.get(o, o) for o in objs} | (set(O.EFEITOS) if {"efeito", "efeitos"} & set(ws) else set())
+
+
+def _quais(dito: str, de: list) -> list:
+    """Das coisas de `de`, as que "o do preço", "R$ 40", "o meta batida", "os zooms", "o último" nomeiam."""
+    ws = V.norma_frase(dito)
+    nome = {w for w in ws if w not in V.ENCHE | V.ARTIGO and (len(w) > 2 or w.isdigit())}
+    num = {w for w in ws if w.isdigit()}
+    por_nome = [x for x in de if nome & set(V.norma_frase(x[2])) and (not num or num & set(re.findall(r"\d+", x[2])))]
+    if por_nome or num:                                    # "o meta batida" é o texto, e não a música "batida calma"
+        nota = [len(nome & set(V.norma_frase(x[2]))) for x in por_nome]
+        return [x for x, k in zip(por_nome, nota) if k == max(nota)]
+    if {"preco", "precos", "valor", "valores", "dinheiro", "grana", "reais"} & set(ws):
+        return [x for x in de if re.search(r"R\$|\d+ ?(reais|conto)", x[2])]
+    tipos = _tipos(ws)
+    alvo = [x for x in de if x[1] in tipos] if tipos else list(de)
+    k = next((_POS[w] for w in ws if w in _POS), None)
+    if k is not None:
+        return [alvo[k]] if alvo and -len(alvo) <= k < len(alvo) else []
+    return alvo if tipos else []
+
+
+def _dizer(xs: list, ctx: dict) -> str:
+    """Os nomes, todos: o que sai e o que fica não se resume em "e mais 2"."""
+    ns = [re.sub(r"^(apagar|tirar) ", "", descrever(x[3], ctx)) for x in xs]
+    return ", ".join(ns[:-1]) + " e " + ns[-1] if len(ns) > 1 else "".join(ns)
+
+
+def _cartao(texto: str, ops: list) -> dict:
+    return {**_VAZIA, "tipo": "confirmar", "resumo": texto, "ops": ops, "opcoes": [], "partes": [], "botoes": list(
+                BOTOES)}
+
+
+def _qual_e(texto: str, frase: str, ctx: dict) -> dict:
+    return {**_VAZIA, "tipo": "completar", "pergunta": texto, "ops": [], "opcoes": [], "partes": [], "botoes": [],
+                "guardado": {
+        "frase": frase, **{c: ctx.get(c) for c in ("agulha", "selecionado", "ultimo")}}}
+
+
+def _de_tirar(o: dict) -> bool:
+    return str(o.get("op")).endswith((".apagar", ".cortar", ".riscar", ".esconder")) or o.get(
+        "op") == "volume.definir" and _n(o.get("ganho_db")) < -40 or o.get("op") == "regra.definir" and not o.get(
+                "valor")
+
+
+def _excecao(frase: str, n: str, ops: list, ctx: dict) -> dict | None:
+    """"tira os textos menos o do preço": cartão com o que sai e o que fica, ou pergunta o que o fica."""
+    n = re.sub(r"^( pode)?( \w+) fora ", r"\1\2 ", n)      # "tira fora os textos"
+    v = re.search(r"(?i)^(.+), ([oa]s? [^,]+?) n[aã]o[.!]?$", frase)            # "tira os textos, o preço não"
+    m = None if v else _MENOS.search(n)
+    so = re.search(r" (?:deixa|fica|mantem|quero) (?:so |somente |apenas )?(.+?) e "
+            r"(?:tira|apaga|remove|limpa|corta)\w* "
+                   r"(?:o resto|o restante|tudo|os? outros?|as? outras?) $", n)
+    if not (v or m or so):
+        return None
+    antes, x = ("tudo", so.group(1)) if so else (" ".join(V.norma_frase(y)) for y in v.groups()) if v else (
+        n[:m.start()].strip(), m.group(1))
+    outro = (r" (mais|menos|maior|menor|em|com|sem|parad\w+|parte|pedaco|comeco|"
+             r"inicio|fim|final|fala|video|quando|" + "|".join(
+                V.CORES) + r"|\d+ \d+) ")
+    if re.search(outro, f" {x} ") or re.search(r" (que|nao|video|parte) ", f" {antes} ") or any(
+            str(o.get("op")).startswith(("trecho.", "fala.")) for o in ops):
+        # "… e deixa a legenda maior", "corta tudo menos a parte do bolo"
+        return None
+    todas = _coisas(ctx)
+    base = _quais(antes, todas) if _tipos(antes.split()) else todas if " tudo " in f" {antes} " else []
+    fica = _quais(x, base) or _quais(x, todas)
+    sai = [y for y in base if y not in fica]
+    if not fica and base and (len(base) > 1 or re.search(r" (tudo|todos|todas|os|as) ", f" {antes} ")):
+        return _qual_e(f"Não achei o que é para deixar. O que fica? Tem: {_dizer(base, ctx)}.", antes + " menos …", ctx)
+    if not fica or not base:
+        return None
+    return _cartao(f"Entendi: tirar {_dizer(sai, ctx)}. Fica: {_dizer(fica, ctx)}. Faço assim?", [y[
+                3] for y in sai]) if sai else {
+        **_VAZIA, "tipo": "info", "ops": [], "opcoes": [], "partes": [], "botoes": [],
+        "resumo": "Só tem o que você disse para deixar. Não mexi em nada."}
+
+
+def freio(frase: str, r: dict, ctx: dict) -> dict:
+    """Última porta, para QUALQUER frase. Tirar citando duas coisas, "tudo", "menos", "só" ou "resto" é sempre
+    cartão. Coisa citada que ficou de fora também. Texto descrito em vez de ditado vira pergunta."""
+    partes = r["partes"] or [r]
+    feitas = [o for x in partes if x["tipo"] in ("aplicado", "confirmar") for o in x["ops"]]
+    ops = [o for x in partes for o in x["ops"]]
+    n = " " + " ".join(V.norma_frase(re.sub(r"[\"“].*?[\"”]", " ", frase))) + " "
+    verbos = {V.ACAO[w] for w in n.split() if w in V.ACAO}
+    if " sem " in n and not verbos - {"deixar"}:
+        verbos = {"tirar"}                                 # "deixa sem texto"
+    menos = _excecao(frase, n, ops, ctx) if verbos & _TIRAR and r["tipo"] not in ("protegido", "nao_da") else None
+    if menos:
+        return menos
+    direto = any(x["tipo"] == "aplicado" and x["ops"] for x in partes)
+    so_tira, tirados = verbos - {"deixar"} <= _TIRAR, sum(map(_de_tirar, ops))
+    if direto and tirados and verbos & _TIRAR and (
+            _ABERTO.search(n) or _MENOS.search(n) or tirados > 1 or so_tira and len(partes) > 1):
+        # "escreve OI e tira tudo": só a parte de tirar vira cartão
+        if not so_tira or not all(map(_de_tirar, feitas)):
+            return {**r, "partes": [_so_cartao(x, ctx) for x in r["partes"]]} if r["partes"] else _so_cartao(r, ctx)
+        nota = " Se sai mais alguma coisa, diga o nome." if re.search(
+            r" (tudo|resto|restante|etc|que mais|outr[oa]s?|tal|coisas) ", n) else ""
+        nomes = f"tirar {_dizer([(0, 0, 0, o) for o in feitas], ctx)}" if all(
+            str(o["op"]).endswith(".apagar") for o in feitas) else _lista(feitas, ctx)
+        return _cartao(f"Entendi: {nomes}.{nota} Faço assim?", feitas)
+    falta = _de_fora(frase, n, ops + [o for x in partes if x["opcoes"] for o in x["opcoes"][0]["ops"]],
+                ctx) if direto else ""
+    if falta:
+        r = {**r, "partes": [_so_cartao(x, ctx, falta) for x in r["partes"]]} if r["partes"] else _so_cartao(r, ctx,
+                falta)
+    return _descrito(frase, n, r, ctx)
+
+
+def _so_cartao(x: dict, ctx: dict, falta: str = "") -> dict:
+    if x["tipo"] != "aplicado" or not x["ops"] or not falta and not any(map(_de_tirar, x["ops"])):
+        return x
+    fora = f" Ficou de fora: {falta}." if falta else ""
+    return _cartao(f"Entendi: {_lista(x['ops'], ctx)}.{fora} Faço assim?", x["ops"])
+
+
+def _de_fora(frase: str, n: str, ops: list, ctx: dict) -> str:
+    """Vídeo, tempo ou item citado que nenhuma operação pega. "" = pegou tudo."""
+    escreve = " ".join(str(o.get("texto") or "") for o in ops)
+    vids, ordem = {o["video"] for o in ops if o.get("video")}, list(dict.fromkeys(
+        t["video"] for t in ctx["projeto"].get("trechos") or []))
+    if " video" in n and vids:
+        ks = {_POS[w] for w in n.split() if w in _POS} | {int(x) - 1 for x in re.findall(r" videos? (\d+)", n)}
+        ditos = {ordem[k] for k in ks if -len(ordem) <= k < len(ordem)}
+        if len(ditos) > 1 and ditos - vids:
+            return " e ".join(f"o vídeo {ordem.index(v) + 1}" for v in ordem if v in ditos - vids)
+    tempos = {int(a) * 60 + int(b) for a, b in re.findall(r"(?<![\d:])(\d{1,3}):(\d\d)(?![\d:])", frase)
+              if f"{a}:{b}" not in escreve}
+    lugares = [(o["video"], _n(o.get(c))) for o in ops if o.get("video") and not o["op"].startswith(
+                "musica.") for c in ("inicio", "fim") if o.get(c) is not None]
+    marcas = [t for v, s in lugares for t in (A.para_final(ctx, v, s), A.para_final(ctx, v, max(0.0, s - 0.05)))
+                if t is not None]
+    sem = sorted(t for t in tempos if not any(abs(t - x) < 2.1 for x in marcas))
+    if len(tempos) > 1 and marcas and sem and len(sem) < len(tempos):
+        return " e ".join(f"{t // 60}:{t % 60:02d}" for t in sem)
+    pontos = [s["q"]["ancora"] for s in A.ler(V.pedacos(frase, A.palavras_ditas(ctx)), ctx) if s["q"]["tipo"] ==
+                "ponto" and not s[
+        "q"].get("fraca") and s["q"]["ancora"].get("em") in ("fala", "inicio", "fim")]
+    if len(pontos) + len(tempos) > 1 and marcas and any(str(o["op"]).endswith(".inserir") for o in ops):
+        for a in pontos:                                   # "no começo e no fim", "em 1:00 e no pix"
+            onde = [0.0] if a["em"] == "inicio" else [A.total(ctx) - 2] if a["em"] == "fim" else [
+                o["final"] for o in A.ditas(ctx, a.get("texto") or "") if o.get("final") is not None]
+            if onde and V.norma(a.get("texto")) not in V.norma(escreve) and not any(abs(
+                        t - x) < 3.5 for t in onde for x in marcas):
+                return {"inicio": "o começo", "fim": "o final"}.get(a["em"], f"“{a.get('texto')}”")
+    if re.search(r" (comeco|inicio) e .*(final|fim) ", n) and marcas and (min(marcas) > 3.5 or max(marcas) < A.total(
+                ctx) - 6):
+        return "o começo" if min(marcas) > 3.5 else "o final"
+    ids = {o.get("id") for o in ops}
+    ditos = [x for x in _coisas(ctx) if len(x[2]) > 1 and f" {' '.join(V.norma_frase(x[2]))} " in n]
+    if len(ditos) > 1 and ids & {x[0] for x in ditos}:
+        return _dizer([x for x in ditos if x[0] not in ids and V.norma(x[2]) not in V.norma(escreve)], ctx)
+    return ""
+
+
+_DESCREVE = re.compile(
+    r" (?:texto|textinho|titulo|frase|letreiro|mensagem|aviso)s? (?:\w+ "
+            r"){0,2}(?:com|sobre|igual\w*|parecido|explicando|mostrando|"
+    r"contando|falando|informando|que (?:diga|fale|mostre|explique|conte|diz|fala)|tipo|estilo|para|pra) ")
+
+
+def _descrito(frase: str, n: str, r: dict, ctx: dict) -> dict:
+    """"um texto com o dia da semana", "um texto igual": descreve, não dita. Aspas, MAIÚSCULAS e "escrito" ditam."""
+    if not _DESCREVE.search(n) or re.search(r"[\"“]|:(?!\d)", frase) or re.search(r" (escrito|escrita|dizendo) ", n):
+        return r
+    for x in r["partes"] or [r]:
+        txt = next((str(o.get("texto")) for o in x["ops"] if o["op"] == "texto.inserir"), "")
+        w = " ".join(V.norma_frase(txt))
+        antes = n[:max(0, n.find(f" {w} "))].split()[-1:]
+        if txt and not re.search(r"[A-ZÀ-Ú]{2}", txt) and (_DESCREVE.search(f" texto {w} ") or antes
+                and _DESCREVE.search(
+                f" texto {antes[0]} ") or antes[:1] and antes[0] in ("diga", "fale", "mostre", "explique", "conte",
+                        "diz", "fala")):
+            x.update(_qual_e("O que eu escrevo? Diga com as palavras certas.", "escreve …", ctx))
+    return r
+
+
 def conferir(frase, resposta, ctx):
     """A resposta do intérprete, ou uma pergunta no lugar dela quando a frase não diz isso. Nunca quebra."""
     try:
