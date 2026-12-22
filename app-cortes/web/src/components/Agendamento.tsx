@@ -107,7 +107,7 @@ export function GuiaAgendar({ className }: { className?: string }) {
         <ArrowRight className="h-4 w-4 shrink-0 text-texto3" />
       </button>
       <Modal aberto={aberto} fechar={() => setAberto(false)} titulo="Agendar o dia nas redes" largura="max-w-lg">
-        <p className="-mt-1 text-[13px] leading-5 text-texto2">Em uns 15 minutos dá para deixar os 5 cortes programados. Para cada vídeo: abra a ferramenta, suba o arquivo (Meus cortes › Mostrar no Explorador), use “Copiar tudo” em Publicar e escolha o horário sugerido.</p>
+        <p className="-mt-1 text-[13px] leading-5 text-texto2">Em uns 15 minutos dá para deixar os cortes do dia programados. Para cada vídeo: abra a ferramenta, suba o arquivo (Meus cortes › Mostrar no Explorador), use “Copiar tudo” em Publicar e escolha o horário sugerido.</p>
         <ol className="mt-4 space-y-3">
           {GUIA.map((g, i) => (
             <li key={g.rede} className="flex gap-3 rounded-xl border border-linha bg-painel2 px-3.5 py-3">

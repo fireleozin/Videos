@@ -216,7 +216,9 @@ _TIPOS = {
               ["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest"]),
     "fps60": (["-f", "lavfi", "-i", "testsrc2=s=640x360:r=60:d={d}", "-f", "lavfi", "-i", "sine=f=250:d={d}"],
               ["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest"]),
-    "hevc10_pq": (["-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d={d}", "-f", "lavfi", "-i", "sine=f=330:d={d}"],
+    # a cor vai também no quadro (setparams): do FFmpeg 8 em diante, -color_trc na saída não vale para quadro sem etiqueta
+    "hevc10_pq": (["-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d={d},setparams=color_primaries=bt2020:"
+                   "color_trc=smpte2084:colorspace=bt2020nc", "-f", "lavfi", "-i", "sine=f=330:d={d}"],
                   ["-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=error",
                    "-pix_fmt", "yuv420p10le", "-color_primaries", "bt2020", "-color_trc", "smpte2084",
                    "-colorspace", "bt2020nc", "-tag:v", "hvc1", "-c:a", "aac", "-shortest"]),

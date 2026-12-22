@@ -33,7 +33,7 @@ WEB = APP / "web" / "src"
 _COMUM = (r"motorist\w*|\bcorrid(?:a|as|inha\w*|ona)\b|#corrida\w*|\bpassageir\w*|\buber\b|#\w*uber\w*|(?<!:)\b99(?:\s?pop)?\b(?!:)|"
           r"noventa e nove|\bin ?driver?\b|\bcabify\b|\bcomfort\b|aplicativos? de (?:transporte|corrida)|\brod(?:ei|amos)\b|"
           r"\bdanil+\w*|\bmercedes\b|#?\bdin[âa]mico\b|\bfatur(?:ei|ou|ar|ado|amos|amento\w*)\b|\bnovelinh\w*|"
-          r"\bquilometrag\w*|\bgasolina\b|\babastec\w*")
+          r"\bquilometrag\w*|\bgasolina\b|\babastec\w*|\bquanto eu fiz\b")
 VOCAB_VIDEO = re.compile(_COMUM + r"|\baplicativ\w*|\bapp\b|\brod(?:ando|ar|ou|ad[oa]s?)\b|\bfaturad\w*|\bkm\b|quil[ôo]metr\w*|"
                                   r"\bvolante\b|\bestradas?\b|\bcarros?\b|\btr[âa]nsito\b|\bpainel\b|\bna rua\b|\bgopro\b|"
                                   r"\bviagens?\b|\bcdb\b|\btesouro direto\b|🚗|🚕|⛽", re.I)
@@ -147,6 +147,9 @@ def _conferir(escrito: list, fala: str) -> None:
     limpos = [(onde, _MARCA_GOPRO.sub("", t or "")) for onde, t in escrito]
     ruins = [f"{onde}: {t!r} → {acusados(t, fala)}" for onde, t in limpos if acusados(t, fala)]
     assert not ruins, "texto de motorista num canal que não é de motorista:\n" + "\n".join(ruins)
+    # a descrição do post em CAIXA ALTA com KKKKK é o jeito do canal do Danilo; nos outros, a frase como foi dita
+    gritos = [f"{onde}: {t!r}" for onde, t in limpos if re.search(r"k{4,}", t, re.I) or (onde.endswith(".descricao") and t.isupper())]
+    assert not gritos, "descrição aos gritos:\n" + "\n".join(gritos)
 
 
 def test_as_falas_do_teste_nao_tem_vocabulario_de_motorista():
@@ -270,6 +273,8 @@ PODE_ESCREVER = [
 NAO_PODE_ESCREVER = [
     "Eu moro na Rua das Flores", "Eu moro na rua das flores número quarenta e cinco", "Fica na avenida Brasil, 1500",
     "A gente mora no condomínio Bela Vista", "Meu telefone é 11 98765 4321", "O meu zap é nove oito sete",
+    "Quem quiser bolo o telefone é 11 9 8765 4321", "Anota aí: 9 8765-4321!",
+    "Liga no 3456-7890 e faz o seu pedido!", "Manda tudo para fulana@exemplo.com.br!",
     "O meu CPF é um dois três", "Que merda é essa!", "O cara ganhava 2 mil de salário!"]
 NOME_DE_GENTE = [
     "A Fulaneide mora aqui do lado!", "Fernanda mora aqui do lado!", "O meu primo Wanderlei caiu da cadeira!",
@@ -579,7 +584,7 @@ def test_pedido_para_o_claude_neutro(novo, monkeypatch, tema, modo):
             return {"titulos": ["Um título", "Outro título", "Mais um"], "descricao": "Uma descrição.",
                     "cenas": [{"video": "V1", "inicio": 0.0, "fim": 30.0, "capitulo": "Começo"}],
                     "momento_thumbnail": {"video": "V1", "inicio": 2.0, "fim": 4.0}}
-        return {"cortes": [{"titulo_gancho": "Um título", "ganchos_alternativos": ["Outro"], "descricao": "UMA DESCRIÇÃO",
+        return {"cortes": [{"titulo_gancho": "Um título", "ganchos_alternativos": ["Outro"], "descricao": "Uma descrição",
                             "trechos": [{"video": "V1", "inicio": 0.0, "fim": 25.0}], "motivo": "forte", "nota_gancho": 80,
                             "nota_arco": 80, "nota_emocao": 80, "nota_autonomia": 80, "longo": False}]}
     monkeypatch.setattr(selecionar, "chamar_claude", falso)
@@ -615,6 +620,7 @@ MOTOR_PERMITIDO = {
     # MOTORISTA
     "canais.py:TIPOS": "o próprio tipo interno 'motorista' (a tela não oferece mais; quem já tem continua com o nome)",
     "comentario.py:_MOTORISTA": "comentário para fixar: só com tema 'motorista' (sugerir)",
+    "comentario.py:sugerir": "'quanto eu fiz hoje?' da pergunta do resultado: `if motorista`; nos outros, 'quanto você acha que foi?'",
     "efeitos.py:_UNIDADES": "número na tela '12 CORRIDAS': achar_numeros(motorista=True) e só se a pessoa disser",
     "efeitos.py:_rotulo_horas": "'TEMPO RODANDO': achar_numeros(motorista=True)",
     "efeitos.py:rotulo_dinheiro": "'GANHO DA CORRIDA': fora do motorista devolve ('', False) antes",
@@ -773,7 +779,7 @@ DEMONSTRACAO = {"api/mock.ts", "api/mockDiaADia.ts", "api/mockEditor.ts", "api/m
 # só no canal de motorista: o trecho tem de estar logo depois de um `motorista ?` / `motorista &&`
 # (test_o_que_e_so_do_motorista_esta_mesmo_atras_da_condicao)
 SO_NO_MOTORISTA = {
-    "components/AjudaTelas.tsx": ["(meta → corridas → resultado)"],
+    "components/AjudaTelas.tsx": ["(meta → corridas → resultado)", "“chuta aí quanto eu fiz?”"],
     "components/DesafioCanal.tsx": ["Ex.: faturamento, km rodados, livros lidos.", "Já faturou"],
     "components/PreviaCelular.tsx": ["Eu nunca vi uma corrida dessas, mano.", "GANHO DA CORRIDA"],
     "components/PrivacidadeCanal.tsx": ["Nome de passageiro dito na fala ganha bipe"],
@@ -791,13 +797,14 @@ SO_NO_MOTORISTA = {
                        "' · pico de corrida'", "/>pico de corrida"],
     "pages/Referencias.tsx": ["Ex.: canal de motorista com humor"],
     "pages/Voz.tsx": ["Fala rapaziada! Hoje rodei oitenta e seis quilômetros"],
+    "pages/lote/Revisao141.tsx": ["“chuta quanto eu fiz”", "“Chuta aí quanto eu fiz?”"],
     "pages/lote/RevisaoCortes.tsx": [". Bom para as novelinhas", "Ótimo para as novelinhas."],
     "pages/lote/editor/DesfoqueCorte.tsx": ["(um passageiro, um desconhecido)"],
     "pages/lote/editor/MeusTrechos.tsx": ["Nas novelinhas, desligue"],
 }
 # a condição tem de estar até 120 letras antes do texto; aqui, os poucos em que ela fica mais longe (um `if` que devolve o
 # bloco inteiro, uma frase comprida ou uma etiqueta com muito estilo antes)
-JANELA = {"(meta → corridas → resultado)": 1200, "o app não cobra autorização de passageiro": 180,
+JANELA = {"(meta → corridas → resultado)": 1200, "“chuta aí quanto eu fiz?”": 1200, "o app não cobra autorização de passageiro": 180,
           "Para as novelinhas com amigos": 320, "/>pico de corrida": 240}
 
 # texto que está no código e não chega a um canal neutro, e por quê
@@ -860,6 +867,44 @@ def test_o_que_e_so_do_motorista_esta_mesmo_atras_da_condicao():
     vistas = sem_comentarios((WEB / "pages/lote/editor/VistasGoPro.tsx").read_text(encoding="utf-8"))
     assert vistas.count("(motorista ? VISTA : VISTA_NEUTRA)") == len(re.findall(r"\bVISTA\b(?!:)", vistas)) - 1, \
         "VISTA usada sem a condição"                 # (o que sobra é o `typeof VISTA` da constante neutra)
+
+
+# 1.7.4: nem o nome provisório do app ("SEU CANAL") como se fosse resposta da pessoa, nem texto para uma mulher só, nem
+# frase para quem já conhece o Danilo e as versões antigas ("quando ele repete a frase", "é o jeito de sempre")
+_PROVISORIO_OU_GENERO = re.compile(r"\bSEU CANAL\b|@seucanal\b|(?<!conta )\blogada\b|\bdona do canal\b", re.I)
+_PROVISORIO_PERMITIDO = {
+    "canais.py:LEGADO": "o que a 1.7.1 gravava, para a migração",
+    "config.py:nome_provisorio": "é quem reconhece o provisório para esconder",
+    "config.py:arroba_provisoria": "idem",
+    "pedido.py:bloco": "'PEDIDO DA DONA DO CANAL' só no canal de motorista (test_174_servidor)",
+}
+
+
+def test_sem_nome_provisorio_nem_texto_para_uma_pessoa_so():
+    ruins, usados = [], set()
+    for arq in sorted((APP / "cortes_app").rglob("*.py")):
+        nome = arq.relative_to(APP / "cortes_app").as_posix()
+        arvore = ast.parse(arq.read_text(encoding="utf-8"))
+        docs = {id(n.value) for n in ast.walk(arvore) if isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant)}
+        for topo in arvore.body:
+            for n in ast.walk(topo):
+                if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs and \
+                        _PROVISORIO_OU_GENERO.search(n.value) and not re.search(r"\bno seu canal\b", n.value):
+                    onde = f"{nome}:{_dono(topo)}"
+                    usados.add(onde)
+                    if onde not in _PROVISORIO_PERMITIDO:
+                        ruins.append(f"cortes_app/{nome}:{n.lineno}: {n.value[:120]!r}")
+    # na tela, fora: as expressões que reconhecem o provisório (/^seu canal$/i), o aviso de quem já o tinha ligado e a
+    # reserva da prévia (a identidade só é desenhada com o nome e o @ definidos: aparenciaDaPrevia)
+    for nome, fonte in _tela():
+        limpo = re.sub(r"/\^[^/\n]+\$/i|/\^\\s\*[^/\n]+/i", "", fonte)
+        for fora in ("A marca d’água ainda diz “SEU CANAL”.", "{id.arroba || '@seucanal'}"):
+            limpo = limpo.replace(fora, "")
+        velho = "" if nome == NOVIDADES else r"|\bquando ele repete\b|\bo que ele falou\b|\bjeito de sempre\b|\bcomo sempre\b"
+        for m in re.finditer(r"\bSEU CANAL\b|@seucanal\b|(?<!conta )\blogada\b|(?i:\bdona do canal\b)" + velho, limpo):
+            ruins.append(f"web/src/{nome}: {' '.join(limpo[max(0, m.start() - 60):m.end() + 40].split())}")
+    assert not ruins, "\n".join(ruins)
+    assert usados == set(_PROVISORIO_PERMITIDO), set(_PROVISORIO_PERMITIDO) - usados
 
 
 def test_dados_de_demonstracao_so_entram_com_mock():

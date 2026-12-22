@@ -36,7 +36,8 @@ def _cena_sdr(pasta):
         vf += f",drawbox=x={10 + k * 90}:y={H // 2 + 30}:w=80:h=120:c={c}:t=fill"
     sdr = pasta / "sdr.mkv"
     subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", vf, "-vf",
-                    "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", "-c:v", "ffv1", "-color_primaries",
+                    "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=color_primaries=bt709:"
+                    "color_trc=bt709:colorspace=bt709", "-c:v", "ffv1", "-color_primaries",
                     "bt709", "-color_trc", "bt709", "-colorspace", "bt709", str(sdr)], check=True, timeout=120)
     return sdr
 

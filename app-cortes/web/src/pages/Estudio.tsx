@@ -24,6 +24,7 @@ import { ESCOLHA_PADRAO, EscolhaAudioEdicao, faltaNaEscolha, opcoesDaEscolha, re
 import type { EscolhaAudio } from '../components/NarracaoEstudio'
 import { useDados } from '../lib/hooks'
 import { recursosDo, textoLote, useApp, useCanais, useOpcoesCanal } from '../lib/contexto'
+import { LONGO_SEM_DESFOQUE_A_MAO, PLACAS_PODE_ESCAPAR } from '../lib/placas'
 import { PLATAFORMA, detectarPlataforma, ehLink } from '../lib/plataforma'
 import { CampoPedido } from '../components/CampoPedido'
 import { apiDia } from '../api/diaADia'
@@ -1159,7 +1160,8 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                 {/* 1.7.4: sempre visível, em qualquer canal (sumia ao desligar e não dava para religar); o padrão é o do canal */}
                 <Interruptor ligado={placas} mudar={(v) => setPlacasEscolha(v === placasCanal ? null : v)}
                   rotulo={<>Desfocar placas de carro{placasCanal && placasEscolha == null && <span className="ml-2 text-[12px] font-normal text-texto3">padrão do canal</span>}</>}
-                  descricao="O app procura as placas e desfoca desde o primeiro quadro, em cortes e na edição completa. Confira na prévia." />
+                  descricao={!recursos.motorista ? PLACAS_PODE_ESCAPAR
+                    : `O app procura as placas e desfoca desde o primeiro quadro, em cortes e na edição completa.${modo === 'edicao' ? '' : ' Confira na prévia.'}`} />
                 {nomesSemBipeCanal && !recursos.motorista ? (
                   <p className="py-3 text-[13px] leading-5 text-texto2"><span className="font-medium text-texto">Nomes sem bipe (padrão do canal).</span> Em {canais.nomeDe(canal)}, “Esconder nomes” está desligado em Configurações › Canal › Privacidade. Endereço, telefone e CPF continuam sempre com bipe.</p>
                 ) : (
@@ -1175,7 +1177,8 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                       ? 'Passageiro de verdade (que não é conhecido) só aparece com o rosto à vista se ele autorizou. Na revisão, o app avisa os cortes que pedem autorização.'
                       : 'Quem aparece sem ser do canal só fica com o rosto à vista se autorizou. Na revisão, o app avisa os cortes que falam da vida de outra pessoa.'}</span></li>
                   <li className="flex gap-2"><EyeOff className="mt-0.5 h-4 w-4 shrink-0 text-texto3" aria-hidden />
-                    <span>Precisa desfocar outra coisa (um documento, uma tela)? Na revisão, abra o corte em <span className="font-medium text-texto">Editar › Desfoque</span> e arraste no quadro.</span></li>
+                    <span>{modo === 'edicao' ? LONGO_SEM_DESFOQUE_A_MAO
+                      : <>Precisa desfocar outra coisa (um documento, uma tela)? Na revisão, abra o corte em <span className="font-medium text-texto">Editar › Desfoque</span> e arraste no quadro.</>}</span></li>
                 </ul>
               </Bloco>
 

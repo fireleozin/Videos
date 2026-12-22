@@ -14,7 +14,8 @@ import { PainelNarracao } from './PainelNarracao'
 import type { EstadoNarracao } from '../../api/narracao'
 import { TIPOS_NARRACAO } from '../../api/narracao'
 import { PedidoDoLote } from './Revisao141'
-import { useApp } from '../../lib/contexto'
+import { useApp, useOpcoesCanal } from '../../lib/contexto'
+import { LONGO_SEM_DESFOQUE_A_MAO, padraoPlacas, placasDoCorte } from '../../lib/placas'
 import { MODOS } from './CartaoCorte'
 import type { usePlano } from './usePlano'
 import { MusicaDoLote } from '../../components/Musica'
@@ -78,6 +79,9 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarSeguro, 
   const vcBarra = curta && curta.destino !== 'youtube' ? curta.versao_curta : null
   const comNarracao = !!narr && TIPOS_NARRACAO.includes(narr.tipo)
   const durFinal = comNarracao ? (narr!.resumo?.duracao ?? narr!.duracao_narracao ?? e.duracao_estimada) : e.duracao_estimada
+  // placas como o motor vai tratar: na narração vale o estado dela; no resto, o vídeo, o lote e o canal (nesta ordem)
+  const placasCanal = useOpcoesCanal(lote.canal)?.desfocar_placas
+  const placas = comNarracao && narr?.placas !== undefined ? narr.placas : placasDoCorte(e, padraoPlacas(lote.opcoes, placasCanal))
   const semCenas = !!(e as Edicao & { narracao?: boolean }).narracao || narr?.tipo === 'montado'
 
   // Transcrição de cada vídeo usado (uma vez), para mostrar a primeira fala de cada cena.
@@ -235,6 +239,12 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarSeguro, 
             )}
             <Interruptor ligado={e.tirar_pausas} mudar={(v) => mudar((x) => { x.tirar_pausas = v })} rotulo="Tirar pausas" descricao="Cortes secos nos silêncios; risadas e reações ficam." />
             <Interruptor ligado={e.desfocar} mudar={(v) => mudar((x) => { x.desfocar = v })} rotulo="Desfocar outras pessoas" descricao="Desfoca o rosto de quem não é você no vídeo todo." />
+            {/* 1.7.4: no vídeo longo não há editor de desfoque: diz o que vai acontecer com as placas e o que conferir */}
+            <div className="py-3">
+              <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-[14px] text-texto">Placas de carro
+                <span className={cx('text-[13px] font-medium', placas ? 'text-texto' : 'text-texto2')}>{placas === undefined ? 'como no canal' : placas ? 'desfocadas' : 'não desfocadas'}</span></p>
+              <p className="mt-0.5 text-[12px] leading-[18px] text-texto3">{LONGO_SEM_DESFOQUE_A_MAO}</p>
+            </div>
           </div>
           {!horizontal && (
             <div className="mt-3">

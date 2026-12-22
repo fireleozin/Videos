@@ -33,7 +33,9 @@ def cena(app_isolado, video_sintetico, transcricao_falsa, tmp_path, monkeypatch)
     rend.zerar_travas()
 
 
-def test_blocos_que_travam_param_na_segunda_trava(cena):
+def test_blocos_que_travam_param_na_segunda_trava(cena, monkeypatch):
+    for m in (midia, rend):                 # o CI roda com CORTES_SEM_GPU=1
+        monkeypatch.setattr(m, "HWACCEL", ["-hwaccel", "auto"])
     cena["espiar"](lambda a: True)
     with pytest.raises(RuntimeError, match="travou"):
         rend.renderizar_corte(_edicao(), {"V1": str(cena["v"])}, {"V1": cena["tr"]}, dict(cena["cfg"]),
