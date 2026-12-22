@@ -11,12 +11,17 @@ refazer (registrar, desfazer, refazer).
   executar() preenche sozinho quando o vídeo tem pedaço repetido ("-" = o pedaço dele foi cortado).
 - `dividido` no pedaço: a pessoa dividiu ali, então ele não se junta sozinho ao de antes.
 - Desfazer: aplicar() devolve as "inversas", operações internas (nome começa com "_") que só o próprio app usa. Desfazer
-  um pedido antigo não mexe no que veio depois: campo que outro pedido já mudou fica como está, e corte desfeito devolve
-  só o pedaço que ELE tirou. Aplicar as inversas devolve, por sua vez, as inversas delas: é o refazer.
+  um pedido antigo não mexe no que veio depois: campo que outro pedido já mudou fica como está. Aplicar as inversas
+  devolve, por sua vez, as inversas delas: é o refazer.
+- Cortes desfeitos fora de ordem: cada pedido guarda em `cob` o que ele PEDIU para tirar ou devolver. Depois de desfazer
+  ou refazer, o que aparece do vídeo é a conta dos pedidos que continuam valendo, na ordem em que foram feitos, como se
+  o desfeito nunca tivesse existido (_acertar). Assim um corte pequeno desfeito não abre um clarão no meio de um corte
+  maior que passou por cima, e nada se perde.
 """
 from __future__ import annotations
 
 import copy
+import hashlib
 import math
 import re
 import unicodedata
@@ -57,7 +62,7 @@ def _c(tipo: str, **k) -> dict:
 
 _TEMPO = {"video": _c("video"), "inicio": _c("seg"), "fim": _c("seg")}
 _LIGACAO = {"ancora": _c("ancora"), "trecho": _c("id", lista="trechos"), "copia": _c("int", min=0, max=9999),
-            "grupo": _c("chave"), "tmp": _c("tmp")}
+            "grupo": _c("chave"), "motivo": _c("texto", max=120, linhas=1), "tmp": _c("tmp")}
 _TEXTO = {"texto": _c("texto", max=160, linhas=4), "estilo": _c("opcao", valores=["contorno", "dinheiro", "tarja"]),
           "pos": _c("pos"), "tamanho": _c("num", min=40, max=250), "cor": _c("cor", nulo=True),
           "animacao": _c("opcao", valores=["pop", "aparecer", "nenhuma"]), "inteiro": _c("bool")}
@@ -376,6 +381,8 @@ def acrescentar_videos(proj: dict, videos, antes_de: str | None = None) -> dict:
         if (_num(v.get("dur")) or 0) >= MIN_PEDACO:
             t = {"id": _id(n, "t"), "video": v["id"], "inicio": 0.0, "fim": round(float(v["dur"]), 3)}
             n["trechos"].insert(_lugar(n["trechos"], antes_de, None) if antes_de else len(n["trechos"]), t)
+            if isinstance(n.get("base"), list):          # vídeo que chega depois também é do começo
+                n["base"].insert(_lugar(n["base"], antes_de, None) if antes_de else len(n["base"]), dict(t))
     return n
 
 
@@ -1178,7 +1185,10 @@ def _abrir(n: dict, nome: str, vid: str, a: float, b: float, filtro=None, menor:
             continue
         esq, dir_ = a - o["inicio"] >= menor, o["fim"] - b >= menor
         if esq and dir_:
-            lista.insert(lista.index(o) + 1, {**copy.deepcopy(o), "id": _id(n, LISTAS[nome]), "inicio": round(b, 3), "parte_de": o["id"]})
+            novo = {**copy.deepcopy(o), "id": _id(n, LISTAS[nome]), "inicio": round(b, 3), "parte_de": o["id"]}
+            if o.get("parte_de"):           # neto: se o avô for desfeito, ele sai junto mesmo que o pai já tenha saído
+                novo["avos"] = [*(o.get("avos") or []), o["parte_de"]]
+            lista.insert(lista.index(o) + 1, novo)
         if esq:
             o["fim"] = round(a, 3)
         elif dir_:
@@ -1228,7 +1238,7 @@ def _ap_apagar(n, x, c):
 
 def _ap_copiar(n, x, c):
     it = copy.deepcopy(_acha(n["itens"], x["id"]))
-    for k in ("ancora", "copia", "parte_de", "trecho"):
+    for k in ("ancora", "copia", "parte_de", "avos", "trecho", "motivo", "grupo"):
         it.pop(k, None)
     it.update(id=_id(n, "i"), video=x["video"], inicio=x["inicio"], fim=x["fim"], ligado=True, por=c["por"], pedido=c["pedido"])
     if x.get("copia"):
@@ -1238,14 +1248,21 @@ def _ap_copiar(n, x, c):
 
 
 def _ap_cortar(n, x, c):
-    for t in _alvos_do_corte(x, n):
+    alvos = _alvos_do_corte(x, n)
+    copia = _copia(alvos[0]) if alvos else 0
+    antes = _cobre(n, x["video"], copia)
+    pedido = [] if x.get("trecho") else [(x["inicio"], x["fim"])]       # vale mesmo onde outro corte já tinha passado
+    for t in alvos:
         inv = _tirar_faixa(n, t, x["inicio"], x["fim"])
         if inv:
             c["inv"].append(inv)
+    c["cob"] += [[x["video"], copia, -1, a, b] for a, b in _uniao(pedido + _menos(antes, _cobre(n, x["video"], copia)))]
 
 
 def _ap_devolver(n, x, c):
-    c["inv"] += _por_faixa(n, x["video"], x.get("copia") or 0, x["inicio"], x["fim"], {})
+    copia = x.get("copia") or 0
+    c["inv"] += _por_faixa(n, x["video"], copia, x["inicio"], x["fim"], {})
+    c["cob"].append([x["video"], copia, 1, x["inicio"], x["fim"]])
 
 
 def _ap_dividir(n, x, c):
@@ -1259,7 +1276,11 @@ def _ap_aparar(n, x, c):
     t = _acha(n["trechos"], x["trecho"])
     c["inv"].append({"op": "_trecho.limites", "trecho": t["id"], "de": {"inicio": x["inicio"], "fim": x["fim"]},
                      "para": {"inicio": t["inicio"], "fim": t["fim"]}})
+    antes = _cobre(n, t["video"], _copia(t))
     t["inicio"], t["fim"] = x["inicio"], x["fim"]
+    depois = _cobre(n, t["video"], _copia(t))
+    c["cob"] += [[t["video"], _copia(t), -1, a, b] for a, b in _menos(antes, depois)]
+    c["cob"] += [[t["video"], _copia(t), 1, a, b] for a, b in _menos(depois, antes)]
 
 
 def _ap_mover(n, x, c):
@@ -1273,7 +1294,8 @@ def _ap_mover(n, x, c):
 
 def _ap_copiar_trecho(n, x, c):
     alvos = [(max(x["inicio"], t["inicio"]), min(x["fim"], t["fim"]), copy.deepcopy(t)) for t in _alvos_do_corte(x, n)]
-    num = 1 + max(_copia(t) for t in n["trechos"])
+    num = max(int(n["prox"].get("copia") or 1), 1 + max(_copia(t) for t in n["trechos"]))      # nunca se repete
+    n["prox"]["copia"] = num + 1
     ids = [t["id"] for t in n["trechos"]]
     k = ids.index(x["antes_de"]) if x["antes_de"] in ids else len(ids)
     for a, b, t in alvos:
@@ -1283,6 +1305,7 @@ def _ap_copiar_trecho(n, x, c):
         novo.pop("dividido", None)
         n["trechos"].insert(k, novo)
         k += 1
+        c["cob"].append([novo["video"], num, 1, novo["inicio"], novo["fim"]])
         _tmp(n, x, novo["id"])
     c["inv"].append({"op": "_trecho.tirar_copia", "copia": num})
 
@@ -1407,14 +1430,13 @@ def _ap_nome(n, x, c):
 
 # --- internas (desfazer e refazer): nunca recusam; se o alvo já mudou, não fazem nada
 def _in_tirar(n, x, c):
-    lista = _lista(n, x["lista"])
-    fora = {x["id"]}
-    while True:                             # leva junto o que nasceu da divisão dele
-        mais = {o["id"] for o in lista if o.get("parte_de") in fora} - fora
-        if not mais:
-            break
-        fora |= mais
-    lista[:] = [o for o in lista if o["id"] not in fora]
+    lista, ficam = _lista(n, x["lista"]), x.get("ficam") or ()      # `ficam`: já existiam sem ele (refazer um "apagar")
+    lista[:] = [o for o in lista if o["id"] != x["id"] and (o["id"] in ficam or x["id"] not in _linhagem(o))]
+
+
+def _linhagem(o: dict) -> list:
+    """De quais itens este nasceu, por divisão."""
+    return [*(o.get("avos") or []), *([o["parte_de"]] if o.get("parte_de") else [])]
 
 
 def _in_por(n, x, c):
@@ -1516,7 +1538,7 @@ def _in_exato(n, x, c):
     if novo:
         n["trechos"] = novo
     else:
-        n["trechos"], n["prox"] = ras["trechos"], ras["prox"]
+        n["trechos"], n["prox"], c["exato"] = ras["trechos"], ras["prox"], False
 
 
 def _exato(T: list, x: dict) -> list | None:
@@ -1584,6 +1606,93 @@ def _in_dividir(n, x, c):
         c["inv"].append({"op": "_trecho.juntar", "esq": t["id"], "dir": d["id"]})
 
 
+# --- o que aparece de cada vídeo, pela conta dos pedidos que valem
+def _uniao(faixas) -> list:
+    out = []
+    for a, b in sorted((a, b) for a, b in faixas):
+        if out and a <= out[-1][1] + _PERTO:
+            out[-1][1] = max(out[-1][1], b)
+        elif b > a:
+            out.append([a, b])
+    return out
+
+
+def _menos(A: list, B: list) -> list:
+    """Partes de A que B não cobre (faixas de até 2 ms não contam)."""
+    out = []
+    for a, b in _uniao(A):
+        for x, y in _uniao(B):
+            if y <= a or x >= b:
+                continue
+            if x > a + _PERTO:
+                out.append((round(a, 3), round(x, 3)))
+            a = max(a, y)
+        if b > a + _PERTO:
+            out.append((round(a, 3), round(b, 3)))
+    return out
+
+
+def _cobre(n: dict, vid: str, copia: int) -> list:
+    return _uniao([(t["inicio"], t["fim"]) for t in familia(n, vid, copia)])
+
+
+def _cob_valendo(n: dict, num, ligar: bool) -> list | None:
+    """[(pedido, linhas de `cob`)] do que vale, com o pedido `num` ligado ou desligado. None = projeto sem essa conta."""
+    if not isinstance(n.get("base"), list):
+        return None
+    linhas = [(k, c) for k, c in n.get("cob_velha") or []]
+    linhas += [(p["n"], p["cob"]) for p in n["pedidos"] if p.get("cob") and (ligar if p["n"] == num else p.get("ligado"))]
+    return sorted(linhas, key=lambda x: x[0])
+
+
+def _marca(num) -> int:
+    return int.from_bytes(hashlib.blake2b(str(num).encode(), digest_size=6).digest(), "big")
+
+
+def _valendo(n: dict, menos=None) -> int:
+    """Um número que resume quais pedidos valem agora, sem contar `menos`."""
+    soma = int(n.get("podado") or 0)
+    for p in n["pedidos"]:
+        if p.get("ligado") and p["n"] != menos:
+            soma ^= _marca(p["n"])
+    return soma
+
+
+def _acertar(n: dict, c: dict, num: int, ligar: bool) -> None:
+    """Deixa aparecendo só o que os pedidos que valem mandam. Quase sempre não há nada a acertar."""
+    linhas = _cob_valendo(n, num, ligar)
+    if linhas is None:
+        return
+    if not n.get("podado") and not any(ligar if p["n"] == num else p.get("ligado") for p in n["pedidos"]):
+        n["trechos"] = copy.deepcopy(n["base"])          # nada vale mais: o vídeo é o do começo
+        return
+    quer = {}
+    for t in n["base"]:
+        quer.setdefault((t["video"], _copia(t)), []).append([t["inicio"], t["fim"]])
+    for _, cob in linhas:
+        for vid, copia, sinal, a, b in cob:
+            fx = quer.get((vid, copia), [])
+            quer[(vid, copia)] = _uniao([*fx, [a, b]]) if sinal > 0 else _menos(fx, [[a, b]])
+    for volta in (1, 2):                    # 2ª volta: tirar o que sobra pode levar junto uma lasca que devia ficar
+        for (vid, copia), fx in quer.items():
+            for a, b in _menos(fx, _cobre(n, vid, copia)):
+                c["inv"] += _por_faixa(n, vid, copia, a, b, {})
+        if volta == 2:
+            return
+        mexeu = False
+        for vid, copia in dict.fromkeys((t["video"], _copia(t)) for t in n["trechos"]):
+            for a, b in _menos(_cobre(n, vid, copia), quer.get((vid, copia), [])):
+                for t in familia(n, vid, copia):
+                    if len(n["trechos"]) == 1 and t["inicio"] >= a - _PERTO and t["fim"] <= b + _PERTO:
+                        continue            # nunca deixa o projeto sem nenhum pedaço
+                    inv = _tirar_faixa(n, t, a, b)
+                    if inv:
+                        c["inv"].append(inv)
+                        mexeu = True
+        if not mexeu:
+            return
+
+
 _APLICAR = {
     "texto.inserir": _ap_texto, "texto.mudar": _ap_item_mudar, "efeito.inserir": _ap_efeito, "efeito.mudar": _ap_item_mudar,
     "midia.inserir": _ap_midia, "midia.mudar": _ap_item_mudar, "item.mover": _ap_item_mudar, "item.ligar": _ap_ligar,
@@ -1625,7 +1734,10 @@ def _diferencas(antes: dict, depois: dict) -> list:
     for nome in LISTAS:
         a = {o["id"]: (k, o) for k, o in enumerate(_lista(antes, nome))}
         d = {o["id"]: o for o in _lista(depois, nome)}
-        out += [{"op": "_tirar", "lista": nome, "id": i} for i in d if i not in a]
+        for i in d:
+            if i not in a:
+                ficam = [j for j, o in d.items() if j in a and i in _linhagem(o)]
+                out.append({"op": "_tirar", "lista": nome, "id": i, **({"ficam": ficam} if ficam else {})})
         out += [{"op": "_por", "lista": nome, "obj": copy.deepcopy(o), "pos": k} for i, (k, o) in a.items() if i not in d]
         for i, (_, o) in a.items():
             campos = _campos_diferentes(o, d[i], ("trecho",) if nome == "itens" and o.get("tipo") != "transicao" else ()) \
@@ -1640,15 +1752,18 @@ def _diferencas(antes: dict, depois: dict) -> list:
     return out
 
 
-def executar(proj: dict, ops: list, por: str = "mao", pedido: int | None = None, interno: bool = False) -> dict:
+def executar(proj: dict, ops: list, por: str = "mao", pedido: int | None = None, interno: bool = False,
+             ligar: bool | None = None, mesmos: bool = False) -> dict:
     """Aplica uma lista de operações. Uma recusada não atrapalha as outras.
     -> {"projeto", "inversas", "recusadas": [{"i", "motivo"}], "avisos": [{"i", "texto"}], "feitas": [operações arrumadas],
-        "alvos": [ids tocados]}"""
+        "alvos": [ids tocados], "cob": o que foi pedido para tirar e devolver do vídeo}
+    `interno`, `ligar` e `mesmos` são do desfazer e do refazer: `ligar` diz se o `pedido` passa a valer; `mesmos`, se os
+    outros pedidos que valem são os mesmos de quando as inversas foram feitas (aí, voltando exato, não há o que acertar)."""
     antes = completar(copiar(proj))
     n = copiar(antes)
-    feitas, recusadas, avisos, pilha = [], [], [], []
+    feitas, recusadas, avisos, pilha, cob, exato = [], [], [], [], [], True
     for i, op in enumerate(ops if isinstance(ops, list) else []):
-        c = {"por": por, "pedido": pedido, "inv": []}
+        c = {"por": por, "pedido": pedido, "inv": [], "cob": cob}
         nome = op.get("op") if isinstance(op, dict) else None
         if interno and nome in _INTERNAS:
             _INTERNAS[nome](n, op, c)
@@ -1664,6 +1779,11 @@ def executar(proj: dict, ops: list, por: str = "mao", pedido: int | None = None,
             feitas.append(copy.deepcopy(x))
             _APLICAR[nome](n, x, c)
         pilha.append(c["inv"])
+        exato = exato and c.get("exato", True)
+    if ligar is not None and not (mesmos and exato):
+        c = {"inv": []}
+        _acertar(n, c, pedido, ligar)
+        pilha.append(c["inv"])
     _apontar(n)
     dif = _diferencas(antes, n)
     inversas = dif + _dif_trechos(antes["trechos"], n["trechos"], [x for inv in reversed(pilha) for x in reversed(inv)])
@@ -1671,7 +1791,7 @@ def executar(proj: dict, ops: list, por: str = "mao", pedido: int | None = None,
     velhos = {t["id"]: t for t in antes["trechos"]}
     alvos += [t["id"] for t in n["trechos"] if velhos.get(t["id"]) != t]
     return {"projeto": n, "inversas": inversas, "recusadas": recusadas, "avisos": avisos, "feitas": feitas,
-            "alvos": list(dict.fromkeys(alvos))}
+            "alvos": list(dict.fromkeys(alvos)), "cob": cob}
 
 
 def aplicar(proj: dict, ops: list, por: str = "mao") -> tuple:
@@ -1852,9 +1972,9 @@ def _comprimir(inversas: list) -> list:
 
 
 def registrar(proj: dict, ops: list, por: str = "mao", frase_pedida: str = "", resumo: str = "", uid: str = "", quando: str = "",
-              grupo: str | None = None, estado: str = "aplicado") -> dict:
+              grupo: str | None = None, estado: str = "aplicado", motivo: str = "") -> dict:
     """Aplica e guarda como um pedido da lista "O que eu pedi". Mesmo `uid` de novo não aplica duas vezes.
-    `grupo`: gestos seguidos do mesmo controle (arrastar, digitar) viram um pedido só.
+    `grupo`: gestos seguidos do mesmo controle (arrastar, digitar) viram um pedido só. `motivo`: por que o app sugeriu.
     -> {"projeto", "pedido": o pedido ou None (nada entrou), "recusadas", "avisos"}"""
     base = completar(copiar(proj))
     if uid and uid in base["uids"]:
@@ -1863,6 +1983,8 @@ def registrar(proj: dict, ops: list, por: str = "mao", frase_pedida: str = "", r
     ult = base["pedidos"][-1] if base["pedidos"] else None
     junta = bool(grupo and ult and ult.get("grupo") == grupo and ult["por"] == por and ult["estado"] == "aplicado" and not base["refazer"])
     n = ult["n"] if junta else int(base["prox"].get("n") or max([p["n"] for p in base["pedidos"]] + [0]) + 1)
+    if "base" not in base and not base["pedidos"]:
+        base["base"] = copy.deepcopy(base["trechos"])    # o vídeo antes do primeiro pedido
     r = executar(base, ops, por, n)
     novo = r["projeto"]
     if not r["feitas"] and estado == "aplicado":
@@ -1871,14 +1993,17 @@ def registrar(proj: dict, ops: list, por: str = "mao", frase_pedida: str = "", r
         ped = novo["pedidos"][-1] = dict(novo["pedidos"][-1])
         ped["inversas"] = _comprimir(r["inversas"] + ped["inversas"])
         ped["alvos"] = list(dict.fromkeys(ped["alvos"] + r["alvos"]))
+        ped["cob"] = ped.get("cob", []) + r["cob"]
         ped["resumo"] = resumo or ped["resumo"]
         ped["quando"] = quando or ped["quando"]
     else:
         novo["prox"]["n"] = n + 1
         ped = {"n": n, "uid": uid, "quando": quando, "por": por, "frase": frase_pedida, "resumo": resumo or resumir(r["feitas"], base),
-               "estado": estado, "ligado": estado == "aplicado", "alvos": r["alvos"], "ops": r["feitas"], "inversas": r["inversas"]}
-        if grupo:
-            ped["grupo"] = grupo
+               "estado": estado, "ligado": estado == "aplicado", "alvos": r["alvos"], "ops": r["feitas"], "inversas": r["inversas"],
+               "com": _valendo(base)}
+        for k, v in (("cob", r["cob"]), ("grupo", grupo), ("motivo", limpar_texto(motivo, 1)[:120])):
+            if v:
+                ped[k] = v
         novo["pedidos"].append(ped)
         novo["refazer"] = []
     if uid:
@@ -1891,24 +2016,37 @@ def registrar(proj: dict, ops: list, por: str = "mao", frase_pedida: str = "", r
 
 
 def _podar(n: dict) -> None:
+    """Guarda só os últimos pedidos (os velhos feitos à mão saem primeiro). O que eles cortaram continua valendo."""
     sobra = len(n["pedidos"]) - MAX_PEDIDOS
-    for p in [p for p in n["pedidos"][:-50] if p["por"] == "mao"][:max(0, sobra)] if sobra > 0 else []:
+    if sobra <= 0:
+        return
+    fora = [p for p in n["pedidos"][:-50] if p["por"] == "mao"][:sobra]
+    fora += [p for p in n["pedidos"] if p not in fora][:sobra - len(fora)]
+    for p in fora:
         n["pedidos"].remove(p)
-    if len(n["pedidos"]) > MAX_PEDIDOS:
-        n["pedidos"] = n["pedidos"][-MAX_PEDIDOS:]
+        if p.get("ligado"):
+            n["podado"] = int(n.get("podado") or 0) ^ _marca(p["n"])
+            if p.get("cob"):
+                n.setdefault("cob_velha", []).append([p["n"], p["cob"]])
 
 
 def _virar(proj: dict, n: int, ligar: bool) -> dict:
     ped = next((p for p in proj.get("pedidos") or [] if p["n"] == n), None)
     if not ped or ped["estado"] not in ("aplicado", "desfeito") or ped["ligado"] == ligar:
         raise Recusa("Não há nada para " + ("refazer." if ligar else "desfazer."))
-    r = executar(proj, ped["inversas"], "app", n, interno=True)
+    outros = _valendo(proj, n)
+    r = executar(proj, ped["inversas"], "app", n, interno=True, ligar=ligar, mesmos=ped.get("com") == outros)
     novo = r["projeto"]
     k = next(k for k, p in enumerate(novo["pedidos"]) if p["n"] == n)
-    ped = novo["pedidos"][k] = {**ped, "inversas": r["inversas"], "ligado": ligar, "estado": "aplicado" if ligar else "desfeito"}
+    ped = novo["pedidos"][k] = {**ped, "inversas": r["inversas"], "ligado": ligar, "estado": "aplicado" if ligar else "desfeito",
+                                "com": outros}
     novo["refazer"] = [k for k in novo["refazer"] if k != n] + ([] if ligar else [n])
     novo["rev"] = int(novo.get("rev") or 0) + 1
-    return {"projeto": novo, "pedido": ped, "recusadas": [], "avisos": []}
+    avisos = []
+    if any(c[2] < 0 for c in ped.get("cob") or []) and novo["trechos"] == proj["trechos"]:
+        avisos = [{"i": 0, "texto": "Essa parte já estava fora por causa de outro corte." if ligar else
+                   "Essa parte continua fora: outro corte passa por cima dela."}]
+    return {"projeto": novo, "pedido": ped, "recusadas": [], "avisos": avisos}
 
 
 def desfazer(proj: dict, n: int | None = None) -> dict:
@@ -1931,6 +2069,6 @@ def refazer(proj: dict, n: int | None = None) -> dict:
 
 def publico(proj: dict) -> dict:
     """O projeto como a tela recebe: sem o miolo dos pedidos (ops, inversas) e sem as anotações internas."""
-    p = {k: v for k, v in proj.items() if k not in ("uids", "tmps", "prox")}
-    p["pedidos"] = [{k: v for k, v in x.items() if k not in ("ops", "inversas")} for x in proj.get("pedidos") or []]
+    p = {k: v for k, v in proj.items() if k not in ("uids", "tmps", "prox", "base", "cob_velha", "podado")}
+    p["pedidos"] = [{k: v for k, v in x.items() if k not in ("ops", "inversas", "cob", "com")} for x in proj.get("pedidos") or []]
     return p

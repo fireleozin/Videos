@@ -66,9 +66,91 @@ def test_cortes_que_se_encostam_e_se_cruzam():
     p = ops.registrar(proj(), [cortar("V1", 30, 40)])["projeto"]
     p = ops.registrar(p, [cortar("V1", 35, 50)])["projeto"]         # só 40-50 é novo
     assert pedacos(p)[:2] == [("V1", 0.0, 30.0), ("V1", 50.0, 120.0)]
-    p = ops.desfazer(p, 1)["projeto"]                               # devolve 30-40; 40-50 continua cortado
-    assert pedacos(p)[:2] == [("V1", 0.0, 40.0), ("V1", 50.0, 120.0)]
+    p = ops.desfazer(p, 1)["projeto"]                               # vale o que o 2 pediu: 35-50 continua fora
+    assert pedacos(p)[:2] == [("V1", 0.0, 35.0), ("V1", 50.0, 120.0)]
     assert ops.desfazer(p, 2)["projeto"]["trechos"] == proj()["trechos"]
+
+
+def test_desfazer_corte_pequeno_dentro_de_um_maior_nao_abre_clarao():
+    p = ops.registrar(proj(), [cortar("V1", 50, 50.4)])["projeto"]
+    p = ops.registrar(p, [cortar("V1", 40, 60)])["projeto"]
+    r = ops.desfazer(p, 1)
+    assert pedacos(r["projeto"])[:2] == [("V1", 0.0, 40.0), ("V1", 60.0, 120.0)] and "outro corte" in r["avisos"][0]["texto"]
+    p = ops.desfazer(r["projeto"], 2)["projeto"]                    # e o grande, desfeito, traz tudo de volta
+    assert p["trechos"] == proj()["trechos"]
+    p = ops.refazer(p, 1)["projeto"]
+    assert pedacos(p)[:2] == [("V1", 0.0, 50.0), ("V1", 50.4, 120.0)]
+    assert not ops.desfazer(p, 1)["avisos"]
+
+
+def test_lasca_entre_cortes_desfeitos_fora_de_ordem_nao_se_perde():
+    p = proj()
+    for a, b in ((25.707, 32.707), (12.757, 32.757), (14.36, 34.36)):       # 32,707-32,757 só o segundo tira
+        p = ops.registrar(p, [cortar("V2", a, b)])["projeto"]
+    for n in (2, 1, 3):
+        p = ops.desfazer(p, n)["projeto"]
+    assert p["trechos"] == proj()["trechos"]
+
+
+def test_desfazer_o_aparar_depois_de_outro_corte_no_mesmo_pedaco():
+    p = ops.registrar(proj(), [{"op": "trecho.aparar", "trecho": "t1", "inicio": 20, "fim": 100}])["projeto"]
+    p = ops.registrar(p, [cortar("V1", 60, 70)])["projeto"]
+    p = ops.registrar(p, [cortar("V1", 15, 25)])["projeto"]
+    p = ops.desfazer(p, 1)["projeto"]
+    assert pedacos(p)[:3] == [("V1", 0.0, 15.0), ("V1", 25.0, 60.0), ("V1", 70.0, 120.0)]
+
+
+def test_desfazer_o_devolver_e_o_corte_em_qualquer_ordem():
+    p = ops.registrar(proj(), [cortar("V1", 30, 40)])["projeto"]
+    p = ops.registrar(p, [{"op": "trecho.devolver", "video": "V1", "inicio": 33, "fim": 36}])["projeto"]
+    q = ops.desfazer(p, 1)["projeto"]                               # sem o corte, não falta nada
+    assert q["trechos"] == proj()["trechos"] and ops.desfazer(q, 2)["projeto"]["trechos"] == proj()["trechos"]
+    q = ops.desfazer(ops.desfazer(p, 2)["projeto"], 1)["projeto"]
+    assert q["trechos"] == proj()["trechos"]
+
+
+def test_refazer_apagar_nao_leva_o_que_ja_estava_separado():
+    """Apagar a metade da esquerda de uma velocidade dividida, desfazer e refazer: a da direita fica."""
+    p = ops.registrar(proj(), [{"op": "efeito.inserir", "tipo": "velocidade", "velocidade": 4, "video": "V1", "inicio": 10, "fim": 40}])["projeto"]
+    p = ops.registrar(p, [{"op": "efeito.inserir", "tipo": "velocidade", "velocidade": 0.5, "video": "V1", "inicio": 20, "fim": 30}])["projeto"]
+    assert [i["id"] for i in p["itens"]] == ["i1", "i2", "i3"] and p["itens"][1]["parte_de"] == "i1"
+    p = ops.registrar(p, [{"op": "item.apagar", "id": "i1"}])["projeto"]
+    q = ops.refazer(ops.desfazer(p)["projeto"])["projeto"]
+    assert [i["id"] for i in q["itens"]] == ["i2", "i3"]
+    assert [i["id"] for i in ops.desfazer(p, 1)["projeto"]["itens"]] == ["i3"]       # mas desfazer a inserção leva a metade
+
+
+def test_neto_sai_com_o_avo_mesmo_sem_o_pai():
+    vel = {"op": "efeito.inserir", "tipo": "velocidade", "video": "V1"}
+    p = ops.registrar(proj(), [{**vel, "velocidade": 4, "inicio": 10, "fim": 60}])["projeto"]
+    p = ops.registrar(p, [{**vel, "velocidade": 0.5, "inicio": 20, "fim": 30}])["projeto"]          # i1 | i2 (de i1)
+    p = ops.registrar(p, [{**vel, "velocidade": 2, "inicio": 40, "fim": 50}])["projeto"]            # i2 | i4 (de i2)
+    neto = next(i for i in p["itens"] if i["inicio"] == 50)
+    p = ops.registrar(p, [{"op": "item.apagar", "id": neto["parte_de"]}])["projeto"]
+    p = ops.desfazer(p, 1)["projeto"]
+    assert {i["velocidade"] for i in p["itens"]} == {0.5, 2}
+
+
+def test_copias_desfeitas_nao_se_misturam():
+    cop = {"op": "trecho.copiar", "video": "V3", "inicio": 0, "fim": 5, "antes_de": None}
+    p = ops.desfazer(ops.registrar(proj(), [cop])["projeto"])["projeto"]
+    p = ops.registrar(p, [{**cop, "inicio": 3, "fim": 9}])["projeto"]
+    p = ops.refazer(p, 1)["projeto"]
+    assert len({t.get("copia") for t in p["trechos"] if t.get("copia")}) == 2
+    p = ops.desfazer(p, 1)["projeto"]
+    assert [x[1:] for x in pedacos(p) if x[0] == "V3"] == [(0.0, 30.0), (3.0, 9.0)]
+
+
+def test_pedido_antigo_que_saiu_da_lista_continua_valendo(monkeypatch):
+    monkeypatch.setattr(ops, "MAX_PEDIDOS", 60)
+    p = ops.registrar(proj(), [cortar("V1", 30, 40)])["projeto"]
+    for k in range(70):
+        p = ops.registrar(p, [texto(str(k), a=1 + k / 10)])["projeto"]
+    assert p["pedidos"][0]["n"] > 1 and len(p["pedidos"]) == 60
+    p = ops.registrar(p, [cortar("V1", 35, 50)])["projeto"]
+    while any(x["ligado"] for x in p["pedidos"]):
+        p = ops.desfazer(p)["projeto"]
+    assert pedacos(p)[:2] == [("V1", 0.0, 30.0), ("V1", 40.0, 120.0)]
 
 
 def test_corte_da_ponta_e_do_video_inteiro_volta_no_lugar():
@@ -354,7 +436,7 @@ def test_resumo_de_toda_operacao_sem_termo_tecnico():
 # ------------------------------------------------------------------------------------------------ pedidos
 def limpo(p):
     """O que a pessoa vê do projeto: sem contadores nem histórico."""
-    q = {k: v for k, v in p.items() if k not in ("prox", "tmps", "uids", "pedidos", "refazer", "rev")}
+    q = {k: v for k, v in p.items() if k not in ("prox", "tmps", "uids", "pedidos", "refazer", "rev", "base", "cob_velha", "podado")}
     return json.loads(json.dumps(q, sort_keys=True))
 
 
@@ -381,7 +463,7 @@ def test_refazer_acaba_quando_ha_pedido_novo():
     p = ops.registrar(p, [texto("C")])["projeto"]
     with pytest.raises(ops.Recusa):
         ops.refazer(p)
-    assert [i["texto"] for i in ops.refazer(p, 2)["projeto"]["itens"]] == ["A", "C", "B"] or True
+    assert sorted(i["texto"] for i in ops.refazer(p, 2)["projeto"]["itens"]) == ["A", "B", "C"]      # pela lista ainda dá
     with pytest.raises(ops.Recusa):
         ops.desfazer(proj())
 
@@ -397,8 +479,18 @@ def test_campo_mudado_depois_nao_volta():
 
 
 def test_publico_nao_leva_as_anotacoes():
-    p = ops.publico(ops.registrar(proj(), [texto(tmp="tmp-1")], uid="u")["projeto"])
-    assert not {"uids", "tmps", "prox"} & set(p) and not {"inversas", "ops"} & set(p["pedidos"][0]) and p["pedidos"][0]["resumo"]
+    p = ops.publico(ops.registrar(proj(), [texto(tmp="tmp-1"), cortar("V1", 5, 9)], uid="u")["projeto"])
+    assert not {"uids", "tmps", "prox", "base", "podado"} & set(p) and p["pedidos"][0]["resumo"]
+    assert not {"inversas", "ops", "cob", "com"} & set(p["pedidos"][0])
+
+
+def test_sugestao_guarda_o_motivo_e_o_grupo():
+    ideia = {**texto(), "por": "sugestao", "motivo": "Falou quanto ganhou", "grupo": "sg1"}
+    r = ops.registrar(proj(), [ideia], por="sugestao", motivo=ideia["motivo"])
+    it = r["projeto"]["itens"][0]
+    assert (it["por"], it["motivo"], it["grupo"]) == ("sugestao", "Falou quanto ganhou", "sg1") and r["pedido"]["motivo"]
+    copia = faz(r["projeto"], {"op": "item.copiar", "id": "i1", "video": "V1", "inicio": 50})["itens"][1]
+    assert not {"motivo", "grupo"} & set(copia)
 
 
 # ------------------------------------------------------------------------------------------------ acaso
@@ -514,6 +606,67 @@ def test_acaso_so_cortes_em_qualquer_ordem_devolve_tudo(semente):
         assert all(a[0] != b[0] or a[2] <= b[1] for a, b in zip(pedacos(p), pedacos(p)[1:]))      # nem repetido
     assert round(ops.visivel(p), 2) == 210.5
     assert sorted(pedacos(p)) == [("V1", 0.0, 120.0), ("V2", 0.0, 60.5), ("V3", 0.0, 30.0)]
+
+
+def _mostra(p, vid):
+    return ops._cobre(p, vid, 0)
+
+
+def _longe(A, B) -> list:
+    """Diferenças entre dois jeitos de mostrar o vídeo, fora as lascas que saem junto com um corte."""
+    return [x for x in ops._menos(A, B) + ops._menos(B, A) if x[1] - x[0] >= ops.MIN_PEDACO + 0.002]
+
+
+@pytest.mark.parametrize("semente", range(40))
+def test_acaso_desfazer_e_como_se_nunca_tivesse_existido(semente):
+    """Cortes e devoluções, ligados e desligados em ordem sorteada: aparece o mesmo que num projeto feito só com os que valem."""
+    rng = random.Random(3000 + semente)
+    p, feitas = proj(), {}
+    for _ in range(16):
+        v = rng.choice(VIDEOS[:2])                                   # o V3 fica inteiro: nunca falta pedaço
+        a = round(rng.uniform(0, v["dur"] - 1), 3)
+        op = {**cortar(v["id"], a, round(a + rng.choice([0.4, 2, 7, 20]), 3)), "op": rng.choice(["trecho.cortar"] * 3 + ["trecho.devolver"])}
+        r = ops.registrar(p, [op])
+        if r["pedido"]:
+            p = r["projeto"]
+            feitas[r["pedido"]["n"]] = op
+    for _ in range(40):
+        n = rng.choice(list(feitas))
+        x = next(x for x in p["pedidos"] if x["n"] == n)
+        p = (ops.desfazer if x["ligado"] else ops.refazer)(p, n)["projeto"]
+        _confere(p)
+        limpo_ = proj()
+        for x in p["pedidos"]:
+            if x["ligado"]:
+                limpo_ = ops.registrar(limpo_, [feitas[x["n"]]])["projeto"]
+        for v in VIDEOS:
+            assert not _longe(_mostra(p, v["id"]), _mostra(limpo_, v["id"])), (n, v["id"], _mostra(p, v["id"]), _mostra(limpo_, v["id"]))
+        assert pedacos(p) == sorted(pedacos(p))
+
+
+@pytest.mark.parametrize("semente", range(40))
+def test_acaso_nada_se_perde_sem_ninguem_ter_pedido(semente):
+    """Com dividir, mover, aparar e copiar no meio: some do vídeo só o que um pedido que vale mandou tirar."""
+    rng = random.Random(4000 + semente)
+    p = proj()
+    for _ in range(30):
+        t = rng.choice(p["trechos"])
+        a = round(rng.uniform(t["inicio"], t["fim"]), 3)
+        b = round(a + rng.choice([0.4, 2, 7, 20]), 3)
+        r = ops.registrar(p, [rng.choice([
+            cortar(t["video"], a, b), cortar(t["video"], a, b, trecho=t["id"]), {**cortar(t["video"], a, b), "op": "trecho.devolver"},
+            {"op": "trecho.dividir", "trecho": t["id"], "em": a}, {"op": "trecho.aparar", "trecho": t["id"], rng.choice(["inicio", "fim"]): a},
+            {"op": "trecho.mover", "trecho": t["id"], "antes_de": rng.choice(p["trechos"])["id"]},
+            {"op": "trecho.copiar", "trecho": t["id"], "antes_de": None}])])
+        p = r["projeto"] if r["pedido"] else p
+    for _ in range(40):
+        x = rng.choice(p["pedidos"])
+        p = (ops.desfazer if x["ligado"] else ops.refazer)(p, x["n"])["projeto"]
+        _confere(p)
+        for v in VIDEOS:
+            tirados = [[a, b] for y in p["pedidos"] if y["ligado"] for vid, cop, s, a, b in y.get("cob", []) if s < 0 and (vid, cop) == (v["id"], 0)]
+            perdido = [f for f in ops._menos([[0.0, v["dur"]]], _mostra(p, v["id"]) + tirados) if f[1] - f[0] >= ops.MIN_PEDACO]
+            assert not perdido, (x["n"], v["id"], perdido)
 
 
 def test_modulo_e_python_puro():

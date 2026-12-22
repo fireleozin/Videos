@@ -218,7 +218,12 @@ Está em `cortes_app/destaq/ops.py`. Só acrescenta ao que já estava combinado,
 - **`legenda.trocar`:** `de` guarda sempre o que a fala transcreveu, mesmo na correção da correção.
 - **`regra.definir` de `legenda.dinheiro`** soma ao que já havia ("deixa azul" não desliga o "R$"). `nos_cortes` pode vir junto.
 - **`id` provisório:** mande `tmp:"tmp-…"` na operação que cria; depois disso o servidor aceita o `tmp-…` no lugar do id.
-- O projeto que a tela recebe vem sem `ops` nem `inversas` dentro de `pedidos` (só o que a lista mostra) e sem `prox`.
+- **Desfazer um corte antigo** deixa o vídeo como se ele nunca tivesse existido: o que os outros pedidos mandaram tirar
+  continua fora, mesmo que dois cortes se cruzem. Se não muda nada (um corte maior passa por cima), a resposta traz um aviso.
+- **`motivo`** (até 120 letras) nos itens inseridos e no pedido: por que o app sugeriu. `por` dentro da operação é ignorado:
+  vale o `por` de quem mandou o pedido.
+- O projeto que a tela recebe vem sem `ops`, `inversas`, `cob` nem `com` dentro de `pedidos` (só o que a lista mostra) e sem
+  `prox`, `tmps`, `uids`, `base`, `cob_velha` e `podado`: são anotações do servidor.
 
 ## 7. Resposta do chat
 
