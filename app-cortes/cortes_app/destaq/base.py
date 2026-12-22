@@ -666,10 +666,11 @@ def _para_a_legenda(enq: dict) -> None:
 
 
 def recusou(corte: dict, video: str, modo: str, usou: bool) -> bool:
-    """O render montou este trecho sem o enquadramento gravado, ou com outro pedido de layout?"""
+    """O render montou este trecho sem o enquadramento gravado, ou com outro pedido de layout? (Só conta o gravado por este
+    módulo, com `decisoes`: quem trouxe só "planos" e "rostos" quer a legenda neles.)"""
     b = corte["base"].get(video) if isinstance(corte.get("base"), dict) else None
     e = b.get("enquadramento") if isinstance(b, dict) else None
-    return bool(e) and not usou and (not isinstance(e, dict) or e.get("modo", modo) != modo or modo in ("auto", "rosto", "duplo"))
+    return isinstance(e, dict) and "decisoes" in e and not usou and (e.get("modo", modo) != modo or modo in ("auto", "rosto", "duplo"))
 
 
 def sem_recusados(corte: dict, recusados: dict) -> dict:
