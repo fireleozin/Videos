@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 
 from . import config, editor_render, efeitos, legendas, midia, pausas, privacidade, ritmo, rostos, telafinal
-from .destaq import tempo
+from .destaq import efeitos_projeto, tempo
 
 FADE_PEDACO = 0.008       # microfade de áudio em cada emenda (evita o "clique")
 DUR_TELA_FINAL = 2.0
@@ -926,10 +926,12 @@ def _trechos_manter(corte: dict, trechos: list, videos: dict, transcricoes: dict
     """Trechos do projeto com a conta de tempo do Destaq Cut (destaq/tempo.py): cada um leva `_rel` (o que fica, em
     segundos na grade de quadros). As passadas (velocidade, pausa acelerada, replay) ficam em corte["_passadas"]."""
     pausas.gravar_emendas(corte, videos, transcricoes)
-    calc = tempo.calcular(dict(corte, trechos=[dict(t, id=t.get("id") or f"t{t['_oi'] + 1}") for t in trechos]),
-                          {v: (transcricoes.get(v) or {}).get("palavras") or [] for v in infos},
-                          {v: {"dur": i.duracao} for v, i in infos.items()}, fps)
+    base = dict(corte, trechos=[dict(t, id=t.get("id") or f"t{t['_oi'] + 1}") for t in trechos])
+    falas = {v: (transcricoes.get(v) or {}).get("palavras") or [] for v in infos}
+    durs = {v: {"dur": i.duracao} for v, i in infos.items()}
+    calc = tempo.calcular(base, falas, durs, fps)
     corte["_passadas"] = calc["passadas"]
+    efeitos_projeto.preparar(corte, calc, base, falas, durs)      # efeitos no lugar certo, com aviso do que ficou de fora
     out = []
     for p in tempo.trechos_do_render(calc):
         t = dict(trechos[p["k"]], inicio=p["a"], fim=p["b"], _rel=[(x / fps, y / fps) for x, y in p["rel"]])
@@ -2651,7 +2653,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                              "src_orig": src, "inf_orig": inf, "desfocado": src_uso != src,
                              "x_inicial": _x_inicial(pasta_trabalho / cmd_a) if modo == "rosto" else None,
                              "fixo": fixo, "cold": bool(t.get("_cold")), "cont": bool(t.get("_cont")),
-                             "oi": t.get("_oi"), **({"fade_emenda": FADE_EMENDA_MANTER} if manter else {}),
+                             "oi": t.get("_oi"), **({"fade_emenda": FADE_EMENDA_MANTER, "proj": corte["_proj"]} if manter else {}),
                              "frases": _inicios_de_frase(pedacos, palavras_vid, a) if palavras_vid else None,
                              "congela_fim": t.get("_congela") or (respiro_extra or None),
                              "tom_ambiente": _tom_ambiente(
@@ -3119,7 +3121,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     fade_final = None if usar_tela else total
 
     # ---------- efeitos sonoros e música (entram por cima da voz já limpa) ----------
-    mist = efeitos.Mistura(final_total)
+    mist = efeitos_projeto.mistura(corte, final_total, pasta_trabalho) if manter else efeitos.Mistura(final_total)
     if usar_sfx:
         eventos = [(tp, "ding") for tp, _ in popups_usados]   # emoji sem som: efeito demais vira "CapCut"
         chicotes = [x for x in info_trechos if x.get("trans") and x["trans"][0] == "chicote"]
@@ -3213,6 +3215,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             temp_saida, cfg, semente_musica,
             editor_render.mapear_faixas(corte.get("_pecas_tempo"), [(w[0], w[1]) for w in palavras]),
             final_total, pasta_trabalho, fade_final)
+    if manter:                           # músicas do projeto: cada uma no seu pedaço do vídeo final
+        musica_depois = efeitos_projeto.musicas_depois(temp_saida, corte, final_total, fade_final)
     # volume final conferido (-14 LUFS ±0,4, pico real ≤ -1,5 dBTP): os 5 cortes do lote ficam iguais
     prog(0.95, "Conferindo o volume")
     volume = _ajustar_loudness(temp_saida, pasta_trabalho, fade_final, final_total)
