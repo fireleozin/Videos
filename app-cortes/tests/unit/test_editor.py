@@ -270,6 +270,15 @@ def test_dois_palavroes_colados_sao_dois_bipes():
     assert er.garantir_palavroes(c, trs, {"bipe_palavrao": True}) == 0
 
 
+def test_palavrao_com_duracao_zero_ganha_um_bipe_so():
+    """O Whisper às vezes devolve a palavra com o começo igual ao fim: 4 chamadas davam 4 bipes iguais."""
+    trs = {"V1": {"palavras": [[1.0, 1.0, "caralho", 0.9], [1.0, 1.0, "porra", 0.9], [2.0, 2.03, "porra", 0.9], [3.0, 3.4, "porra", 0.9]]}}
+    c = {"trechos": [{"video": "V1", "inicio": 0.0, "fim": 5.0}]}
+    assert [er.garantir_palavroes(c, trs, {"bipe_palavrao": True}) for _ in range(4)] == [4, 0, 0, 0]
+    assert [(x["inicio"], x["fim"], x["texto"]) for x in c["ocultar"]] == [
+        (0.96, 1.04, "caralho"), (0.96, 1.04, "porra"), (1.96, 2.07, "porra"), (2.96, 3.44, "porra")]
+
+
 def test_palavrao_partido_pelo_comeco_do_trecho_tambem_ganha_bipe():
     """O corte começa no meio do palavrão: o resto dele saía sem bipe."""
     trs = {"V1": {"palavras": [[1.0, 1.5, "caralho", 0.9], [1.6, 1.9, "mano", 0.9]]}}

@@ -1633,15 +1633,15 @@ def escolher(videos: list, cfg: dict, sugestoes: list | None = None) -> list:
             tx["descricao"] = "UMA CONVERSA QUE EU NÃO ESPERAVA"
             if tema != "motorista":            # 1.7.4: a filha que conta a doença da mãe não é "ele me contou"
                 opcoes = [textos.reserva_livre(usados, textos.HISTORIAS_RESERVA)]
-                tx["descricao"] = "Manda pra quem precisa ouvir essa história"
+                tx["descricao"] = textos.descricao_livre(descricoes | titulos, historia=True)
         livres = [o for o in opcoes if o.lower() not in usados]               # dois cortes nunca com o mesmo gancho
         livres = livres or (opcoes if tema == "motorista" else [textos.reserva_livre(usados)])
         tx["gancho"], tx["alternativos"] = livres[0], [o for o in livres[1:3]]
         usados.add(tx["gancho"].lower())
         # descrição nunca igual ao título nem à de outro corte
         desc = tx["descricao"]
-        if norm(desc) == norm(tx["gancho"]) or norm(desc) in descricoes or norm(desc) in titulos \
-                or textos.GANCHO_RUIM.search(desc):
+        if (norm(desc) == norm(tx["gancho"]) or norm(desc) in descricoes or norm(desc) in titulos
+                or textos.GANCHO_RUIM.search(desc)) and (tema == "motorista" or not c.get("_privado")):
             # de uma FRASE COMPLETA do corte (nunca de um gancho cortado em 42 letras)
             inteiras = [d for d in textos.DESC_RESERVA.get(c.get("_frame") or "", []) if tema == "motorista"
                         and norm(d) not in descricoes and norm(d) not in titulos]
@@ -1659,8 +1659,9 @@ def escolher(videos: list, cfg: dict, sugestoes: list | None = None) -> list:
                          if norm(d) not in descricoes and norm(d) not in titulos]
             desc = inteiras[0] if inteiras else desc
             if norm(desc) == norm(tx["gancho"]) or norm(desc) in descricoes:
-                gancho_desc = tx["gancho"] + ": você já passou por isso?"
-                gancho_desc = gancho_desc.upper() if tema == "motorista" else gancho_desc
+                gancho_desc = (tx["gancho"] + ": você já passou por isso?").upper()
+                if tema != "motorista":        # 1.7.4: "Escuta só isso aqui: você já passou por isso?" não é frase de gente
+                    gancho_desc = textos.descricao_livre(descricoes | titulos | {norm(tx["gancho"])})
                 desc = gancho_desc if not c.get("arco") else desc
         descricoes.add(norm(desc))
         titulos.add(norm(tx["gancho"]))
@@ -2846,6 +2847,19 @@ _GENTE_TALVEZ = [re.compile(p) for p in (
     r"\b(?:[Oo]ntem|[Hh]oje|[Aa]manhã|[Aa]í|[Ee]ntão|[Dd]epois|[Qq]uando|[Qq]ue|[Ee]|[Mm]as|[Pp]orque|[Ss]e|[Aa]gora|"
     r"[Ee]nquanto) " + _NOME + r"(?= " + _VERBO_DE_ALGUEM + ")",
     r"\b(?:[Aa]nivers[áa]rio|[Cc]asa|[Cc]asamento|[Ff]esta|[Vv]ida|[Nn]ome|[Hh]ist[óo]ria) d[aoe] " + _NOME)]
+# "Eu briguei com Alana", "pra Alícia", "eu vi Augusto beijando": nome sem artigo (no Nordeste é o normal)
+_GENTE_SEM_ARTIGO = re.compile(
+    r"\b(?:com|sem|contra|sobre|entre|pra|para|por|que|e|vi|viu|chama|chamar|chamou|chamei|chamado|chamada|falei|disse|pedi|"
+    r"mandei|contei|conheci|encontrei|beijei|namorei) " + _NOME)
+# "Eu fui pra Itacaré", "a passagem de ônibus pra Sobral": é para onde se vai
+_RUMO = re.compile(r"\b(?:fui|foi|fomos|vou|vai|vamos|ir|indo|viaj\w+|mud(?:ei|ou|ar|amos)|passagem|voo|"
+                   r"[ôo]nibus|estrada|trem|caminho|excurs[ãa]o)(?: de [^\W\d_]+)? (?:pra|para|por) $", re.I)
+# "São Paulo", "Santa Catarina", "São José dos Campos": o nome aí é do lugar (ou do santo). Solto, é gente: "Paulo gastou tudo"
+_LUGAR_DE_SANTO = re.compile(
+    r"\b(?:[Ss][ãa]o|S\.) ?Paulo\b|\bs[ãa]o paulo\b|\bS[ÃA]O PAULO\b|\bSanto (?:André|Ant[ôo]nio|Amaro)\b|\bJoão Pessoa\b|\bBento Gonçalves\b|"
+    r"\bSão (?:Jos[ée]|Lu[íi]s|Jo[ãa]o|Bernardo|Caetano|Carlos|Gonçalo|Vicente|Sebastião|Pedro|Francisco|Jorge|Miguel|Gabriel|Mateus)\b|"
+    r"\bSanta (?:Catarina|Maria|Rita|Luzia|Cec[íi]lia|Teresa|Helena|Isabel|B[áa]rbara)\b")
+_MARCO_GENTE = re.compile(r"\bMarco\b(?! (?:Zero|Civil))")        # "Março" (o mês) tem cedilha
 # a 1ª palavra da frase sempre vem com maiúscula: só conta se alguém estiver sendo chamado ("Thor, foi você?") ou for quem
 # faz a ação ("Kevin chegou"), e não for palavra comum
 _GENTE_NO_COMECO = re.compile(r"^\W*" + _NOME + r"(?=,.{0,60}?\b(?:[Vv]ocê|[Cc]ê|[Tt]e|[Tt]u|[Cc]onta|[Vv]em|[Ff]ala|[Cc]alma|"
@@ -2875,7 +2889,15 @@ _NAO_E_GENTE = set(norm(
     "Disney Netflix Amazon Shopee YouTube Instagram TikTok WhatsApp Facebook Twitter Google Apple Samsung Galaxy Globo "
     "Nubank Pix Spotify Uno ChatGPT Claude Windows Android PlayStation Xbox Nintendo Minecraft Fortnite Roblox Free "
     "Corinthians Palmeiras Flamengo Fluminense Botafogo Vasco Grêmio Cruzeiro Atlético Athletico Internacional Seleção "
-    "Bíblia Internet Polícia Governo Senhora Mamãe Papai Vovó Vovô Israel").split()) \
+    "Bíblia Internet Polícia Governo Senhora Mamãe Papai Vovó Vovô Israel "
+    # sem artigo ("com Nutella", "pra Minas", "e Honda"): estados, capitais, países, comida, carro, loja
+    "Minas Goiás Rondônia Roraima Alagoas Sergipe Pernambuco Maceió Aracaju Teresina Cuiabá Macapá Palmas "
+    "Gramado Paraty Búzios Maragogi Jericoacoara Orlando Miami Paris Londres Lisboa Roma Madri Tóquio Dubai Portugal "
+    "Estados Unidos Rússia Coreia Austrália Irlanda Holanda Turquia Egito Marrocos Cuba "
+    "Nutella Nescau Toddy Oreo Danoninho Bombril Ninho Guaraná Coca Cola Pepsi Fanta Heineken Havaianas Tupperware "
+    "Fiat Ford Chevrolet Volkswagen Honda Toyota Hyundai Renault Nissan Jeep Yamaha Suzuki Kawasaki "
+    "Nike Adidas Puma Shein Mercado Livre Magalu Havan Ikea Xiaomi Motorola iPhone Telegram Twitch Excel Photoshop "
+    "Enem Inglês Português Espanhol Bluetooth Wi Fi Papai Noel Halloween").split()) \
     | {w for lugar in textos.LUGARES for w in norm(lugar).split()}
 
 
@@ -2891,20 +2913,29 @@ def _e_nome(w: str) -> bool:
     return raiz != n and any(raiz + fim in NOMES_COMUNS for fim in ("", "o", "a", "e"))
 
 
+def _proprios_do_canal(cfg: dict) -> set:
+    """As palavras que a pessoa liberou: o nome do canal, os nomes liberados e as palavras do canal (sem as listas do app)."""
+    hw = ((cfg.get("hotwords") or {}) if isinstance(cfg.get("hotwords"), dict) else {}).get(cfg.get("canal") or "", "")
+    nomes = [str(c.get("nome", "")) for c in cfg.get("canais") or [] if isinstance(c, dict) and c.get("id") == cfg.get("canal")]
+    nomes += [str(cfg.get("canal") or ""), str(cfg.get("nome_canal") or ""), str(hw)]
+    return {t for n in nomes for t in norm(_LUGAR_DE_SANTO.sub(" ", n)).split()} | {t for fr in _frases_liberadas(cfg) for t in fr}
+
+
 def _liberados_no_titulo(cfg: dict) -> set:
     return _excluidos_nome(cfg) | _NAO_E_GENTE | {t for fr in _frases_liberadas(cfg) for t in fr}
 
 
 def contexto_do_lote(transcricoes: list, cfg: dict) -> dict:
     """O que o lote inteiro diz sobre as palavras com maiúscula: `nomes` (gente, com certeza, em qualquer vídeo dele),
-    `assuntos` (aparece em 3 frases ou mais e ninguém tratou como gente: é o assunto do vídeo, como o Neymar num canal de
-    futebol) e `comuns` (palavras que também apareceram em minúscula, então não são nome)."""
+    `assuntos` (aparece em 3 frases ou mais e ninguém tratou como gente, num lote cheio de nomes: é o assunto do vídeo, como
+    o Neymar num canal de futebol) e `comuns` (palavras que também apareceram em minúscula, então não são nome)."""
     livre = cfg.get("cenas_encenadas") or cfg.get("ocultar_nomes") is False
-    nomes, ditos, vezes, comuns = set(), set(), {}, set()
+    nomes, ditos, vezes, comuns, n_falas = set(), set(), {}, set(), 0
     for tr in transcricoes:
         falas = [t for f in frases(tr, tema=None, neutro=True) for t in re.split(r"(?<=[.!?…])\s+", f["texto"])]
         if not livre:
             nomes |= _nomes_terceiros({"transcricao": tr}, cfg)
+        n_falas += len(falas)
         for t in falas:
             if not livre:
                 ditos |= {norm(m.group(1)) for rx in _GENTE_CERTA for m in rx.finditer(t)}
@@ -2912,7 +2943,11 @@ def contexto_do_lote(transcricoes: list, cfg: dict) -> dict:
             for w in {norm(m.group(1)) for m in re.finditer(r"(?<=\s)" + _NOME, t)}:
                 vezes[w] = vezes.get(w, 0) + 1
     nomes |= ditos - comuns - _liberados_no_titulo(cfg)          # "Pai do Céu" não proíbe a palavra "céu" no lote inteiro
-    return {"nomes": nomes, "comuns": comuns, "assuntos": {w for w, n in vezes.items() if n >= 3} - nomes}
+    # poucos nomes diferentes: quem se repete é a pessoa da história ("a Kethlen do apartamento de cima"), não o assunto.
+    # Canal de futebol, de anime ou de fofoca de famoso fala de muitos
+    outros = set(vezes) - nomes - comuns - _COMECOS_COMUNS - _liberados_no_titulo(cfg)
+    assuntos = {w for w, n in vezes.items() if n >= 3} - nomes if len(outros) >= max(4, 0.04 * n_falas) else set()
+    return {"nomes": nomes, "comuns": comuns, "assuntos": assuntos}
 
 
 def nivel_publico(texto: str, cfg: dict, lote: dict | None = None, palavrao: bool = False) -> int:
@@ -2931,6 +2966,10 @@ def nivel_publico(texto: str, cfg: dict, lote: dict | None = None, palavrao: boo
     if cfg.get("cenas_encenadas") or cfg.get("ocultar_nomes") is False:
         return 2
     liberados = _liberados_no_titulo(cfg)
+    texto = _LUGAR_DE_SANTO.sub(lambda m: next((f("Brasília") for f in (str.lower, str.upper) if f(m.group(0)) == m.group(0)),
+                                               "Brasília"), texto)
+    # "paulo" e "marco" só estão na lista por causa de "São Paulo" e de "março"
+    liberados = liberados - (({"paulo"} | ({"marco"} if _MARCO_GENTE.search(texto) else set())) - _proprios_do_canal(cfg))
     altas = [w for w in re.findall(r"[^\W\d_]+", texto) if w[:1].isupper()]
     certos = {norm(w) for w in altas if _e_nome(w)}
     certos |= {norm(m.group(1)) for rx in _GENTE_CERTA for m in rx.finditer(texto)}
@@ -2942,6 +2981,8 @@ def nivel_publico(texto: str, cfg: dict, lote: dict | None = None, palavrao: boo
         return 0
     livres = liberados | (lote.get("assuntos") or set())
     talvez = {norm(m.group(1)) for rx in _GENTE_TALVEZ for m in rx.finditer(texto)}
+    talvez |= {norm(m.group(1)) for m in _GENTE_SEM_ARTIGO.finditer(texto)
+               if not _RUMO.search(texto[max(0, m.start(1) - 40):m.start(1)])} - _COMECOS_COMUNS - (lote.get("comuns") or set())
     if primeira and primeira not in _COMECOS_COMUNS | (lote.get("comuns") or set()) and not _CARA_DE_VERBO.search(primeira) \
             and not PALAVRAO.search(primeira):
         talvez.add(primeira)
@@ -3017,7 +3058,7 @@ def nome_de_capitulo(falas: list, limite: int = 40) -> str:
     def curto(t):
         """O nome, ou "" quando só daria para cortar deixando a ideia no ar."""
         g, corte = textos._recortar(t, limite)
-        return "" if corte == "quebrada" else g.rstrip("!.,;: ")
+        return "" if corte == "quebrada" else g.rstrip("!.,;:… ")          # nome curto de lista: sem as reticências
 
     tab = tabela_lex(None)
     melhor, nota, plano, comeco = "", 0.0, "", ""

@@ -1790,7 +1790,7 @@ def salvar_hashtags(canal: str, d: dict = Body(...)):
 def _nome_ok(nome) -> str:
     nome = " ".join(str(nome or "").split())[:40]
     if not re.fullmatch(r"[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ' -]{1,39}", nome):
-        erro(400, "Nome inválido.")
+        erro(400, "Use só letras, sem número nem símbolo. Ex.: Marlene")
     return nome
 
 

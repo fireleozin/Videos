@@ -234,7 +234,7 @@ def test_canal_que_ja_existe_nao_muda(app_isolado, cliente):
     na_tela = {"nome": "", "arroba": "", "marca_dagua": "", "tela_final": False}
     assert cliente.get("/api/canais").json()["canais"][0]["identidade"] == na_tela
     assert cliente.get("/api/config").json()["canais"][0]["identidade"] == na_tela
-    cliente.put("/api/canais/danilo", json={"nome": "Danilo P."})
+    cliente.put("/api/canais/danilo", json={"nome": "Danilo", "lote": {"cortes": 5}})       # salvou sem trocar o nome
     cliente.put("/api/config", json=cliente.get("/api/config").json())                      # a página salva tudo de volta
     cfg = config.carregar()
     assert cfg["canais"][0]["identidade"] == velha and canais.aplicar(cfg, "danilo")["marca_dagua"] == "SEU CANAL"
@@ -304,7 +304,104 @@ def test_nome_vazio_nao_desenha_nada(app_isolado, tmp_path):
     assert config.aparencia(cfg)["marca_dagua"]["texto"] == ""
 
 
+# ---- renomear o canal: "Viagens da Lulia" corrigido para "Viagens da Júlia" continuava "Lulia" no vídeo
+def _renomear(cliente, cid: str, nome: str) -> dict:
+    r = cliente.put(f"/api/canais/{cid}", json={"nome": nome})
+    assert r.status_code == 200, r.text
+    return r.json()["identidade"]
+
+
+def test_renomear_leva_o_nome_no_video_e_a_marca(novo):
+    cid = novo.post("/api/canais", json={"nome": "Viagens da Lulia"}).json()["id"]
+    guardada = config.DADOS / "tela_final_sobreposicao.png"
+    guardada.write_bytes(b"velha")
+    i = _renomear(novo, cid, "Viagens da Júlia")
+    assert (i["nome"], i["marca_dagua"], i["arroba"]) == ("Viagens da Júlia", "Viagens da Júlia", "")
+    assert not guardada.exists()                                             # a tela final é refeita com o nome novo
+    assert canais.aplicar(config.carregar(), cid)["nome_canal"] == "Viagens da Júlia"
+    ap = novo.get(f"/api/aparencia?canal={cid}").json()
+    assert ap["identidade"]["nome"] == ap["marca_dagua"]["texto"] == "Viagens da Júlia"
+
+
+def test_renomear_nao_mexe_no_texto_que_a_pessoa_escreveu(novo):
+    cid = novo.post("/api/canais", json={"nome": "Viagens da Lulia"}).json()["id"]
+    novo.put(f"/api/canais/{cid}", json={"identidade": {"nome": "Lulia pelo mundo", "arroba": "@lulia"}})
+    assert _renomear(novo, cid, "Viagens da Júlia") == {
+        "nome": "Lulia pelo mundo", "arroba": "@lulia", "marca_dagua": "Viagens da Júlia", "tela_final": False}
+    # apagou os dois: o próximo nome preenche; e nome comprido entra sem palavra pela metade, na ida e na volta
+    novo.put(f"/api/canais/{cid}", json={"identidade": {"nome": "", "marca_dagua": "Fora do mapa"}})
+    comprido = "Viagens da Júlia e da Tia Clotilde pelo Interior"
+    i = _renomear(novo, cid, comprido)
+    assert i["nome"] == "Viagens da Júlia e da Tia Clotilde pelo" and i["marca_dagua"] == "Fora do mapa"
+    assert _renomear(novo, cid, "Curto")["nome"] == "Curto"
+
+
+@pytest.mark.parametrize("padrao", [True, False])
+def test_renomear_troca_tambem_a_marca_do_estilo_salvo(novo, padrao):
+    """Quem já salvou o Estilo dos vídeos tem o texto da marca guardado lá: era ele que ia para o vídeo."""
+    ana = _boas_vindas(novo, nome="Receitas da Ama")["id"]
+    bia = novo.post("/api/canais", json={"nome": "Conversa com a Bya"}).json()["id"]
+    cid, outro, nome = (ana, bia, "Receitas da Ana") if padrao else (bia, ana, "Conversa com a Bia")
+    for c in (ana, bia):
+        ap = novo.get(f"/api/aparencia?canal={c}").json()
+        novo.put(f"/api/aparencia?canal={c}", json=dict(ap, marca_dagua=dict(ap["marca_dagua"], mostrar=True)))
+    antes = novo.get(f"/api/aparencia?canal={outro}").json()["marca_dagua"]
+    _renomear(novo, cid, nome)
+    assert novo.get(f"/api/aparencia?canal={cid}").json()["marca_dagua"] == {"mostrar": True, "texto": nome}
+    assert novo.get(f"/api/aparencia?canal={outro}").json()["marca_dagua"] == antes          # o outro canal não muda
+
+
+def test_canal_de_motorista_so_muda_se_alguem_renomear(app_isolado, cliente):
+    """O canal antigo com "SEU CANAL" gravado: salvar as outras opções não toca em nada; só o nome novo entra."""
+    velha = {"nome": "SEU CANAL", "arroba": "@seucanal", "marca_dagua": "SEU CANAL", "tela_final": False}
+    config.salvar(dict(config.carregar(), canal_padrao="danilo", canais=[
+        {"id": "danilo", "nome": "Danilo", "tipo": "motorista", "identidade": dict(velha)}]))
+    for corpo in ({"lote": {"cortes": 4}}, {"nome": "Danilo"}, {"tipo": "motorista"}):
+        cliente.put("/api/canais/danilo", json=corpo)
+        assert config.carregar()["canais"][0]["identidade"] == velha, corpo
+    _renomear(cliente, "danilo", "Danilo P.")
+    assert config.carregar()["canais"][0]["identidade"] == dict(velha, nome="Danilo P.", marca_dagua="Danilo P.")
+
+
+# ---- a tela final nas cores da marca, com qualquer nome dentro do círculo
+@pytest.mark.parametrize("nome", ["Ana", "Duda", "Marla", "Danilo", "Marina", "Wagnerm", "Fernanda", "Francisco", "Maria Luz",
+                                  "WMWMWMWMWM", "Papo da Bia", "Achadinhos M", "Viagens da Lú"])
+def test_nome_curto_nao_passa_da_borda_do_circulo(app_isolado, tmp_path, monkeypatch, nome):
+    from PIL import Image, ImageDraw
+    escrito, original = [], ImageDraw.ImageDraw.text
+
+    def text(self, xy, texto, *a, **k):
+        escrito.append((texto, self.textbbox(xy, texto, font=k.get("font"), anchor=k.get("anchor"))))
+        return original(self, xy, texto, *a, **k)
+    monkeypatch.setattr(ImageDraw.ImageDraw, "text", text)
+    cfg = {"nome_canal": nome, "arroba": "@x", "canal": "x", "canais": [{"id": "x", "nome": "X", "tipo": "vlog"}]}
+    img = Image.open(telafinal.gerar_sobreposicao(cfg, tmp_path / "a.png")).convert("RGBA")
+    linhas = [(t, b) for t, b in escrito if b[3] < 800]
+    assert " ".join(t for t, _ in linhas) == nome.upper()
+    for t, (x0, y0, x1, y1) in linhas:                      # o anel branco começa a 181 do centro
+        assert max((x - 540) ** 2 + (y - 600) ** 2 for x in (x0, x1) for y in (y0, y1)) < 176 ** 2, (t, x0, y0, x1, y1)
+    assert img.getpixel((540, 440))[:3] == telafinal.GRAFITE and img.getpixel((280, 1060))[:3] == telafinal.CORAL
+    # nada de roxo nem de rosa: em toda cor forte, o vermelho manda e o azul é o mais fraco (coral)
+    fortes = {c[:3] for _, c in img.getcolors(1 << 24) if c[3] == 255 and max(c[:3]) - min(c[:3]) > 25}
+    assert fortes and all(r >= g >= b for r, g, b in fortes)
+
+
+def test_tela_final_do_canal_de_motorista_e_a_de_antes(app_isolado, tmp_path):
+    from PIL import Image
+    for nome in ("Marina", "Receitas da Ana"):
+        cfg = {"nome_canal": nome, "arroba": "@x", "canal": "x", "canais": [{"id": "x", "nome": "X", "tipo": "motorista"}]}
+        img = Image.open(telafinal.gerar_sobreposicao(cfg, tmp_path / "a.png")).convert("RGBA")
+        assert img.getpixel((540, 440)) == (25, 10, 50, 255) and img.getpixel((280, 1060)) == (255, 60, 120, 255)
+
+
 # ---------------------------------------------------------------- I5: nomes liberados
+def test_nome_recusado_diz_o_que_pode(novo):
+    cid = _boas_vindas(novo)["id"]
+    for nome in ("Dona Marlene 2", "Bia!", "@bia", ""):
+        r = novo.post(f"/api/canais/{cid}/nomes_liberados", json={"nome": nome})
+        assert r.status_code == 400 and r.json()["detail"] == "Use só letras, sem número nem símbolo. Ex.: Marlene"
+
+
 def test_canal_novo_herda_os_nomes_liberados(novo):
     ana = _boas_vindas(novo)["id"]
     bia = novo.post("/api/canais", json={"nome": "Conversa com a Bia"}).json()["id"]

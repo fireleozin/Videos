@@ -1488,7 +1488,7 @@ def recalcular(lote: str, plano: dict) -> dict:
             log(lote, f"Não deu para atualizar o que ocultar: {e}")
     if plano.get("modo") != "edicao":
         try:                        # par "Parte 1/2" revalidado na edição (fora da fila, ordem trocada)
-            selecionar.anunciar_partes(plano.get("cortes", []))
+            selecionar.anunciar_partes(plano.get("cortes", []), cfg)
         except Exception:  # noqa: BLE001
             pass
         registrar_decisoes(lote, plano, "revisao", dados)
