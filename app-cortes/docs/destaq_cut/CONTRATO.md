@@ -138,6 +138,10 @@ Tudo em quadros **inteiros**; segundo, só na entrada e na saída. `Q(v) = round
 7. **Replay:** faixa de 0,3 s ou mais; de uma maior que 6 s ficam os **últimos** 6; velocidade 0,5 a 1 (padrão 0,7); `vezes` 1 a 4. As repetições entram logo depois do fim da faixa.
 8. **Final:** o montado é dividido nas pontas das faixas dos passos 5 a 7. Passada de `n` quadros a `vel` vira `max(1, round(n/vel))` quadros. Acima de 4x, sem som.
 
+**Vídeo ainda sendo ouvido (1.1).** O que não foi ouvido não é silêncio: com `infos[V].ouvido` (segundos; N‑A põe quando a fala está `ouvindo`), as pausas daquele vídeo param ali, como se ele acabasse
+em `ouvido`: vale `min(dur, ouvido)`. Só as pausas: os trechos continuam até `dur`. Sem a chave, o vídeo já foi ouvido inteiro. Um caso em `tempo.json`. Dono da conta: motor (M1). `renderizar_janela` não recebe `infos`: ali vai em `corte["ouvido"] = {"V1": s}` (N‑A põe os dois).
+- Ao olhar e ao converter: `enquadrar(…, modo=base.modo_para_olhar(corte, V))`, e `base.com_a_mao(corte, V)` como a base de `placa_no_ponto` e `area_na_origem`; sem isso o recorte feito à mão não entra na conta.
+
 **Pausas** (`tempo.achar_pausas`): palavras em ordem; vídeo com menos de 3 não tem pausa. Fim da palavra = `min(fim, ini + max(0,5; 0,09 × letras))`. Silêncio de `max(minimo_s, 0,4)` ou mais vira
 pausa, de 0,15 s depois da fala a 0,20 s antes da próxima; o silêncio do começo (desde 0) e o do fim (até a duração) contam sem essa folga na ponta. Pontas com 3 casas. O jeito é
 o da regra, trocado pela **última** exceção que cobre metade ou mais da menor das duas faixas. `/fala` mostra as pausas por esta mesma função: quem chama passa `max(minimo_s, 0,4)`.
@@ -334,6 +338,8 @@ Toda mudança do projeto é uma lista de operações, venha do chat, da IA, da m
 | `legenda.esconder` | `video, inicio, fim, ligado` | não |
 | `regra.definir` / `regra.apagar` | `chave, valor, frase?` / `chave` | não |
 | `desfoque.inserir` / `desfoque.apagar` | `video, inicio, fim, x, y, w, h, motivo, s?, segue?` (1.1, §8.6) / `id` | não |
+| `desfoque.mudar` (1.1) | `id, inicio?, fim?, x?, y?, w?, h?, s?, segue?, motivo?` | não. Encurtar guarda o caminho; esticar põe `estado:"seguindo"` e guarda o que já foi achado; mudar a área, o `s` ou ligar `segue` apaga a `trilha` e segue de novo |
+| `placa.voltar` / `dado.voltar` (1.1) | `id` do item em `placas_ignoradas` / `dados_ignorados` | não (proteger de novo não pergunta) |
 | `placa.ignorar` | `video, inicio, fim, x, y, w, h` ("não é placa") | sempre |
 | `dado.ignorar` (1.0) | `video, inicio, fim` ("não é dado pessoal": aquele bipe sai) | sempre |
 | `enquadramento.definir` | `video, modo: auto\|rosto\|duplo\|cinema\|livre`; (1.1, §8.5) `inicio?, fim?` (só aquele pedaço) e, no `livre`, `x_pct, y_pct, escala` | não |
@@ -596,6 +602,12 @@ Configurações do canal, ou marcar esta placa.", com o botão `borrar`. O mesmo
 
 Cartão que pergunta "onde?" mostra sempre três saídas: [Usar onde o vídeo está parado] (`aqui`), escrever o momento no próprio cartão, e [Deixa pra lá] (`nao`). "Digite o momento" é o campo que o `completar` já tem.
 
+**Três proteções na tela (1.1, depois da prova curta do chat).** Donos: chat e T2.
+
+- **Depois de um "Pronto", o vídeo vai para `ir_para`** se estiver parado; se estiver tocando, não anda, e o cartão traz o momento para tocar. Assim "aqui", "ali também" e "nessa parte" falam do lugar em que a pessoa acabou de mexer.
+- **Antes de gerar, "O que vai no vídeo":** os textos que vão aparecer (com o momento), legenda ligada ou não, músicas, quantos pedaços saíram e o que ficou sem resposta. Sai do `projeto`, sem rota nova. Tocar numa linha leva ao lugar.
+- **"Não entendi" nunca é beco sem saída:** `nao_sei` e `nao_achei` trazem até 3 caminhos prontos, os mais perto do que foi dito (opções com `ops`, ou o botão do painel certo), mais [Escrever de outro jeito] e, com a IA paga ligada, [Perguntar à IA] com o preço.
+
 ### 7.3 "Sempre" (1.0; reescrita na 1.1)
 
 Decisão da dona: "sempre" vale em **todo projeto novo** do canal, e o app pergunta **uma vez** por regra se vale também nos cortes automáticos.
@@ -721,6 +733,10 @@ A pessoa pode trazer a gravação dela (`papel:"narracao"`, com `linha`, `comeco
 - **Proteção (vale em todos os caminhos):** `bipe_narracao.faixas(palavras, cfg)` e `bipar(...)`. **(1.1)** `faixas` traz **sempre** os dados pessoais (`privacidade.trechos_sensiveis`) e, com o bipe do
   canal ligado, os palavrões; na legenda dela, `•••` (o motor já faz as duas coisas). O `ref` do projeto não muda; o núcleo troca pela cópia protegida ao montar o `corte` e ao servir o arquivo. Vídeo final e janela **esperam** a gravação ser ouvida, com o bipe do canal
   ligado ou não; não conseguiu ouvir = 409 "Não consegui ouvir a sua narração, e ela pode ter um dado pessoal. Tente de novo ou tire a narração.", nunca sai sem proteção.
+- **Vídeo que a pessoa trouxe e pôs por cima (1.1).** Item `midia:"video"` com `origem:"arquivo"` passa pelo **mesmo** caminho da narração: N‑B ouve o som dele junto com a fala; se há o que cobrir, faz uma cópia em
+  `arquivos/protegidas/` com a imagem intacta (`-c:v copy`) e o som com bipe; N‑A troca o `ref` pela cópia ao montar o `corte` e ao servir o arquivo, e põe **`som_protegido:true`** no item. Com a marca, o motor usa o som; sem
+  ela, a imagem entra **sem som** e com aviso, e nunca some. **A placa é sempre do motor**, com ou sem a marca. Vídeo final e janela esperam ele ser ouvido; não conseguiu ouvir = entra sem som, com o aviso (não é 409). Meme e
+  som do acervo não passam por aqui. A palavra dita nele não vira legenda.
 - **Legenda:** onde a narração fala, a legenda é a dela, com as mesmas regras (dinheiro, hora, número, troca, esconder). Num buraco de mais de
   1 s entre as frases dela, volta a legenda da cena. Sem narração, nada muda.
 - **Som:** a narração entra na mistura **depois** do passo que muda a velocidade do vídeo montado; se passasse por ele, sairia esticada e
@@ -830,7 +846,7 @@ Os códigos de erro são os da §9.2.
 | `GET /api/destaq` | → `{"projetos":[{"id","nome","quando","dur","miniatura","estado","pronto","progresso"?}],"apagados":2}` (`apagados`: 1.1); com `?lixeira=1` (1.1) → `{"projetos":[{"id","nome","apagado_em","dias"}]}` (`dias` = quantos faltam) |
 | `POST /api/destaq` | `{"arquivos":[],"links":[],"nome":"","formato":"vertical","canal":"","como":""}` → `{"id"}`. `como` (1.1) = id do projeto que serve de modelo |
 | `GET P` | → `{"projeto":{…},"tempo":{…},"preparo":{…},"protecoes":[{"id":"placa","ligada":true}],"ia":{"pode":true,"modelo":"…"},"previa_original":true}` |
-| `GET P/estado?rev=41&em=V1:83.2` | → `{"rev","projeto"\|null,"tempo"\|null,"preparo","render","janela","voltar_em_s"?}`. `em` (1.1, opcional) = onde a pessoa está (§8.3) |
+| `GET P/estado?rev=41&em=V1:83.2&tempo=ab12cd34` | → `{"rev","projeto"\|null,"tempo"\|null,"preparo","render","janela","voltar_em_s"?}`. `em` (1.1, opcional) = onde a pessoa está (§8.3). `tempo` (1.1) = a `marca` do último `tempo` que a tela recebeu: se mudou sem o `rev` subir (a fala cresceu), vem `tempo` com `projeto:null`, e a tela busca de novo `/legenda.ass` e `/fala` |
 | `POST P/ops` | `{"uid","rev_base","por":"mao","grupo":null,"ops":[]}` → `{"rev","projeto",…}` |
 | `POST P/desfazer` · `/refazer` | `{"uid","n":null}` → como `/ops` |
 | `POST P/chat` | `{"uid","frase","agulha":{"video","s"},"selecionado":null}` → `{"rev","projeto","resposta",…}` |
@@ -910,9 +926,10 @@ interface Risco { emenda?: [number, number] }
 interface MusicaProj { ganho_previa?: number | null }
 interface Desfoque { s?: number; segue?: boolean; estado?: 'seguindo' | 'pronto' | 'perdeu'; quadros?: [number, number, number, number, number][] }
 interface Regra { sempre?: boolean }
-type NomeOp = … | 'dado.ignorar' | 'video.inserir'
+type NomeOp = … | 'dado.ignorar' | 'video.inserir' | 'desfoque.mudar' | 'placa.voltar' | 'dado.voltar'
 interface BotaoChat { n?: number; quantos?: number; agora?: boolean }
 interface RespostaOps { tempo: Tempo; voltar_em_s?: number }           interface RespostaPedido { tempo: Tempo; voltar_em_s?: number }
+interface Tempo { marca?: string }
 interface AbrirProjeto { tempo: Tempo }                                interface EstadoProjeto { tempo: Tempo | null; voltar_em_s?: number }
 interface FalaVideo { estado: 'ok' | 'ouvindo' | 'sem_fala' | 'erro'; protegidas?: { inicio: number; fim: number; motivo: string }[] }
 interface PreparoVideo { nome?: string; progresso?: number | null; falta_s?: number | null }
@@ -920,6 +937,10 @@ interface EstimativaIA { aviso?: string }                              interface
 interface ProjetoApagado { id: string; nome: string; apagado_em: string; dias: number }
 interface CorpoGerar { qualidade: string | null; a_noite: boolean; seguro?: boolean }
 ```
+
+**`tempo.marca`** (texto curto, 1.1): muda quando muda qualquer coisa que entra na conta, inclusive a fala que chegou. Quem põe é `projeto.tempo`.
+
+**Depois de `DELETE /regras/{chave}`** a tela refaz `GET P`: `regras[].sempre` vem certo dali, sem o `rev` subir. [De todos os novos] tira a regra só dos vídeos novos; neste ela continua, e a tela diz isso.
 
 **`voltar_em_s`** (número, opcional): o app ainda vai terminar algo sozinho (emenda, volume, lugar do meme, borrão seguindo). A tela pergunta `/estado` depois disso, e **continua perguntando enquanto ele vier (1.1)**: num PC fraco a primeira pergunta
 pode chegar cedo demais. Sumiu = acabou. Quem calcula é `projeto.voltar_em`.
@@ -1267,7 +1288,7 @@ por gravar entre 02:04 e 02:25 UTC); preços vindos de `ia/uso.py`.
 **(1.1)** = novo; o resto já era pedido da 1.0 e ainda falta. Olhado às 02:25 UTC de 22/12; o que já saiu desta lista está feito. Dentro de cada equipe, o de cima vem primeiro.
 
 **Coordenador**
-- (1.1) **Feito:** `ops.py` e `ops.json` (87 casos) com zoom mirado, `enquadramento.definir` por pedaço e `livre`, `desfoque.inserir` com `s` e `segue`, `minimo_s` a partir de 0,4.
+- (1.1) **Feito:** `ops.py` e `ops.json` (89 casos) com zoom mirado, `enquadramento.definir` por pedaço e `livre`, `desfoque.inserir` com `s` e `segue`, `minimo_s` a partir de 0,4.
 - (1.1) As perguntas da §16 à dona; chamar quem escreve as 100 frases (§7.4) e quem nunca viu a tela (§12.3); mandar as 149 frases à equipe do chat; `LEIAME.md` e novidades dizendo o que o celular ainda não faz.
 
 **Núcleo, N‑A**

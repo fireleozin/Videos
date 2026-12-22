@@ -246,6 +246,50 @@ def test_borrao_que_segue_comeca_em_volta_do_instante_marcado():
     assert "só vai até" in recusa(p, {**area, "s": 300, "segue": True})
 
 
+def test_mudar_o_borrao_sem_apagar_e_por_de_novo():
+    p = faz(proj(), {"op": "desfoque.inserir", "video": "V1", "x": .1, "y": .2, "w": .3, "h": .1, "s": 40, "segue": True})
+    d = p["desfoques"][0]
+    d.update(estado="pronto", trilha=[[38.0, .1, .2, .3, .1], [46.0, .4, .2, .3, .1]], inicio=38.0, fim=46.0)       # o preparo achou o caminho
+    r = ops.registrar(p, [{"op": "desfoque.mudar", "id": "d1", "inicio": 39}])
+    e = r["projeto"]["desfoques"][0]
+    assert (e["id"], e["inicio"], e["fim"], e["estado"]) == ("d1", 39.0, 46.0, "pronto") and e["trilha"] == d["trilha"]      # encurtou: serve
+    assert ops.desfazer(r["projeto"])["projeto"]["desfoques"] == [d]
+    e = faz(p, {"op": "desfoque.mudar", "id": "d1", "fim": 50})["desfoques"][0]
+    assert e["estado"] == "seguindo" and e["trilha"] == d["trilha"]                                 # esticou: o que já achou continua valendo
+    r = ops.registrar(p, [{"op": "desfoque.mudar", "id": "d1", "x": .8, "s": 44}])
+    e = r["projeto"]["desfoques"][0]
+    assert (e["x"], e["w"], e["s"], e["estado"]) == (.8, .2, 44.0, "seguindo") and "trilha" not in e
+    assert ops.desfazer(r["projeto"])["projeto"]["desfoques"] == [d]
+    e = faz(p, {"op": "desfoque.mudar", "id": "d1", "segue": False})["desfoques"][0]
+    assert not {"segue", "s", "trilha", "estado"} & set(e)
+    assert "antes do começo" in recusa(p, {"op": "desfoque.mudar", "id": "d1", "inicio": 60})
+    assert "o que mudar" in recusa(p, {"op": "desfoque.mudar", "id": "d1"}) and recusa(p, {"op": "desfoque.mudar", "id": "d9", "fim": 3})
+
+
+def test_resumo_da_altura_e_do_tamanho_da_legenda_em_palavras():
+    def diz(p, chave, v):
+        return ops.registrar(p, [{"op": "regra.definir", "chave": f"legenda.{chave}", "valor": v}])["pedido"]["resumo"]
+    p = proj()
+    assert [diz(p, "altura", v) for v in (20, 50, 62, 90)] == [
+        "Legenda mais para cima, no alto da tela", "Legenda mais para cima, no meio da tela", "Legenda mais para cima, embaixo",
+        "Legenda mais para baixo, embaixo"]
+    q = faz(p, {"op": "regra.definir", "chave": "legenda.altura", "valor": 20})
+    assert diz(q, "altura", 30) == "Legenda mais para baixo, no alto da tela"
+    assert (diz(p, "tamanho", 130), diz(p, "tamanho", 80)) == ("Legenda maior (130%)", "Legenda menor (80%)")
+
+
+def test_voltar_a_proteger_mesmo_sem_o_pedido_antigo():
+    c = {"video": "V1", "inicio": 5, "fim": 8}
+    p = faz(proj(), {"op": "placa.ignorar", **c, "x": .1, "y": .1, "w": .2, "h": .1}, {"op": "dado.ignorar", **c})
+    p["pedidos"] = []                       # a lista de pedidos é curta: o antigo já saiu
+    r = ops.registrar(p, [{"op": "placa.voltar", "id": "p1"}, {"op": "dado.voltar", "id": "b1"}])
+    q = r["projeto"]
+    assert not q["placas_ignoradas"] and not q["dados_ignorados"] and r["pedido"]["resumo"].startswith("Voltou a borrar uma placa")
+    assert ops.confirma([{"op": "placa.voltar", "id": "p1"}], p, por="mao") is None                 # proteger de novo não pergunta
+    volta = ops.desfazer(q)["projeto"]
+    assert volta["placas_ignoradas"] == p["placas_ignoradas"] and volta["dados_ignorados"] == p["dados_ignorados"]
+
+
 def test_zoom_mirado_num_ponto():
     z = {"op": "efeito.inserir", "tipo": "zoom", "video": "V1", "inicio": 5}
     p = faz(proj(), {**z, "x_pct": 80}, {**z, "inicio": 20}, {**z, "tipo": "tremor", "inicio": 30, "x_pct": 10, "y_pct": 10})
@@ -556,7 +600,8 @@ def test_resumo_de_toda_operacao_sem_termo_tecnico():
             {"op": "midia.inserir", "origem": "meme", "ref": "p_1", "midia": "som", "nome": "Risada", "video": "V1", "inicio": 8},
             {"op": "musica.inserir", "faixa": "f1", "nome": "Batida"}, {"op": "fala.riscar", "video": "V1", "inicio": 3, "fim": 4, "texto": "né"},
             {"op": "desfoque.inserir", "video": "V1", "x": .1, "y": .1, "w": .2, "h": .2}, cortar("V1", 30, 40),
-            {"op": "regra.definir", "chave": "legenda.ligada", "valor": True})
+            {"op": "placa.ignorar", "video": "V1", "inicio": 1, "fim": 2, "x": .1, "y": .1, "w": .2, "h": .2},
+            {"op": "dado.ignorar", "video": "V1", "inicio": 1, "fim": 2}, {"op": "regra.definir", "chave": "legenda.ligada", "valor": True})
     p["videos"].append(V4)
     tempo = {"video": "V1", "inicio": 50.0, "fim": 60.0}
     casos = {
@@ -572,6 +617,7 @@ def test_resumo_de_toda_operacao_sem_termo_tecnico():
         "musica.mudar": {"id": "m1", "volume": "alto"}, "musica.apagar": {"id": "m1"}, "legenda.trocar": {**tempo, "de": "a", "para": "b"},
         "legenda.esconder": tempo, "regra.definir": {"chave": "legenda.dinheiro", "valor": {"cor": "#fff", "prefixo": True}},
         "regra.apagar": {"chave": "legenda.ligada"}, "desfoque.inserir": {**tempo, "x": 0, "y": 0, "w": .5, "h": .5}, "desfoque.apagar": {"id": "d1"},
+        "desfoque.mudar": {"id": "d1", "fim": 9}, "placa.voltar": {"id": "p1"}, "dado.voltar": {"id": "b1"},
         "dado.ignorar": tempo, "placa.ignorar": {**tempo, "x": 0, "y": 0, "w": .5, "h": .5}, "enquadramento.definir": {"video": "V1", "modo": "rosto"},
         "formato.definir": {"formato": "horizontal"}, "projeto.renomear": {"nome": "Corre"},
     }
@@ -838,7 +884,8 @@ def _sorteia(rng, p):
         {"op": "pausas.definir", "jeito": rng.choice(["manter", "acelerar", "cortar"])}, {"op": "legenda.esconder", **tempo, "ligado": rng.random() < .6},
         {"op": "legenda.trocar", **tempo, "de": "a", "para": "b"}, {"op": "musica.inserir", "faixa": "f", **tempo}, {"op": "musica.apagar", "id": m},
         {"op": "musica.mudar", "id": m, "volume": "alto", **tempo}, {"op": "regra.definir", "chave": "legenda.tamanho", "valor": rng.randint(1, 300)},
-        {"op": "regra.apagar", "chave": "legenda.tamanho"}, {"op": "desfoque.inserir", **tempo, **cx}, {"op": "enquadramento.definir", "video": v["id"], "modo": "livre", "x_pct": 20, **tempo}, {"op": "enquadramento.definir", "video": v["id"], "modo": "rosto"},
+        {"op": "regra.apagar", "chave": "legenda.tamanho"}, {"op": "desfoque.inserir", **tempo, **cx}, {"op": "desfoque.mudar", "id": f"d{rng.randint(1, 4)}", "fim": 30, "s": 4}, {"op": "placa.voltar", "id": "p1"}, {"op": "dado.voltar", "id": "b1"},
+        {"op": "enquadramento.definir", "video": v["id"], "modo": "livre", "x_pct": 20, **tempo}, {"op": "enquadramento.definir", "video": v["id"], "modo": "rosto"},
         {"op": "formato.definir", "formato": rng.choice(["vertical", "horizontal"])}, {"op": "projeto.renomear", "nome": str(a)},
         {"op": "lixo"}, None, {"op": "trecho.cortar", "video": 3, "inicio": "x", "fim": None},
     ])

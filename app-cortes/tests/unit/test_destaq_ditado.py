@@ -200,10 +200,11 @@ def test_textos_e_gravacao_longa(pc, monkeypatch):
 
 
 def test_ditado_do_lote_continua_igual(pc):
-    """O lote entrega o arquivo ao modelo dos vídeos, com as opções de sempre, sem sinal e sem modelo à parte."""
+    """O lote entrega o som (lido pelo FFmpeg, 1.7.4) ao modelo dos vídeos, com as opções de sempre, sem sinal e sem
+    modelo à parte."""
     assert ditado.transcrever_bytes(b"x") == "corta o começo"
     (som, op), = pc.velhos[0].pedidos
-    assert isinstance(som, str) and som.endswith(".webm") and not pc.criados and pc.velhos[0].sinal == [False]
+    assert isinstance(som, np.ndarray) and som.dtype == np.float32 and not pc.criados and pc.velhos[0].sinal == [False]
     assert op == dict(language="pt", vad_filter=True, beam_size=1, condition_on_previous_text=False)
     ditado.ditar_no_chat(b"x")
     ditado.transcrever_bytes(b"x")                         # depois do chat, o lote segue no caminho dele

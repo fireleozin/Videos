@@ -55,10 +55,8 @@ def transcrever_arquivo(caminho: Path, cfg: dict | None = None) -> str:
         with _usar(cfg) as modelo:
             return _texto(modelo.transcribe(som, **_OPCOES)[0])      # as frases só são ouvidas aqui dentro
     modelo = transcrever._carregar_modelo(_nome(cfg), int(cfg.get("whisper_threads") or 0))
-    try:
-        segs, info = modelo.transcribe(str(caminho), **_OPCOES)
-    except TypeError:                                     # o PyAV 19 não abre mais o arquivo pelo faster-whisper 1.2
-        segs, info = modelo.transcribe(midia.audio_16k(str(caminho)), **_OPCOES)
+    # 1.7.4: o som é lido pelo FFmpeg do app; dando o arquivo, o faster-whisper usa o PyAV, e o PyAV 19 quebra essa leitura
+    segs, info = modelo.transcribe(midia.audio_16k(str(caminho)), **_OPCOES)
     if getattr(info, "duration", 0) and float(info.duration) > MAX_SEGUNDOS:
         raise ErroDitado(LONGA)
     return _texto(segs)
