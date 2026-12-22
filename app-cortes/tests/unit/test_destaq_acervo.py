@@ -209,8 +209,10 @@ def test_ganho_item(app_isolado, monkeypatch, tmp_path):
     _tom(arq, 2.0, 0.1)                                   # seno estéreo a -20 dBFS = -20 LUFS
     assert midia_item.ganho_item(item) == pytest.approx(1.0, abs=0.2)
     assert midia_item.ganho_item(dict(item, volume_db=-3)) == pytest.approx(-2.0, abs=0.2)
-    assert midia_item.ganho_item(dict(item, volume_db=40)) == 6.0
-    assert midia_item.ganho_item(dict(item, volume_db=-90)) == -24.0
+    assert midia_item.ganho_item(dict(item, volume_db=12)) == pytest.approx(13.0, abs=0.2)     # soma por cima, inteiro
+    assert midia_item.ganho_item(dict(item, volume_db=-30)) == pytest.approx(-29.0, abs=0.2)
+    assert midia_item.ganho_item(dict(item, volume_db=40)) == midia_item.ganho_item(dict(item, volume_db=12))
+    assert midia_item.ganho_item(dict(item, volume_db=-60)) == midia_item.MUDO_DB
     assert midia_item.ganho_item(dict(item, volume_db="nan", mudo=True)) == pytest.approx(1.0, abs=0.2)
     # medido uma vez só, também depois de reabrir o app; arquivo trocado é medido de novo
     chamadas = []
@@ -325,3 +327,103 @@ def test_mesmo_ganho_na_busca_na_ficha_e_no_video(app_isolado, monkeypatch, tmp_
         midia_item.por_som(mist, {"edicoes": itens}, inf, [], {}, tmp_path)
         assert [i[3] for i in mist.itens] == [midia_item.ganho_item(i) for i in itens]
     assert achado["ganho_db"] == acervo.info("meme", "m1")["ganho_db"] == midia_item.ganho_item(achado)
+
+
+# ---------------------------------------------------------------- crítico: volume, pedaço certo, busca honesta
+@pytest.mark.parametrize("amp,auto", [(0.002, 6.0), (0.9, -18.1)])
+def test_cada_db_pedido_vale(app_isolado, monkeypatch, tmp_path, amp, auto):
+    """Som muito fraco ou muito forte: o ajuste automático tem teto, o pedido da pessoa não some."""
+    arq = tmp_path / "x.wav"
+    _tom(arq, 1.0, amp)
+    monkeypatch.setattr(midia_item, "_MEDIDAS", None)
+    monkeypatch.setattr(acervo, "caminho", lambda o, r, p=None: arq)
+    g = [midia_item.ganho_item({"origem": "meme", "ref": "x", "midia": "som", "volume_db": v})
+         for v in (0, 6, 12, -6, -30)]
+    assert g[0] == pytest.approx(auto, abs=0.2) and np.allclose(np.diff([g[4], g[3], g[0], g[1], g[2]]), [24, 6, 6, 6])
+
+
+def _item(ini, fim, **mais):
+    return dict({"video": "V1", "inicio": ini, "fim": fim}, **mais)
+
+
+def test_item_no_pedaco_certo_e_na_emenda():
+    j = midia_item.janela_item
+    um = [{"id": "t1", "video": "V1", "orig_a": 0.0, "offset": 0.0, "ints": [(0.0, 10.0)]},
+          {"id": "t2", "video": "V1", "orig_a": 2.0, "offset": 10.0, "ints": [(0.0, 3.0)], "copia": 1}]
+    assert j(_item(3, 4), um, 13) == (3.0, 4.0) and j(_item(3, 4, trecho="t2", copia=1), um, 13) == (11.0, 12.0)
+    assert j(_item(3, 4, copia=1), um, 13) == (11.0, 12.0)
+    assert j(_item(3, 4, trecho="-"), um, 13) is None and j(_item(3, 4, trecho="t9"), um, 13) is None
+    corte = [{"id": "t1", "video": "V1", "orig_a": 0.0, "offset": 0.0, "ints": [(0.0, 5.0)]},
+             {"id": "t2", "video": "V1", "orig_a": 8.0, "offset": 5.0, "ints": [(0.0, 7.0)]}]
+    assert j(_item(7.5, 9.5), corte, 12) == (5.0, 7.0)                # começo cortado: entra na emenda, inteiro
+    assert j(_item(4.9, 12), corte, 12) == (4.9, 12)                  # quem tem o começo ganha da sobra maior
+    assert j(_item(6, 7), corte, 12) is None and j(_item(20, 22), corte, 12) is None
+    risco = [{"video": "V1", "orig_a": 0.0, "offset": 0.0, "ints": [(0.0, 5.0), (8.0, 15.0)]}]
+    assert j(_item(7.5, 9.5), risco, 12) == (5.0, 7.0) and j(_item(6, 7), risco, 12) is None
+
+
+def test_mesmo_pedaco_que_a_tela_mostra():
+    """Itens e cortes sorteados pelo ops de verdade: o instante do vídeo cai no pedaço de ops.trecho_do_item."""
+    import random
+    from cortes_app.destaq import ops
+    sorte = random.Random(5)
+    for _ in range(60):
+        proj = ops.novo_projeto("p", videos=[{"id": "V1", "nome": "a.mp4", "dur": 30.0}])
+        a = round(sorte.uniform(0, 27), 2)
+        pedidos = [{"op": "midia.inserir", "video": "V1", "inicio": a, "fim": a + 2.5, "origem": "meme", "ref": "x",
+                    "midia": "som"}]
+        for _k in range(3):
+            c = round(sorte.uniform(0, 26), 2)
+            pedidos.append({"op": "trecho.cortar", "video": "V1", "inicio": c,
+                            "fim": round(c + sorte.uniform(0.5, 4), 2)})
+        c = round(sorte.uniform(0, 26), 2)
+        pedidos.append({"op": "trecho.copiar", "video": "V1", "inicio": c, "fim": c + 3, "antes_de": None})
+        proj = ops.executar(proj, pedidos, "mao")["projeto"]
+        em, inf = 0.0, []
+        for k, t in enumerate(proj["trechos"]):
+            inf.append({"video": "V1", "orig_a": t["inicio"], "offset": em, "oi": k,
+                        "ints": [(0.0, t["fim"] - t["inicio"])]})
+            em += t["fim"] - t["inicio"]
+        item = proj["itens"][0]
+        com = midia_item._com_pedaco(inf, proj)
+        jan, tela = midia_item.janela_item(item, com, em), ops.trecho_do_item(proj, item)
+        assert (jan is None) == (tela is None), (item, proj["trechos"])
+        if jan:
+            x = next(x for x in com if x["id"] == tela["id"])
+            assert x["offset"] - 1e-3 <= jan[0] < x["offset"] + tela["fim"] - tela["inicio"]
+
+
+def _nomes(q):
+    r = acervo.buscar(q)
+    return [o["nome"] for o in r["opcoes"] + r["para_baixar"]], r
+
+
+@pytest.mark.parametrize("q,etiqueta", [
+    ("cara, bota uma risada", "risada"), ("cara põe um som de dinheiro aqui", "dinheiro"), ("cara de bravo", "raiva"),
+    ("cara de susto", "choque"), ("nossaaa", "choque"), ("se fudeu", "fail"), ("foguinho", "fogo"),
+    ("cri cri cri", "grilo"), ("grilinho", "grilo"), ("carinho", "amor"), ("som de sustu", "choque"),
+    ("dinhero", "dinheiro"), ("caixa registadora", "dinheiro"), ("buzina de caminhao", "buzina")])
+def test_busca_entende_o_jeito_de_falar(app_isolado, q, etiqueta):
+    assert acervo.buscar(q)["etiqueta"] == etiqueta
+
+
+@pytest.mark.parametrize("q", ["freada", "pneu cantando", "tiro", "sirene de policia", "windows desligando",
+                               "caro demais", "cara de paisagem",
+                               "coroa", "cadeira", "parede", "caminho", "ferro", "bolsa",
+                               "tela preta"])
+def test_sem_resultado_honesto(app_isolado, q):
+    achou, r = _nomes(q)
+    assert not achou and not r["reserva"] and r["etiqueta"] is None, r
+
+
+def test_buzina_so_traz_buzina(app_isolado):
+    achou, _ = _nomes("buzina de caminhão")
+    assert achou and achou[0] == "Buzina de carro" and all("uzina" in n for n in achou)
+    assert all("rilo" in n or "ricket" in n for n in _nomes("cri cri")[0][:3])
+
+
+def test_arquivo_com_dois_pontos_seguidos_no_nome(tmp_path):
+    (tmp_path / "a..b.wav").write_bytes(b"x")
+    assert acervo.caminho("arquivo", "a..b.wav", tmp_path).name == "a..b.wav"
+    assert acervo.caminho("arquivo", "a..b.wav/", tmp_path) is None
+    assert acervo.caminho("arquivo", "../a.wav", tmp_path) is None

@@ -8,7 +8,6 @@ Python puro no topo: memes, efeitos_prontos, animacoes e config só são importa
 """
 from __future__ import annotations
 
-import difflib
 import re
 import unicodedata
 
@@ -31,18 +30,22 @@ ASSUNTOS = {
                         "laugh"],
                "etiquetas": ["risada", "comedia"], "app": [("emoji", "chorando_de_rir"), ("emoji", "risada")]},
     "choque": {"fala": ["choque", "chocado", "susto", "assustado", "assustador", "espanto", "surpresa", "uau", "wow",
-                        "caraca", "caramba", "eita", "meu deus", "omg", "que isso", "boom", "impacto", "soco",
-                        "porrada", "pancada", "batida forte", "bum", "queixo caído"],
+                        "caraca", "caramba", "eita", "nossa", "nossa senhora", "explosão", "explodir", "meu deus",
+                        "omg", "que isso", "boom", "impacto", "soco", "porrada", "pancada", "batida forte", "bum",
+                        "queixo caído"],
                "etiquetas": ["choque", "impacto", "surpresa", "revelacao"],
                "app": [("emoji", "susto"), ("som", "whoosh")]},
     "fail": {"fala": ["fail", "erro", "errou", "errei", "errado", "queda", "caiu", "cair", "caindo", "tombo",
                       "fracasso", "deu ruim", "vacilo", "vacilou", "mancada", "burrada", "perdeu", "triste",
-                      "trombone", "se ferrou", "se lascou", "que burro", "derrota", "decepção"],
+                      "trombone", "se ferrou", "se fudeu", "fudeu", "ferrou", "lascou", "se lascou", "que burro",
+                      "derrota", "decepção"],
              "etiquetas": ["fail", "erro", "queda"], "app": [("emoji", "caveira")], "vizinho": "vergonha"},
     "vergonha": {"fala": ["vergonha", "vergonhoso", "vergonha alheia", "mico", "constrangedor", "constrangimento",
-                          "grilo", "climão", "clima chato", "sem graça", "silêncio", "awkward", "cringe"],
+                          "climão", "clima chato", "sem graça", "silêncio", "awkward", "cringe"],
                  "etiquetas": ["vergonha", "silencio"], "app": [("emoji", "vergonha"), ("emoji", "olhos")],
                  "vizinho": "fail"},
+    "grilo": {"fala": ["grilo", "cri cri", "cricket"], "etiquetas": ["silencio"],
+              "app": [("emoji", "vergonha"), ("emoji", "olhos")], "vizinho": "vergonha"},
     "dinheiro": {"fala": ["dinheiro", "grana", "pix", "cash", "moeda", "caixa registradora", "registradora", "nota",
                           "bufunfa", "din din", "faturamento", "faturou", "lucro", "cha ching", "ka ching", "rico",
                           "reais", "money", "pagamento", "gorjeta", "tutu", "verdinha"],
@@ -55,19 +58,21 @@ ASSUNTOS = {
                 "etiquetas": ["vitoria", "celebracao", "sucesso", "torcida", "meta", "acerto", "fogos"],
                 "app": [("emoji", "palmas"), ("som", "ding"), ("emoji", "cem")]},
     "confusao": {"fala": ["confusão", "confuso", "não entendi", "como assim", "hã", "huh", "ué", "oxe", "perdido",
-                          "bugou", "bug", "travou", "windows", "tela azul", "dúvida", "disco arranhado"],
+                          "bugou", "travou", "dúvida"],
                  "etiquetas": ["confusao"], "app": [("emoji", "pensando"), ("emoji", "olhos")]},
-    "suspense": {"fala": ["suspense", "tensão", "tenso", "mistério", "misterioso", "dramático", "drama", "medo",
-                          "terror", "to be continued", "continua", "dun dun", "expectativa", "rufar", "tambor"],
+    "suspense": {"fala": ["suspense", "tensão", "tenso", "tan tan tan", "mistério", "misterioso", "dramático",
+                          "drama", "medo", "terror", "to be continued", "continua", "dun dun", "expectativa", "rufar",
+                          "tambor"],
                  "etiquetas": ["suspense", "gancho"], "app": [("emoji", "olhos"), ("som", "whoosh")]},
     "raiva": {"fala": ["raiva", "bravo", "puto", "irritado", "nervoso", "ódio", "estressado", "pistola", "bolado",
                        "furioso", "emotional damage", "xingando"],
               "etiquetas": ["raiva"], "app": [("emoji", "raiva")]},
-    "tchau": {"fala": ["tchau", "adeus", "até mais", "falou valeu", "fui", "despedida", "bye", "até logo", "vazei"],
+    "tchau": {"fala": ["tchau", "tchauzinho", "adeus", "até mais", "falou valeu", "fui", "despedida", "bye",
+                       "até logo", "vazei"],
               "etiquetas": ["tchau"], "app": []},
     "aplauso": {"fala": ["aplauso", "aplaudindo", "palmas", "palma", "plateia", "bate palma"],
                 "etiquetas": ["aplauso"], "app": [("emoji", "palmas")], "vizinho": "vitoria"},
-    "transicao": {"fala": ["transição", "whoosh", "swoosh", "vush", "vuuush", "vento", "passagem", "chicote"],
+    "transicao": {"fala": ["transição", "whoosh", "swoosh", "vush", "vuuush", "vento", "chicote"],
                   "etiquetas": ["transicao", "whoosh"], "app": [("som", "whoosh")]},
     "ideia": {"fala": ["ideia", "ding", "sino", "campainha", "plim", "blim", "notificação", "acertou", "certo"],
               "etiquetas": ["ding", "ideia", "acerto"], "app": [("som", "ding")]},
@@ -75,13 +80,14 @@ ASSUNTOS = {
               "etiquetas": ["pop", "clique", "texto"], "app": [("som", "pop")]},
     "glitch": {"fala": ["glitch", "chiado", "tv velha", "vhs", "interferência", "defeito na tela", "robô", "hacker"],
                "etiquetas": ["glitch", "vhs", "tecnologia"], "app": []},
-    "fogo": {"fala": ["fogo", "chama", "incêndio", "pegando fogo", "queimando", "brabo", "hype", "explosão",
-                      "explodir"],
-             "etiquetas": ["fogo", "hype", "impacto"], "app": [("emoji", "fogo")]},
+    "fogo": {"fala": ["fogo", "chama", "incêndio", "pegando fogo", "queimando", "brabo", "hype"],
+             "etiquetas": ["fogo", "hype"], "app": [("emoji", "fogo")]},
     "foto": {"fala": ["foto", "fotografia", "câmera", "obturador", "flash", "print", "selfie"],
              "etiquetas": ["foto", "print"], "app": []},
-    "carro": {"fala": ["carro", "buzina", "trânsito", "motor", "uber", "corrida", "volante", "farol"],
+    "carro": {"fala": ["carro", "trânsito", "uber", "volante", "farol"],
               "etiquetas": ["carro", "transito"], "app": [("emoji", "carro")]},
+    "buzina": {"fala": ["buzina", "buzinada", "buzinando", "bibi", "fonfom"], "etiquetas": ["transito"],
+               "app": [("emoji", "carro")]},
     "pulo": {"fala": ["boing", "pulo", "pular", "pulando", "mola", "desenho animado"], "etiquetas": ["pulo", "comedia"],
              "app": [("som", "pop")]},
     "clima": {"fala": ["fumaça", "névoa", "neblina", "poeira", "partícula", "brilho", "faísca", "bokeh", "luzes"],
@@ -111,10 +117,19 @@ FALA_ANIMACAO = {"contador_rs": ["contador de dinheiro", "valor subindo", "dinhe
 PEDE_MIDIA = {"som": ["som", "barulho", "áudio", "barulhinho", "efeito sonoro", "ruído"],
               "imagem": ["imagem", "foto", "figurinha", "figura", "sticker", "emoji", "emote"],
               "video": ["vídeo", "clipe", "gif"]}
-VAZIAS = set("a o as os um uma uns umas de da do das dos com sem que e em no na nos nas pra para por pro meu minha "
-             "aquele aquela aquilo esse essa isso este esta tipo bem mais muito ai aqui ali la quando eu ele ela "
-             "bota botar poe pôr coloca colocar insere inserir adiciona taca manda quero queria algum alguma meme "
-             "memes efeito efeitos sonoro reacao tocar toca toque me se the of sound".split())
+VAZIAS = set("a o as os um uma uns umas de da do das dos com sem que e em no na nos nas pra para por pro meu "
+             "minha aquele aquela aquilo esse essa isso este esta tipo bem mais muito ai aqui ali la quando eu "
+             "ele ela bota botar poe pôr coloca colocar insere inserir adiciona taca manda quero queria algum "
+             "alguma meme cara carinha mano mana mlk velho veio vei galera gente pfv favor memes efeito efeitos "
+             "sonoro reacao tocar toca toque me se the of sound".split())
+
+
+# Erro de digitação só é adivinhado para estas: com a lista toda, "cadeira" virava caveira e "caminho", carinho.
+CORRIGIVEIS = ("risada gargalhada susto surpresa choque impacto vergonha constrangedor dinheiro registradora "
+               "fracasso vitória parabéns comemoração torcida confusão suspense mistério aplauso palmas transição "
+               "whoosh explosão buzina campainha").split()
+NAO_DIMINUTIVO = set("carinho caminho vizinho vizinha sozinho sozinha ninho golfinho galinha cozinha farinha rainha "
+                     "campainha sardinha bainha marinha adivinha espinho moinho pinho focinho".split())
 
 
 # ---------------------------------------------------------------- palavras
@@ -125,7 +140,8 @@ def _palavras(txt) -> list:
 
 
 def _raiz(p: str) -> str:
-    """Tira plural, diminutivo, aumentativo e a vogal do fim: risadas, risadinha e risadona viram "risad"."""
+    """Tira plural, diminutivo, aumentativo e a vogal do fim: risadas, risadinha e risadona viram "risad". Palavra curta
+    fica com a vogal ("cara", "caro" e "carro" são coisas diferentes) e "carinho", "galinha"... não são diminutivos."""
     if re.fullmatch(r"(k{2,}|(ha){2,}h?|(he){2,}h?|rs(rs)*)", p):
         return "kkk"
     p = re.sub(r"(.)\1{2,}", r"\1", p)                       # "riiisada", "vuuush"
@@ -133,15 +149,36 @@ def _raiz(p: str) -> str:
         p = p[:-3] + "ao"
     elif len(p) > 3 and p.endswith("s") and not p.endswith("ss"):
         p = p[:-1]
-    for fim in ("zinho", "zinha", "inho", "inha", "zao", "ona", "ao"):
-        if p.endswith(fim) and len(p) - len(fim) >= (3 if "nh" in fim else 4):
-            p = p[:-len(fim)]
-            break
-    return p[:-1] if len(p) > 3 and p[-1] in "aeo" else p
+    if p in NAO_DIMINUTIVO:
+        return p
+    for fim in ("zinho", "zinha"):
+        if p.endswith(fim) and len(p) - 5 >= 3:
+            base = p[:-5]
+            return base[:-1] + "m" if base.endswith("n") else _vogal(base)          # sonzinho -> som
+    if p.endswith(("inho", "inha")) and len(p) >= 6:
+        base = p[:-4]
+        base = base[:-2] + {"gu": "g", "qu": "c"}[base[-2:]] if base[-2:] in ("gu", "qu") else base   # foguinho -> fogo
+        return _vogal(base + p[-1])
+    for fim in ("zao", "ona", "ao"):
+        if p.endswith(fim) and len(p) - len(fim) >= 4:
+            return p[:-len(fim)]
+    return _vogal(p)
+
+
+def _vogal(p: str) -> str:
+    return p[:-1] if len(p) > 5 and p[-1] in "aeo" else p
 
 
 def _raizes(txt) -> tuple:
     return tuple(_raiz(p) for p in _palavras(txt))
+
+
+def _uma_letra(a: str, b: str) -> bool:
+    """As duas começam igual e diferem em uma letra (trocada, faltando ou sobrando)?"""
+    if a[0] != b[0] or abs(len(a) - len(b)) > 1:
+        return False
+    i = next((k for k, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+    return a[i + 1:] == b[i + 1:] or a[i:] == b[i + 1:] or a[i + 1:] == b[i:]
 
 
 def _tem(frase: tuple, dentro: tuple) -> bool:
@@ -152,7 +189,7 @@ def _tem(frase: tuple, dentro: tuple) -> bool:
 _FALAS = {a: [_raizes(f) for f in d["fala"]] for a, d in ASSUNTOS.items()}
 _VAZIAS = {_raiz(p) for v in VAZIAS for p in _palavras(v)} | VAZIAS
 _PEDE = {m: [_raizes(f) for f in fs] for m, fs in PEDE_MIDIA.items()}
-_CONHECIDAS = sorted({r for fs in _FALAS.values() for f in fs for r in f if len(r) >= 4})
+_CONHECIDAS = sorted({r for p in CORRIGIVEIS for r in _raizes(p)})
 
 
 def _entender(texto: str) -> dict:
@@ -174,8 +211,7 @@ def _entender(texto: str) -> dict:
     so_tipo = not [r for r in toda if r not in _VAZIAS and r not in tipo]
     assuntos = achar(tuple(toda) if so_tipo else tuple(r for r in toda if r not in tipo))
     if not assuntos:                                         # erro de digitação: "rizada", "dinhero"
-        assuntos = achar(tuple((difflib.get_close_matches(r, _CONHECIDAS, 1, 0.78) or [r])[0] if len(r) >= 4 else r
-                               for r in toda))
+        assuntos = achar(tuple(next((c for c in _CONHECIDAS if len(r) >= 5 and _uma_letra(r, c)), r) for r in toda))
     return {"chaves": chaves, "toda": toda, "assuntos": assuntos, "pede": pede}
 
 
@@ -247,24 +283,24 @@ def _nota(x: dict, p: dict) -> float:
         nota = 100.0 + (6 if nome == tuple(chaves) else 0)
     elif titulo and all(c in titulo for c in chaves):
         nota = 75.0
-    elif parte >= 0.5:
-        nota = 45.0 * parte
     etqs = [_raizes(e) for e in x["etiquetas"]]
     if any(e[:1] and e[0] in chaves for e in etqs):
         nota = max(nota, 80.0)
     for k, assunto in enumerate(p["assuntos"]):
         d = ASSUNTOS[assunto]
         desce = min(k, 3) * 6
+        no_nome = any(len(f[0]) >= 4 and _tem(f, nome) for f in _FALAS[assunto] if f)
+        if no_nome:
+            nota = max(nota, 55.0 - desce)
         for j, e in enumerate(d["etiquetas"]):
             if _raizes(e) in etqs:
-                nota = max(nota, 70.0 - min(j, 4) * 3 - desce)
+                nota = max(nota, 70.0 - min(j, 4) * 3 - desce + 6 * no_nome)
                 break
-        if any(len(f[0]) >= 4 and _tem(f, nome) for f in _FALAS[assunto] if f):
-            nota = max(nota, 55.0 - desce)
         viz = d.get("vizinho")
         if viz and any(_raizes(e) in etqs for e in ASSUNTOS[viz]["etiquetas"]):
             nota = max(nota, 15.0 - desce / 3)
-    return nota
+    # só parte do nome bate ("buzina de caminhão" x "Buzina de erro"): sozinho não vale, só desempata quem já serve
+    return nota + 10 * parte if 0 < nota < 90 else nota
 
 
 def _refs(usados) -> set:
@@ -348,7 +384,7 @@ def info(origem: str, ref: str) -> dict | None:
 def _do_projeto(ref: str, projeto):
     """Arquivo de mídia dentro da pasta do projeto, ou None. `ref` pode ter subpasta ("gravacoes/fala.wav")."""
     from pathlib import Path
-    if (not projeto or not 0 < len(ref) <= 200 or ref.startswith("/") or ".." in ref
+    if (not projeto or not 0 < len(ref) <= 200 or {"", ".."} & set(ref.split("/"))
             or re.search(r'[\\:*?"<>|\x00-\x1f]', ref) or Path(ref).suffix.lower() not in EXT_MIDIA):
         return None
     try:

@@ -16,12 +16,15 @@ import threading
 from pathlib import Path
 
 ALVO_LUFS = -19.0                    # o que a pessoa pôs fica 5 LU abaixo da voz (-14 LUFS)
-GANHO_MIN, GANHO_MAX = -24.0, 6.0
+GANHO_MIN, GANHO_MAX = -24.0, 6.0     # só do ajuste automático; o volume que a pessoa pede soma depois
+PEDIDO_MIN, PEDIDO_MAX = -60.0, 12.0  # os limites do ops; no mínimo = sem som
+MUDO_DB = -120.0
 ALVO_NARRACAO = -14.0                # narração gravada é fala: mesmo nível da voz do vídeo...
 GANHO_MAX_NARRACAO = 20.0            # ...e microfone fraco precisa subir mais que um som pronto
 GANHO_SEM_MEDIDA = -4.0              # som que não deu para medir (o mesmo valor do editor)
 DUR_IMAGEM = 1.5
 DUR_MIN, DUR_MAX_SOM = 0.05, 600.0
+VISIVEL_MIN = 0.002                  # sobra menor que isso é arredondamento (o mesmo do ops: tela e vídeo concordam)
 VOLUMES_MUSICA = ("baixo", "medio", "alto")
 
 
@@ -210,22 +213,26 @@ MAX_MEDIDAS = 2000
 
 def _arq_medidas() -> Path:
     from .. import config
-    return config.CACHE / "som_lufs.json"
+    return config.CACHE / "som_lufs_2.json"
 
 
 def _medir(caminho: str) -> float | None:
-    """LUFS do som. Curto demais para a medida normal (menos de 0,4 s): completa com silêncio, que é como o ouvido
-    percebe um som curto (mais fraco que um longo do mesmo pico)."""
+    """LUFS do som como ele toca: o mono sai inteiro nos dois lados (3 dB acima da medida de um canal só). Curto
+    demais para a medida normal (menos de 0,4 s): completa com silêncio, que é como o ouvido percebe um som curto
+    (mais fraco que um longo do mesmo pico)."""
     from .. import efeitos, midia
-    v = efeitos.loudness(caminho)
-    if v is not None:
-        return v
     import re
     try:
+        r = midia.rodar([midia.FFPROBE, "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=channels",
+                         "-of", "default=nw=1:nk=1", caminho], timeout=60)
+        mono = 10 * math.log10(2) if r.stdout.decode("utf-8", "replace").split()[:1] == ["1"] else 0.0
+        v = efeitos.loudness(caminho)
+        if v is not None:
+            return v + mono
         r = midia.rodar([midia.FFMPEG, "-hide_banner", "-nostats", "-i", caminho, "-vn", "-af",
                          "aresample=48000,apad=whole_dur=0.5,ebur128=framelog=quiet", "-f", "null", "-"], timeout=60)
         m = re.findall(r"I:\s+(-?[\d.]+) LUFS", r.stderr.decode("utf-8", "replace"))
-        return float(m[-1]) if m and float(m[-1]) > -69 else None
+        return float(m[-1]) + mono if m and float(m[-1]) > -69 else None
     except Exception:  # noqa: BLE001
         return None
 
@@ -264,10 +271,12 @@ def _lufs(caminho) -> float | None:
 
 
 def ganho_item(item: dict, projeto=None) -> float:
-    """Ganho (dB) do som do item: leva o som a -19 LUFS e soma o volume que a pessoa pediu, entre -24 e +6 dB. Sons do
-    app (pop, ding, whoosh) usam o ganho já calibrado. `mudo` não muda o número: quem toca é que pula o item. Narração
-    gravada: -14 LUFS, até +20 dB. projeto: pasta do projeto (só para a origem "arquivo")."""
-    pedido = _num(item.get("volume_db"))
+    """Ganho (dB) do som do item: o ajuste automático leva o som a -19 LUFS (entre -24 e +6 dB) e o volume que a
+    pessoa pediu soma POR CIMA, inteiro (-60 = sem som); o limitador no fim da mistura segura o pico. Sons do app
+    (pop, ding, whoosh) usam o ganho já calibrado. Som mono toca inteiro nos dois lados, na prévia e no vídeo. `mudo`
+    não muda o número: quem toca é que pula o item. Narração gravada: -14 LUFS, com ajuste de até +20 dB. projeto:
+    pasta do projeto (só para a origem "arquivo")."""
+    pedido = min(max(_num(item.get("volume_db")), PEDIDO_MIN), PEDIDO_MAX)
     narra = item.get("papel") == "narracao"
     origem, ref = str(item.get("origem") or ""), str(item.get("ref") or "")
     if item.get("midia") == "imagem" or origem in ("emoji", "animacao"):
@@ -280,13 +289,16 @@ def ganho_item(item: dict, projeto=None) -> float:
         cam = acervo.caminho(origem, ref, projeto)
         lufs = _lufs(cam) if cam else None
         base = GANHO_SEM_MEDIDA if lufs is None else (ALVO_NARRACAO if narra else ALVO_LUFS) - lufs
-    return round(min(max(base + pedido, GANHO_MIN), GANHO_MAX_NARRACAO if narra else GANHO_MAX), 2)
+    if pedido <= PEDIDO_MIN:
+        return MUDO_DB
+    return round(min(max(base, GANHO_MIN), GANHO_MAX_NARRACAO if narra else GANHO_MAX) + pedido, 2)
 
 
 # ---------------------------------------------------------------- som na mistura (para o motor)
 def _com_som(corte: dict) -> list:
     return [e for e in corte.get("edicoes") or [] if isinstance(e, dict) and e.get("tipo") == "midia"
-            and e.get("ligado") is not False and not e.get("mudo") and e.get("estado") != "esperando"
+            and e.get("ligado") is not False and not e.get("mudo")
+            and _num(e.get("volume_db")) > PEDIDO_MIN and e.get("estado") != "esperando"
             and e.get("midia") != "imagem" and e.get("origem") not in ("emoji", "animacao")]
 
 
@@ -298,6 +310,48 @@ def _musicas(corte: dict) -> list:
 def tem_som(corte: dict) -> bool:
     """O corte tem som posto pela pessoa ou música por pedaço?"""
     return bool(_com_som(corte) or _musicas(corte))
+
+
+def _com_pedaco(info_trechos: list, corte: dict) -> list:
+    """info_trechos com o `id` e a `copia` do pedaço do projeto, achados pelo índice no plano ("oi") quando faltam."""
+    plano, out = corte.get("trechos") or [], []
+    for x in info_trechos:
+        oi = x.get("oi")
+        t = plano[oi] if isinstance(oi, int) and 0 <= oi < len(plano) and isinstance(plano[oi], dict) else {}
+        out.append(dict(x, id=x.get("id") or t.get("id"), copia=x.get("copia") or t.get("copia") or 0))
+    return out
+
+
+def janela_item(e: dict, info_trechos: list, montado: float) -> tuple | None:
+    """(t0, t1) do item no vídeo montado (imagem ou som), ou None se o momento dele saiu do vídeo. O mesmo pedaço que
+    ops.trecho_do_item mostra na tela: o que tem o começo do item; senão, o que tem a sobra maior. Começo cortado ou
+    riscado: entra na emenda. A duração pedida fica. `trecho`: só naquele pedaço ("-" = foi cortado)."""
+    ini, fim = _num(e.get("inicio")), _num(e.get("fim"))
+    so, copia = e.get("trecho"), e.get("copia") or 0
+    grupos: dict = {}                               # pedaço do projeto -> [contém o começo, sobra, 1º instante]
+    for k, x in enumerate(info_trechos):
+        if x.get("video") != e.get("video") or x.get("cold"):
+            continue
+        if x.get("id") != so if so else (x.get("copia") or 0) != copia:
+            continue
+        a, em = float(x["orig_a"]), float(x["offset"])
+        ints = x.get("ints") or []
+        g = grupos.setdefault(x.get("id") or f"#{k}", [False, 0.0, None])
+        if ints and a + ints[0][0] - 1e-3 <= ini < a + ints[-1][1] - 1e-3:
+            g[0] = True
+        for p, q in ints:
+            i0, i1 = max(ini, a + p), min(fim, a + q)
+            if i1 - i0 > VISIVEL_MIN:
+                g[1] += i1 - i0
+                t = em + i0 - (a + p)
+                g[2] = t if g[2] is None else min(g[2], t)
+            em += q - p
+    vivos = [g for g in grupos.values() if g[2] is not None]
+    if not vivos:
+        return None
+    t0 = max(vivos, key=lambda g: (g[0], g[1]))[2]
+    t1 = min(t0 + fim - ini, montado)
+    return (round(t0, 3), round(t1, 3)) if t1 - t0 > VISIVEL_MIN else None
 
 
 def pedacos_montados(info_trechos: list, video: str, ini: float, fim: float) -> list:
@@ -366,7 +420,7 @@ def por_som(mist, corte: dict, info_trechos: list, falas: list, cfg: dict, pasta
     """Põe em `mist` (efeitos.Mistura) os sons dos itens "midia" e as `musicas` do corte. True se entrou alguma coisa.
     info_trechos: os do render (tempo montado). falas: [(ini, fim)] já no tempo de `mist` (abaixam a música).
     pecas: corte["_pecas_tempo"] quando a mistura é feita DEPOIS da velocidade/replay: cada som cai no instante novo,
-    sem ficar lento nem rápido. janela(e) -> (t0, t1) ou None: de fábrica, a do editor_render.
+    sem ficar lento nem rápido. janela(e) -> (t0, t1) ou None: de fábrica, janela_item.
     projeto: pasta do projeto (gravações e arquivos da pessoa). Item "inteiro": do começo ao fim, repetindo se
     for curto.
     Narração (papel "narracao"): entra em `linha` (tempo montado), abaixa a música como a fala do vídeo e, com
@@ -375,7 +429,8 @@ def por_som(mist, corte: dict, info_trechos: list, falas: list, cfg: dict, pasta
     from . import acervo
     avisos = avisos if avisos is not None else []
     montado = pecas[-1][1] if pecas else mist.total
-    janela = janela or (lambda e: editor_render._janela(info_trechos, e, montado))
+    info_trechos = _com_pedaco(info_trechos, corte)
+    janela = janela or (lambda e: janela_item(e, info_trechos, montado))
     novo = (lambda t: editor_render.mapear_tempo(pecas, t)) if pecas else (lambda t: t)
     itens, musicas, fundos, narradas, abaixar = [], [], [], [], []
     for e in _com_som(corte):
@@ -387,6 +442,9 @@ def por_som(mist, corte: dict, info_trechos: list, falas: list, cfg: dict, pasta
         if e.get("midia") == "video" and not _tem_audio(cam):
             continue
         ganho, comeco = ganho_item(e, projeto), max(_num(e.get("comeco")), 0.0)
+        if comeco and 0 < efeitos.duracao_som(str(cam)) <= comeco + DUR_MIN:
+            avisos.append(f"“{nome}” ficou de fora: ele é mais curto do que o ponto de começo escolhido.")
+            continue
         if e.get("linha") is not None:
             t, dur = max(_num(e["linha"]), 0.0), max(_num(e.get("dur")), DUR_MIN)
             if t >= montado - DUR_MIN:
@@ -419,10 +477,13 @@ def por_som(mist, corte: dict, info_trechos: list, falas: list, cfg: dict, pasta
                           "de fora.")
             continue
         comeco = max(_num(m.get("comeco")), 0.0)
+        titulo = m.get("nome") or faixa.get("titulo") or "escolhida"
+        if comeco and 0 < efeitos.duracao_som(str(faixa["arquivo"])) <= comeco + 0.5:
+            avisos.append(f"A música “{titulo}” é mais curta do que o ponto de começo escolhido: ela toca do início.")
+            comeco = 0.0
         faixas = faixas_da_musica(m, info_trechos, montado)
         if not faixas:
-            avisos.append(f"A música “{m.get('nome') or faixa.get('titulo') or 'escolhida'}” ficou de fora: o momento "
-                          "dela foi cortado do vídeo.")
+            avisos.append(f"A música “{titulo}” ficou de fora: o momento dela foi cortado do vídeo.")
         for a, b in faixas:
             a, b = novo(a), novo(b)
             if b - a < 0.1:
@@ -437,14 +498,15 @@ def por_som(mist, corte: dict, info_trechos: list, falas: list, cfg: dict, pasta
     mist.pasta = mist.pasta or str(pasta)
     mist.avisos = avisos                                         # som que não abrir na hora de juntar avisa aqui
     if (musicas and not mist.musica) or (narradas and (musicas or mist.musica)):
-        env = efeitos.envelope_ducking(list(falas) + narradas, mist.total, str(pasta / "musica_envelope_itens.wav"),
+        env = efeitos.envelope_ducking(list(falas) + narradas, mist.total, str(mist.arquivo_novo("envelope", ".wav")),
                                        duck_db=-efeitos.DUCK_MUSICA_DB)
         if mist.musica:
             mist.musica = (mist.musica[0], mist.musica[1], env)
         else:
             mist.envelope = env
     if abaixar:
-        mist.baixar_voz = efeitos.envelope_original(abaixar, mist.total, str(pasta / "original_envelope.wav"))
+        mist.baixar_voz = efeitos.envelope_original(abaixar, mist.total,
+                                                   str(mist.arquivo_novo("envelope", ".wav")))
     return True
 
 
@@ -473,10 +535,10 @@ def som_depois(arquivo, cfg: dict, semente: str, falas: list, total: float, past
         if not tem:
             return None
         if midia.misturar_audio(str(arquivo), str(tmp), mist, fade_fim=fade_fim):
-            tmp.replace(arquivo)
+            efeitos.trocar_arquivo(tmp, arquivo)
             return Path(mist.musica[0]).name if mist.musica else ""
     except Exception:  # noqa: BLE001
         pass
-    tmp.unlink(missing_ok=True)
+    efeitos.apagar_sobra(tmp)
     avisos.append("Os sons e a música não entraram neste vídeo. Tente gerar de novo.")
     return None

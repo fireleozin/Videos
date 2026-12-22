@@ -488,3 +488,130 @@ def test_pasta_temporaria_e_a_do_app(tmp_path, app_isolado):
     mist.itens = [(_seno(tmp_path / "a.wav", 500, 1.0), 0.0, 1.0, 0.0, 0.0)]
     pronto = Path(mist.entradas()[1])
     assert pronto.is_file() and app_isolado.dados.resolve() in pronto.resolve().parents
+
+
+# ------------------------------------------------ crítico: mono, volume, arquivo preso, nome único, laço rápido
+def _mono(arq, f, dur, amp=0.1):
+    _ff(["-f", "lavfi", "-i", f"aevalsrc='{amp}*sin(2*PI*{f}*t)':s={SR}:d={dur}", arq])
+    return str(arq)
+
+
+@pytest.mark.parametrize("campo", ["itens", "fundos", "musicas"])
+def test_mono_e_estereo_iguais_sem_perda(tmp_path, campo):
+    """O navegador copia o mono inteiro para os dois lados: com o mesmo ganho, o vídeo faz igual."""
+    niveis = []
+    for n, faz in (("m", _mono), ("e", _seno)):
+        arq = faz(tmp_path / f"{n}.wav", 700, 6.0)
+        mist = efeitos.Mistura(5.0, tmp_path)
+        setattr(mist, campo, {"itens": [(arq, 0.0, 5.0, 0.0, 0.0)], "fundos": [(arq, 0.0, 0.0, 5.0)],
+                              "musicas": [(arq, 0.0, 0.0, 5.0, 0.0)]}[campo])
+        niveis.append(_tom(_misturar(mist, tmp_path), 700, 1, 4))
+    assert niveis[0] == pytest.approx(niveis[1], abs=0.05) and niveis[1] == pytest.approx(-20.0, abs=0.05)
+
+
+def test_mono_tambem_sai_no_alvo(tmp_path, monkeypatch, app_isolado):
+    arq = _mono(tmp_path / "m.wav", 997, 3, 0.3)
+    monkeypatch.setattr(midia_item, "_MEDIDAS", None)
+    monkeypatch.setattr(acervo, "caminho", lambda o, r, p=None: Path(arq))
+    mist = efeitos.Mistura(4.0, tmp_path)
+    mist.itens = [(arq, 0.5, 3.0, midia_item.ganho_item({"origem": "meme", "ref": "x", "midia": "som"}), 0.0)]
+    assert _tom(_misturar(mist, tmp_path), 997, 1, 3) == pytest.approx(-19.0, abs=0.3)
+
+
+def test_musica_mono_do_video_todo_continua_como_hoje(tmp_path):
+    faixa = _mono(tmp_path / "m.wav", 500, 7.75)
+    env = efeitos.envelope_ducking([(3.0, 6.0)], 24.0, str(tmp_path / "e.wav"))
+    um, dois = efeitos.Mistura(24.0, tmp_path), efeitos.Mistura(24.0, tmp_path)
+    um.musica = dois.musica = (faixa, -3.0, env)
+    dois.musicas = [(_seno(tmp_path / "z.wav", 900, 3), 0.0, 20.0, 21.0, 0.0)]
+    a, b, n = _misturar(um, tmp_path), _misturar(dois, tmp_path), int(19.5 * SR)
+    assert _db(a[:n] - b[:n]) < _db(a[:n]) - 60
+
+
+def test_volume_pedido_chega_no_video(tmp_path, monkeypatch, app_isolado):
+    arq = _seno(tmp_path / "forte.wav", 700, 2.0, 0.9)
+    monkeypatch.setattr(acervo, "caminho", lambda o, r, p=None: Path(arq))
+    monkeypatch.setattr(midia_item, "_MEDIDAS", None)
+    base = {"tipo": "midia", "video": "V1", "inicio": 2, "fim": 4, "origem": "meme", "ref": "s", "midia": "som"}
+    nivel = {}
+    for v in (0, 6, 12, -12, -30, -60):
+        mist = efeitos.Mistura(12.0)
+        entrou = midia_item.por_som(mist, {"edicoes": [dict(base, volume_db=v)]}, UM, [], {}, tmp_path)
+        assert entrou == (v != -60)
+        x = _misturar(mist, tmp_path) if entrou else np.zeros((12 * SR, 2))
+        nivel[v] = _tom(x, 700, 2.5, 3.5)
+        assert np.abs(x).max() < 0.76
+    assert [round(nivel[v] - nivel[0]) for v in (6, 12, -12, -30)] == [6, 12, -12, -30] and nivel[-60] < -100
+
+
+def _preso(monkeypatch, vezes):
+    real, n = efeitos.os.replace, [0]
+
+    def replace(a, b):
+        n[0] += 1
+        if n[0] <= vezes:
+            raise PermissionError(13, "em uso", str(b))
+        return real(a, b)
+    monkeypatch.setattr(efeitos.os, "replace", replace)
+
+
+def test_arquivo_preso_no_windows_por_um_tempo(tmp_path, monkeypatch, app_isolado):
+    arq = _seno(tmp_path / "s.wav", 700, 1.0)
+    monkeypatch.setattr(acervo, "caminho", lambda o, r, p=None: Path(arq))
+    monkeypatch.setattr(midia_item, "_MEDIDAS", None)
+    monkeypatch.setattr(efeitos.time, "sleep", lambda s: None)
+    midia_item.ganho_item({"origem": "meme", "ref": "s"})             # mede antes (o cache também usa replace)
+    video, pasta = tmp_path / "v.mp4", tmp_path / "trab"
+    _ff(["-f", "lavfi", "-i", "color=s=64x64:d=6:r=30", "-f", "lavfi", "-i", f"anullsrc=r={SR}:cl=stereo", "-shortest",
+         "-c:a", "aac", video])
+    corte = {"edicoes": [{"tipo": "midia", "video": "V1", "origem": "meme", "ref": "s", "midia": "som",
+                          "inicio": 1, "fim": 2}]}
+    _preso(monkeypatch, 20)
+    avisos = []
+    assert midia_item.som_depois(video, {}, "x", [], 6.0, pasta, 6.0, corte, UM, False, avisos) == "" and not avisos
+    assert _tom(_pcm(video), 700, 1.2, 1.8) > -25
+    monkeypatch.undo()
+    monkeypatch.setattr(efeitos.time, "sleep", lambda s: None)
+    _preso(monkeypatch, 10 ** 6)                                       # preso para sempre: avisa e não deixa sobra
+    mist = efeitos.Mistura(5.0, tmp_path / "outra")
+    mist.itens = [(arq, 1.0, 1.0, 0.0, 0.0)]
+    assert mist.entradas() == [] and mist.avisos and not list((tmp_path / "outra").iterdir())
+
+
+def test_duas_misturas_na_mesma_pasta(tmp_path):
+    arq = _seno(tmp_path / "s.wav", 700, 1.0)
+    a, b = efeitos.Mistura(5.0, tmp_path), efeitos.Mistura(5.0, tmp_path)
+    a.itens, b.itens = [(arq, 1.0, 1.0, 0.0, 0.0)], [(arq, 3.0, 1.0, 0.0, 0.0)]
+    assert a.entradas() != b.entradas()
+    x = _misturar(a, tmp_path)
+    assert _tom(x, 700, 1.2, 1.8) > -21 and _tom(x, 700, 3.2, 3.8) < -60
+    pronto = Path(a.entradas()[1])
+    assert pronto.is_file()
+    del a
+    assert not pronto.exists() and Path(b.entradas()[1]).is_file()     # some quando a mistura acaba
+
+
+def test_comeco_depois_do_fim_do_som(tmp_path, monkeypatch, app_isolado):
+    arq = _seno(tmp_path / "s.wav", 700, 2.0)
+    monkeypatch.setattr(acervo, "caminho", lambda o, r, p=None: Path(arq))
+    monkeypatch.setattr(musica_yt, "faixa", lambda f: {"id": f, "arquivo": arq, "titulo": "Curtinha"})
+    monkeypatch.setattr(midia_item, "_MEDIDAS", None)
+    e = {"tipo": "midia", "video": "V1", "inicio": 1, "fim": 2, "origem": "meme", "ref": "s", "midia": "som",
+         "comeco": 9.0, "nome": "Risada"}
+    mist, avisos = efeitos.Mistura(12.0), []
+    corte = {"edicoes": [e], "musicas": [{"faixa": "yt_x", "inteiro": True, "comeco": 90}]}
+    midia_item.por_som(mist, corte, UM, [], {}, tmp_path, avisos=avisos)
+    assert not mist.itens and mist.musicas[0][4] == 0.0
+    assert "Risada" in avisos[0] and "mais curto" in avisos[0] and "Curtinha" in avisos[1] and "do início" in avisos[1]
+
+
+def test_som_curto_no_video_todo_abre_um_ffmpeg_so(tmp_path, monkeypatch):
+    arq = _seno(tmp_path / "s.wav", 700, 1.0)
+    real, abertos = efeitos._abrir_pcm, []
+    monkeypatch.setattr(efeitos, "_abrir_pcm", lambda *a: abertos.append(a[0]) or real(*a))
+    mist = efeitos.Mistura(300.0, tmp_path)
+    mist.fundos = [(arq, 0.0, 0.0, 300.0)]
+    x = _misturar(mist, tmp_path)
+    assert len(abertos) == 1
+    niveis = [_db(x[int(t * SR):int((t + 1) * SR)]) for t in range(1, 298, 7)]
+    assert min(niveis) > max(niveis) - 3 and np.abs(np.diff(x[:, 0])).max() < 0.03

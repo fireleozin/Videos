@@ -9,8 +9,11 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 import unicodedata
+import uuid
 import wave
+import weakref
 from pathlib import Path
 
 import numpy as np
@@ -603,7 +606,7 @@ def voltas_musica(dur: float, total: float, batidas: list | None = None) -> int:
 # não depende da quantidade nem da duração, e o ffmpeg final recebe uma entrada em vez de dezenas.
 SR_JUNTAR = 48000
 BLOCO_JUNTAR = SR_JUNTAR * 2                # quadros por vez (2 s)
-FOLGA_JUNTAR_DB = 12.0                      # gravado 12 dB mais baixo e devolvido no filtro: a soma nunca satura
+FOLGA_JUNTAR_DB = 24.0                      # gravado 24 dB mais baixo e devolvido no filtro: a soma nunca satura
 ENTRA_ITEM, SAI_ITEM = 0.005, 0.08          # curto na entrada: o ataque do som não pode sumir
 ENTRA_PEDACO, SAI_PEDACO = 0.4, 0.8         # pontas da música por pedaço
 ENTRA_GERAL, SAI_GERAL = 0.8, 1.5           # as mesmas pontas de sempre da música do vídeo todo
@@ -612,25 +615,95 @@ ENTRA_GERAL, SAI_GERAL = 0.8, 1.5           # as mesmas pontas de sempre da mús
 CURVA_DB = -10 * math.log10(2)
 
 
+def trocar_arquivo(origem, destino) -> None:
+    """os.replace que espera até ~3 s quando o Windows segura o arquivo (antivírus, indexador, player), como
+    config.gravar_atomico."""
+    for tentativa in range(25):
+        try:
+            os.replace(origem, destino)
+            return
+        except PermissionError:
+            if tentativa == 24:
+                raise
+            time.sleep(min(0.02 * (tentativa + 1), 0.25))
+
+
+def apagar_sobra(caminho) -> None:
+    """Apaga um arquivo de trabalho; preso no Windows, tenta por ~1 s e deixa para a limpeza da pasta."""
+    for tentativa in range(10):
+        try:
+            os.unlink(caminho)
+            return
+        except FileNotFoundError:
+            return
+        except OSError:
+            time.sleep(0.02 * (tentativa + 1))
+
+
+def _abrir_pcm(arquivo: str, af: str, estereo: bool) -> tuple:
+    """(processo do ffmpeg, canais): 48 kHz em float pela saída. O formato AU conta quantos canais vêm: o som mono é
+    copiado inteiro para os dois lados aqui (o ffmpeg tiraria 3 dB e a prévia, que não tira, soaria mais alta).
+    estereo: do jeito do filtro de sempre, com a perda (só a música do vídeo todo)."""
+    layouts = "stereo" if estereo else "mono|stereo"
+    proc = subprocess.Popen([midia.FFMPEG, "-v", "error", "-nostdin", "-threads", "1", "-i", str(arquivo), "-map",
+                             "0:a:0", "-af", af.format(layouts=layouts), "-c:a", "pcm_f32be", "-f", "au", "-"],
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+                            creationflags=midia._FLAGS)
+    cab = proc.stdout.read(24)                              # ".snd", onde começa o som, tamanho, tipo, taxa, canais
+    if len(cab) < 24:
+        return proc, 2
+    proc.stdout.read(max(int.from_bytes(cab[4:8], "big") - 24, 0))
+    return proc, int.from_bytes(cab[20:24], "big")
+
+
+def _quadros(dados: bytes, canais: int) -> np.ndarray:
+    x = np.frombuffer(dados[: len(dados) // (4 * canais) * 4 * canais], ">f4").astype(np.float32).reshape(-1, canais)
+    return np.repeat(x, 2, axis=1) if canais == 1 else x
+
+
+class _Curto:
+    """Som curto que se repete muitas vezes: decodificado uma vez só e guardado (até CURTO_MAX s = ~12 MB)."""
+
+    def __init__(self, arquivo, estereo: bool):
+        self.arquivo, self.estereo, self.pcm = str(arquivo), estereo, None
+
+    def pedaco(self, comeco: float, dur: float, vigia) -> np.ndarray:
+        if self.pcm is None:
+            proc, canais = _abrir_pcm(self.arquivo, "aresample=48000,aformat=sample_fmts=flt:channel_layouts={layouts}",
+                                      self.estereo)
+            vigia.procs.append(proc)
+            self.pcm = _quadros(proc.stdout.read(), canais)
+            proc.stdout.close()
+            proc.wait()
+            vigia.batida()
+        return self.pcm[int(round(comeco * SR_JUNTAR)):int(round((comeco + dur) * SR_JUNTAR))]
+
+
+CURTO_MAX = 30.0
+
+
 class _Fonte:
-    """Um som lido aos poucos (48 kHz, estéreo), com o ganho e as pontas suaves aplicados. `em` e `dur` em s."""
+    """Um som lido aos poucos (48 kHz, estéreo), com o ganho e as pontas suaves aplicados. `em` e `dur` em s. curto: o
+    som já na memória (_Curto), para não abrir um ffmpeg por volta."""
 
     def __init__(self, arquivo, em: float, comeco: float, dur: float, ganho: float = 1.0, entra: float = 0.0,
-                 sai: float = 0.0, com_imagem: bool = False):
+                 sai: float = 0.0, com_imagem: bool = False, estereo: bool = False, curto: _Curto | None = None):
         self.arquivo, self.comeco, self.dur, self.ganho = str(arquivo), max(float(comeco), 0.0), float(dur), ganho
         self.ini = int(round(max(float(em), 0.0) * SR_JUNTAR))
         self.n_entra, self.n_sai = int(entra * SR_JUNTAR), int(sai * SR_JUNTAR)
-        self.com_imagem = com_imagem
+        self.com_imagem, self.estereo, self.curto, self.canais = com_imagem, estereo, curto, 2
         self.proc, self.buf, self.pos, self.lido, self.acabou = None, np.zeros((0, 2), np.float32), 0, False, False
 
     def _abrir(self, vigia) -> None:
+        if self.curto:
+            self.proc, self.lido = False, True
+            self.buf = self.curto.pedaco(self.comeco, self.dur, vigia)
+            return
         # som de clipe que começa depois da imagem mantém o atraso (first_pts): a boca e o som ficam juntos
         ritmo_ok = ":async=1:first_pts=0" if self.com_imagem else ""
-        af = (f"aresample=48000{ritmo_ok},aformat=sample_fmts=flt:channel_layouts=stereo,"
+        af = (f"aresample=48000{ritmo_ok},aformat=sample_fmts=flt:channel_layouts={{layouts}},"
               f"atrim=start={self.comeco:.4f}:end={self.comeco + self.dur:.4f}")
-        self.proc = subprocess.Popen([midia.FFMPEG, "-v", "error", "-nostdin", "-threads", "1", "-i", self.arquivo,
-                                      "-map", "0:a:0", "-af", af, "-f", "f32le", "-"], stdout=subprocess.PIPE,
-                                     stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, creationflags=midia._FLAGS)
+        self.proc, self.canais = _abrir_pcm(self.arquivo, af, self.estereo)
         vigia.procs.append(self.proc)
 
     def ler(self, n: int, vigia) -> np.ndarray:
@@ -639,10 +712,10 @@ class _Fonte:
             self._abrir(vigia)
         falta = n + self.n_sai - len(self.buf)
         if falta > 0 and not self.lido:
-            dados = self.proc.stdout.read(falta * 8)
+            dados = self.proc.stdout.read(falta * 4 * self.canais)
             vigia.batida()
-            self.lido = len(dados) < falta * 8
-            novo = np.frombuffer(dados[: len(dados) // 8 * 8], "<f4").reshape(-1, 2)
+            self.lido = len(dados) < falta * 4 * self.canais
+            novo = _quadros(dados, self.canais)
             self.buf = np.concatenate([self.buf, novo]) if len(self.buf) else novo
         y = self.buf[:n] * self.ganho
         i = self.pos + np.arange(len(y))
@@ -659,14 +732,15 @@ class _Fonte:
 
     def fechar(self) -> None:
         self.acabou, self.buf = True, np.zeros((0, 2), np.float32)
-        if self.proc is not None:
+        if self.proc:
             if self.proc.poll() is None:
                 self.proc.kill()
             self.proc.stdout.close()
             self.proc.wait()
 
 
-def _voltas_do_pedaco(arquivo: str, ini: float, fim: float, comeco: float = 0.0, batidas: list | None = None) -> list:
+def _voltas_do_pedaco(arquivo: str, ini: float, fim: float, comeco: float = 0.0, batidas: list | None = None,
+                      estereo: bool = False) -> list:
     """Fontes que cobrem [ini, fim] com a música a partir de `comeco`: a 1ª volta sai de lá; as seguintes seguem o
     plano_laco da faixa inteira (na batida quando há), para não repetir só o restinho do fim."""
     total, dur = fim - ini, duracao_som(arquivo)
@@ -675,7 +749,7 @@ def _voltas_do_pedaco(arquivo: str, ini: float, fim: float, comeco: float = 0.0,
     s0, s1, perfil = perfil_som(arquivo) or (0.0, dur, None)
     a = comeco if s0 < comeco < s1 - 0.5 else s0
     if s1 - a >= total:
-        return [_Fonte(arquivo, ini, a, total)]
+        return [_Fonte(arquivo, ini, a, total, estereo=estereo)]
     if batidas is None:
         try:
             from . import ritmo
@@ -684,13 +758,14 @@ def _voltas_do_pedaco(arquivo: str, ini: float, fim: float, comeco: float = 0.0,
             batidas = None
     pl = plano_laco(dur, float("inf"), batidas, s0, s1, perfil)
     if pl["P"] is None:
-        return [_Fonte(arquivo, ini, a, min(s1 - a, total))]
+        return [_Fonte(arquivo, ini, a, min(s1 - a, total), estereo=estereo)]
+    curto = _Curto(arquivo, estereo) if dur <= CURTO_MAX else None
     L, fontes, em = pl["L"], [], ini
     corte = pl["corte"] if a < pl["corte"] - 1.0 else s1
     while em < fim - 0.02:
         ultima = em + (corte - a) >= fim
         fontes.append(_Fonte(arquivo, em, a, min(corte - a, fim - em), entra=L if fontes else 0.0,
-                             sai=0.0 if ultima else L))
+                             sai=0.0 if ultima else L, estereo=estereo, curto=curto))
         em += corte - a - L
         a, corte = pl["o"], pl["corte"]
     return fontes
@@ -734,8 +809,12 @@ def _curva_do_bloco(env: tuple, i: np.ndarray) -> np.ndarray:
 def _somar(alvo: np.ndarray, b: int, fontes: list, vigia) -> bool:
     """Soma em `alvo` (que começa no quadro `b`) o que cada fonte toca neste bloco. True se alguma tocou."""
     tocou = False
-    for f in fontes:
-        if f.acabou or f.ini >= b + len(alvo):
+    while fontes and fontes[0].acabou:
+        fontes.pop(0)
+    for f in fontes:                         # em ordem de entrada
+        if f.ini >= b + len(alvo):
+            break
+        if f.acabou:
             continue
         p = max(f.ini - b, 0)
         y = f.ler(len(alvo) - p, vigia)
@@ -761,9 +840,9 @@ def juntar_sons(saida: Path, total: float, itens: list, musicas: list, envelope:
             sons.append(_Fonte(arq, t, comeco, dur, 10 ** (float(ganho_db) / 20), ENTRA_ITEM, SAI_ITEM, True))
     if geral:
         try:
-            fontes = _voltas_do_pedaco(geral[0], 0.0, total, 0.0, geral[2] or [])
+            fontes = _voltas_do_pedaco(geral[0], 0.0, total, 0.0, geral[2] or [], estereo=True)
         except Exception:  # noqa: BLE001  (sem a duração: uma volta só, como no filtro de sempre)
-            fontes = [_Fonte(geral[0], 0.0, 0.0, total)]
+            fontes = [_Fonte(geral[0], 0.0, 0.0, total, estereo=True)]
         pedacos.append(_Pedaco(fontes, 0.0, total, geral[1], ENTRA_GERAL, SAI_GERAL, reta=True))
     for arq, ganho_db, ini, fim, comeco in musicas:
         ini, fim = max(float(ini), 0.0), min(float(fim), total)
@@ -791,6 +870,8 @@ def juntar_sons(saida: Path, total: float, itens: list, musicas: list, envelope:
             fontes[-1].n_sai = fontes[-1].n_sai or int(SAI_ITEM * SR_JUNTAR)
         voltas += fontes
     fim_som = max([f.ini + int(f.dur * SR_JUNTAR) for f in sons + voltas] + [p.b for p in pedacos] + [SR_JUNTAR // 10])
+    todas = sorted(sons + voltas, key=lambda f: f.ini)
+    fila, por_pedaco = list(todas), [(p, list(p.fontes)) for p in pedacos]
     n_total = min(fim_som, int(math.ceil(total * SR_JUNTAR)))
     saida = Path(saida)
     saida.parent.mkdir(parents=True, exist_ok=True)
@@ -806,15 +887,15 @@ def juntar_sons(saida: Path, total: float, itens: list, musicas: list, envelope:
         for b in range(0, n_total, BLOCO_JUNTAR):
             n = min(BLOCO_JUNTAR, n_total - b)
             soma = np.zeros((n, 2), np.float32)
-            _somar(soma, b, sons + voltas, vigia)
-            vivos = [p for p in pedacos if p.a < b + n and p.b > b]
+            _somar(soma, b, fila, vigia)
+            vivos = [(p, fontes) for p, fontes in por_pedaco if p.a < b + n and p.b > b]
             if vivos:
                 i = b + np.arange(n)
-                curvas = [p.curva(i) for p in vivos]
+                curvas = [p.curva(i) for p, _ in vivos]
                 mus = np.zeros((n, 2), np.float32)
-                for k, p in enumerate(vivos):
+                for k, (p, fontes) in enumerate(vivos):
                     uma = np.zeros((n, 2), np.float32)
-                    if not _somar(uma, b, p.fontes, vigia):
+                    if not _somar(uma, b, fontes, vigia):
                         continue
                     g = curvas[k] * p.ganho
                     for c in curvas[k + 1:]:                # quem está por cima faz esta sair e voltar
@@ -829,20 +910,32 @@ def juntar_sons(saida: Path, total: float, itens: list, musicas: list, envelope:
         ok = enc.wait() == 0 and not vigia.motivo
     finally:
         vigia.parar()
-        for f in sons + voltas + [f for p in pedacos for f in p.fontes]:
+        for f in todas + [f for p in pedacos for f in p.fontes]:
             f.fechar()
         if enc.poll() is None:
             enc.kill()
             enc.wait()
         if not ok:
-            parcial.unlink(missing_ok=True)
+            apagar_sobra(parcial)
     if not ok:
         raise RuntimeError(vigia.motivo or "não deu para gravar os sons juntos")
-    mudos = sum(1 for f in sons if f.proc is not None and not f.pos)
+    mudos, passou = 0, 0
+    for f in sons:
+        if f.proc is not None and not f.pos:
+            d = duracao_som(f.arquivo) if f.comeco > 0 else 0.0
+            passou, mudos = passou + (0 < d <= f.comeco + 0.05), mudos + (not 0 < d <= f.comeco + 0.05)
+    if passou:
+        avisos.append("Um dos sons ficou de fora: ele é mais curto do que o ponto de começo escolhido.")
+    if any(all(not f.pos for f in p.fontes) for p in pedacos):
+        avisos.append("Uma das músicas não abriu neste PC e ficou de fora.")
     if mudos:
         avisos.append("Um dos sons não abriu neste PC e ficou de fora." if mudos == 1
                       else f"{mudos} sons não abriram neste PC e ficaram de fora.")
-    os.replace(parcial, saida)
+    try:
+        trocar_arquivo(parcial, saida)
+    except OSError:
+        apagar_sobra(parcial)
+        raise
     return saida
 
 
@@ -868,6 +961,25 @@ class Mistura:
         self.avisos = []       # sons que ficaram de fora (texto para a pessoa)
         self._pronto = None    # (o que foi juntado, arquivo ou None)
 
+    def arquivo_novo(self, nome: str, ext: str) -> Path:
+        """Arquivo de trabalho só desta mistura (nome único), apagado quando ela não é mais usada."""
+        if self.pasta is None:
+            from . import config
+            (config.DADOS / "tmp").mkdir(parents=True, exist_ok=True)      # Regra 0: nunca no TEMP do Windows
+            self._tmp = tempfile.TemporaryDirectory(dir=config.DADOS / "tmp", prefix="som_", ignore_cleanup_errors=True)
+            self.pasta = self._tmp.name
+        pasta = Path(self.pasta)
+        pasta.mkdir(parents=True, exist_ok=True)
+        for velho in pasta.glob(f"{nome}_*"):               # sobra de um vídeo interrompido (queda de energia)
+            try:
+                if time.time() - velho.stat().st_mtime > 24 * 3600:
+                    velho.unlink()
+            except OSError:
+                pass
+        novo = pasta / f"{nome}_{uuid.uuid4().hex[:10]}{ext}"
+        weakref.finalize(self, apagar_sobra, str(novo))
+        return novo
+
     def vazia(self) -> bool:
         return not (self.sfx or self.musica or self.extras or self.bipes or self.itens or self.musicas
                     or self.fundos or self.baixar_voz)
@@ -879,17 +991,12 @@ class Mistura:
         chave = repr((self.total, self.itens, self.fundos, self.musicas, self.envelope, self.musica, self.batidas))
         if self._pronto and self._pronto[0] == chave:
             return self._pronto[1]
-        if self.pasta is None:
-            from . import config
-            (config.DADOS / "tmp").mkdir(parents=True, exist_ok=True)      # Regra 0: nunca no TEMP do Windows
-            self._tmp = tempfile.TemporaryDirectory(dir=config.DADOS / "tmp", prefix="som_", ignore_cleanup_errors=True)
-            self.pasta = self._tmp.name
         saida = None
         try:
             env = self.envelope or (self.musica[2] if self.musica else None)
             geral = (self.musica[0], self.musica[1], self.batidas) if self.musica and self.musicas else None
-            saida = str(juntar_sons(Path(self.pasta) / "som_por_cima.flac", self.total, self.itens, self.musicas, env,
-                                    geral, self.avisos, self.fundos))
+            saida = str(juntar_sons(self.arquivo_novo("som_por_cima", ".flac"), self.total, self.itens, self.musicas,
+                                    env, geral, self.avisos, self.fundos))
         except Exception:  # noqa: BLE001  (som com problema não impede o vídeo)
             self.avisos.append("Os sons e as músicas que você colocou não entraram neste vídeo. Tente gerar de novo.")
         self._pronto = (chave, saida)
