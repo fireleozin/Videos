@@ -164,6 +164,14 @@ def test_desliga_quando_fica_parado(falso, monkeypatch):
     assert not vsl.estado()["ligado"]
 
 
+def test_dois_apagando_o_mesmo_arquivo_no_windows(falso, monkeypatch):
+    from pathlib import Path
+    _instalado()
+    vsl._arq_pid().write_text(json.dumps({"pid": 999999999, "porta": 1, "inicio": 0}))
+    monkeypatch.setattr(Path, "unlink", lambda self, missing_ok=False: (_ for _ in ()).throw(PermissionError(5, "Acesso negado")))
+    assert vsl.estado()["ligado"] is False          # antes: a tela da voz recebia o erro
+
+
 def test_fecha_orfao_da_sessao_anterior(falso):
     import subprocess
     _instalado()
