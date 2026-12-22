@@ -52,7 +52,7 @@ def test_acompanha_o_alvo_do_comeco_ao_fim(app_isolado, cena, tipo, situacao):
     assert all(0 <= p[1] and 0 <= p[2] and p[1] + p[3] <= 1.0001 and p[2] + p[4] <= 1.0001 for p in r["trilha"])
 
 
-@pytest.mark.parametrize("tipo,situacao", [("placa", "substitui"), ("placa", "troca"), ("rosto", "troca"), ("rosto", "costas")])
+@pytest.mark.parametrize("tipo,situacao", [("placa", "substitui"), ("placa", "troca"), ("rosto", "substitui"), ("rosto", "troca"), ("rosto", "costas")])
 def test_nunca_continua_em_cima_de_outra_coisa(app_isolado, cena, tipo, situacao):
     """Some atrás de um caminhão e aparece outro parecido no lugar; a câmera troca e há outro ali; o rosto vira de costas."""
     arq, v = cena(tipo, situacao)
