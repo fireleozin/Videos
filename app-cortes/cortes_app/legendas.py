@@ -118,21 +118,57 @@ def _blocos(palavras: list, max_pal=3, max_chars=16, pausa=PAUSA_BLOCO) -> list:
     return blocos
 
 
-def _frases(palavras: list, max_chars=84, pausa=0.8) -> list:
-    """Agrupa palavras em legendas de frase (até 2 linhas de ~42 caracteres)."""
+_NUM_EXTENSO = re.compile(r"\d[\d.,]*|um|uma|dois|duas|tr[êe]s|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|quatorze|catorze|"
+                          r"quinze|dezesseis|dezessete|dezoito|dezenove|vinte|trinta|quarenta|cinquenta|sessenta|setenta|"
+                          r"oitenta|noventa|cem|cento|\w+entos|mil|milh[ãa]o|milh[õo]es|meia", re.I)
+_LIGACAO = re.compile(r"a|o|as|os|um|uma|de|d[aeo]s?|n[ao]s?|em|com|por|para|pr[ao]s?|que|e|se|meu|minha|seu|sua|ao|à|às|aos|não|mais|muito",
+                      re.I)
+
+
+def _dividir_frase(bl: list, max_chars: int) -> list:
+    """Frase comprida demais para uma legenda, dividida perto do meio e, se der, numa vírgula: nunca sobra uma palavra
+    sozinha ("…do zero depois dos 40" / "anos.") nem se separa o número da unidade."""
+    ate = [0]
+    for x in bl:
+        ate.append(ate[-1] + len(x["raw"]) + 1)
+    total = ate[-1] - 1
+    if total <= max_chars or len(bl) < 4:
+        return [bl]
+    n = -(-total // max_chars)                       # quantas legendas são precisas
+    alvo = total * (n // 2) / n
+    so = [re.sub(r"[^\wÀ-ú,.]", "", x["raw"]) for x in bl]
+
+    def custo(k):                                    # quanto custa cortar antes da palavra k
+        esq, dir_ = ate[k] - 1, total - ate[k]
+        c = abs(esq - alvo) / max_chars
+        c += 2.0 * (esq > max_chars * (n // 2)) + 2.0 * (dir_ > max_chars * (n - n // 2))
+        if so[k - 1].endswith(","):
+            c -= 0.25
+        elif _LIGACAO.fullmatch(so[k - 1]):          # "…de" / "carro": a ligação fica com a palavra dela
+            c += 0.12
+        if _NUM_EXTENSO.fullmatch(so[k - 1].rstrip(".")) or so[k - 1].endswith("$"):
+            c += 1.0                                 # "40" / "anos", "dois" / "mil", "R$" / "50"
+        return c
+    k = min(range(2, len(bl) - 1), key=custo)
+    return _dividir_frase(bl[:k], max_chars) + _dividir_frase(bl[k:], max_chars)
+
+
+def _frases(palavras: list, max_chars=84, pausa=0.8, equilibrar: bool = False) -> list:
+    """Agrupa palavras em legendas de frase (até 2 linhas de ~42 caracteres). `equilibrar` (1.7.4, canais que não são de
+    motorista): a frase que não cabe é dividida perto do meio (_dividir_frase), não na última palavra que coube."""
     blocos, cur = [], []
     for wd in palavras:
         if cur:
             prev = cur[-1]
             tam = sum(len(x["raw"]) + 1 for x in cur) + len(wd["raw"])
-            if (tam > max_chars or wd["t"] - prev["fim"] > pausa or wd["seg"] != prev["seg"]
+            if ((tam > max_chars and not equilibrar) or wd["t"] - prev["fim"] > pausa or wd["seg"] != prev["seg"]
                     or (re.search(r"[.?!]$", prev["raw"]) and tam > 30)):
                 blocos.append(cur)
                 cur = []
         cur.append(wd)
     if cur:
         blocos.append(cur)
-    return blocos
+    return [p for bl in blocos for p in _dividir_frase(bl, max_chars)] if equilibrar else blocos
 
 
 def _duas_linhas(texto: str, max_linha=42) -> str:
@@ -316,6 +352,12 @@ def _gancho_atual(titulo: str, tit: dict, W: int, H: int, y_titulo: int, tam_tit
         linhas = _quebrar_titulo(titulo.upper(), tam_tit, larg_max)
     if not linhas:
         return ev, tit_ate
+    # 1.7.4 (crítico): uma palavra só, mais larga que a caixa ("Contrarrevolucionariamente", "kkkkkkkk…"), saía cortada dos
+    # dois lados: a letra diminui até a linha mais larga caber (como _linhas_cabendo nos outros estilos)
+    while tam_tit > 16 and max(_fonte_pil(tam_tit).getlength(l) for l in linhas) > larg_max:
+        tam_tit = max(int(tam_tit * 0.92), 16)
+        larg_max = W * tit.get("largura_max_pct", 86) / 100 - 2 * 0.45 * tam_tit
+        linhas = _quebrar_titulo(titulo.upper(), tam_tit, larg_max)
     f = _fonte_pil(tam_tit)
     alt_linha = int(tam_tit * 1.18 * tit.get("espacamento_pct", 100) / 100)
     larg = max(f.getlength(l) for l in linhas)
@@ -917,7 +959,8 @@ def gerar_ass(palavras: list, total: float, titulo: str, ap: dict, modo: str, ce
     emojis_legenda: lista que recebe os emojis da palavra-chave (modificador "emoji" da legenda, desenhados pelo
     renderizar com o overlay do FFmpeg): [{t, fim, nome, x, y, lado}] em px deste vídeo (largura x altura).
     hora_algarismo: opção do canal "Hora e números em algarismo" (1.6.3): "às 11:30", "3 corridas".
-    motorista: canal de motorista (1.7.4: nos outros, "5 km" e "corrida" não ganham o emoji de carro).
+    motorista: canal de motorista (1.7.4: nos outros, "5 km" e "corrida" não ganham o emoji de carro, e a frase
+    comprida da legenda 16:9 é dividida perto do meio).
     Devolve os pop-ups que entraram: [(tempo, texto)]."""
     W, H = largura, altura
     vertical = H > W
@@ -1080,9 +1123,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 ancoras_emoji = []
     n_depois_leg = len(ocupado)
     if mostrar_legendas and not vertical:
-        for bi, bl in enumerate(_frases([w for w in pal if not w["duvidosa"]])):
+        frases = _frases([w for w in pal if not w["duvidosa"]], equilibrar=not motorista)
+        for bi, bl in enumerate(frases):
             ini, fim = bl[0]["t"], bl[-1]["fim"] + 0.6
-            frases = _frases([w for w in pal if not w["duvidosa"]])
             if bi + 1 < len(frases):
                 fim = min(fim, frases[bi + 1][0]["t"])
             texto = _esc(" ".join(x["raw"] for x in bl))
@@ -2930,10 +2973,10 @@ def _legenda_cede(ev: list, t0: float, t1: float, y0: float, y1: float, margem: 
     return out
 
 
-def gerar_srt(palavras: list, censura: dict, caminho: str, hora_algarismo: bool = False) -> None:
-    """Legenda .srt (frases) para enviar ao YouTube: ajuda na busca e na acessibilidade."""
+def gerar_srt(palavras: list, censura: dict, caminho: str, hora_algarismo: bool = False, motorista: bool = True) -> None:
+    """Legenda .srt (frases) para enviar ao YouTube: ajuda na busca e na acessibilidade. As mesmas frases da tela."""
     pal = _palavras_prontas(palavras, censura, hora_algarismo=hora_algarismo)
-    frases = _frases(pal)
+    frases = _frases(pal, equilibrar=not motorista)
     linhas = []
     for i, bl in enumerate(frases, 1):
         fim = bl[-1]["fim"] + 0.3

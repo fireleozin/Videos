@@ -241,7 +241,7 @@ export function DesfoqueCorte({ c, loteId, videos, tempo, ir, mudar, placasLote,
       <div className="rounded-xl border border-linha bg-painel2/40 p-3">
         <Interruptor compacto ligado={placasLigadas} mudar={(v) => mudar((x) => { x.placas_auto = v })}
           rotulo={<>Desfocar placas de carro sozinho{c.placas_auto == null && <span className="ml-2 text-[12px] font-normal text-texto3">{placasLote?.de === 'lote' ? 'padrão deste lote' : 'padrão do canal'}</span>}</>}
-          descricao={`${textoPlacas(c, placasLote)} Nunca é perfeito: confira as caixas abaixo e na prévia.`} />
+          descricao={`${textoPlacas(c, placasLote)} Nunca é perfeito: placa pequena ou que ocupa quase a tela toda pode escapar. Confira as caixas abaixo e na prévia.`} />
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <Botao tam="sm" icone={procurando ? Loader2 : ScanSearch} carregando={procurando} onClick={procurar}>Procurar placas agora</Botao>
           {progresso !== null && (

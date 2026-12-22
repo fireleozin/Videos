@@ -3139,7 +3139,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
 
     if formato == "horizontal" and not previa and corte.get("legendas", True):
         legendas.gerar_srt(palavras, cfg.get("censura", {}), str(saida.with_suffix(".srt")),
-                           hora_algarismo=bool(cfg.get("hora_algarismo")))
+                           hora_algarismo=bool(cfg.get("hora_algarismo")), motorista=_canal_de_motorista(cfg, corte))
     if meme and meme_t is not None:
         _gravar_auto(pasta_trabalho, corte.get("id", ""), "memes", meme.get("id"))
     if coment_auto and any(c[1] == coment_auto["texto"] for c in comentarios):

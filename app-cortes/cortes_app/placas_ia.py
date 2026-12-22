@@ -9,7 +9,8 @@ Licença do modelo: AGPL-3.0. Por isso:
   onnxruntime; o que passou fica gravado em verificado.json e é conferido de novo (tamanho) a cada uso.
 
 O filtro dos falsos (tela do celular, calculadora, letreiro) é o mesmo do vlog do dia 14: nota ≥ 0,40, proporção
-1,7–6,5, até 45% da largura e 12% da altura do quadro.
+1,7–6,5, até 45% da largura e 12% da altura do quadro. 1.7.4: a placa GRANDE (perto da câmera) passa desses limites se
+tiver formato e letras de placa (GRANDE).
 """
 from __future__ import annotations
 
@@ -44,6 +45,10 @@ ENTRADA = (800, 448)      # lado maior x lado menor da imagem que vai ao modelo 
 NOTA_MIN = 0.40
 PROPORCAO = (1.7, 6.5)
 MAX_LARG, MAX_ALT = 0.45, 0.12
+# 1.7.4 (crítico visual): o modelo achava a placa grande (parado atrás do carro) e o filtro a descartava por ser "alta
+# demais". Só a nota não separa: em close a placa dá 0,46-0,79 e um botão de tela ("Star 6.3k") deu 0,73. Quem decide é o
+# formato mais as letras escuras em fundo claro (placas.letras_de_placa)
+GRANDE = {"larg": 0.95, "alt": 0.45, "proporcao": (2.2, 4.5)}
 PASSO_QUADROS = 5         # detecta a cada 5 quadros...
 SEGURA_QUADROS = 14       # ...e segura a caixa 14 quadros para cada lado
 FOLGA = (0.32, 0.35)      # a caixa cresce 32% na horizontal (crítico 1.6.1: a beirada escapava) e 35% na vertical
@@ -317,6 +322,14 @@ def plausivel(x: float, y: float, w: float, h: float, nota: float, W: int, H: in
             and w <= MAX_LARG * W and h <= MAX_ALT * H)
 
 
+def _grande(c: tuple, W: int, H: int) -> bool:
+    """Maior que os limites de `plausivel`, mas com formato e nota de placa (falta conferir as letras)."""
+    _, _, w, h, nota = c
+    g = GRANDE
+    return (nota >= NOTA_MIN and (w > MAX_LARG * W or h > MAX_ALT * H) and w <= g["larg"] * W and h <= g["alt"] * H
+            and g["proporcao"][0] <= w / max(h, 1e-6) <= g["proporcao"][1])
+
+
 def _nms(caixas: list, limiar: float = 0.4) -> list:
     caixas = sorted(caixas, key=lambda c: -c[4])
     fica = []
@@ -351,7 +364,12 @@ def detectar_quadro(img: np.ndarray, sess=None, conf: float = 0.30) -> list:
     m = sc > conf
     caixas = [((a - c / 2) / r, (b - d / 2) / r, c / r, d / r, float(s))
               for a, b, c, d, s in zip(cx[m], cy[m], bw[m], bh[m], sc[m])]
-    caixas = [c for c in caixas if plausivel(*c, W, H)]
+    grandes = [c for c in caixas if _grande(c, W, H)]
+    if grandes:
+        from .placas import letras_de_placa   # noqa: PLC0415
+        cinza = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        grandes = [c for c in _nms(grandes) if letras_de_placa(cinza, c)]
+    caixas = [c for c in caixas if plausivel(*c, W, H)] + grandes
     return [(round(c[0], 1), round(c[1], 1), round(c[2], 1), round(c[3], 1), round(c[4], 3)) for c in _nms(caixas)]
 
 

@@ -86,6 +86,9 @@ export const NOVIDADES: Novidade[] = [
   { versao: '1.7.4', icone: Clapperboard, titulo: 'Vídeo longo sem IA com título da sua fala', onde: '/estudio',
     texto: 'Na Edição completa sem IA, os 3 títulos e a descrição agora saem do que foi dito no vídeo (ex.: “Como fazer um bolo de cenoura”). Dá para trocar na revisão.',
     textoDanilo: 'No canal do Danilo continuam os de sempre.' },
+  { versao: '1.7.4', icone: EyeOff, titulo: 'Placa de perto, rosto e telefone', onde: '/configuracoes?aba=canal#privacidade',
+    texto: 'O app agora acha também a placa grande, bem perto da câmera. A área marcada como rosto sai com um borrão mais suave, que continua irreconhecível, e o celular dito com o 9 separado (“11 9 8765…”) ganha bipe.',
+    textoPcAntigo: 'O app procura as placas de novo na primeira geração de cada lote, então ela pode demorar um pouco mais. E o selo do canal sem foto mostra a inicial em coral, não mais em roxo.' },
   // 1.7.3 — placa borrada desde o primeiro quadro, Desafio do canal (antes "Meta do ano") e o Podcast sem roxo
   { versao: '1.7.3', icone: ShieldCheck, titulo: 'Placa borrada desde o primeiro quadro', onde: '/configuracoes?aba=canal#privacidade',
     texto: 'O app volta no vídeo para achar o primeiro quadro em que a placa aparece e borra dali em diante, nos cortes, na edição completa e na narração. Placa grande, perto da câmera, também fica ilegível.',

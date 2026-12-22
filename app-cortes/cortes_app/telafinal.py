@@ -6,6 +6,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from . import canais, config
 
 W, H = 1080, 1920
+CORAL = (255, 90, 54)          # #ff5a36, a cor da marca do app (LogoDestaq.tsx)
 
 
 def _fonte(tam: int, italico: bool = False):
@@ -130,7 +131,7 @@ def gerar_identidade(ap: dict, saida: Path, largura: int = 1080) -> Path | None:
     if av is not None:
         img.alpha_composite(av, (10, 10))
     else:
-        d.ellipse([10, 10, 10 + 2 * r, 10 + 2 * r], fill=(124, 92, 255, 255))
+        d.ellipse([10, 10, 10 + 2 * r, 10 + 2 * r], fill=CORAL + (255,))      # 1.7.4: sem foto, a cor da marca (era roxo)
         ini = (nome or arroba.lstrip("@"))[:1].upper()
         fi = _fonte(40)
         d.text((10 + r - d.textlength(ini, font=fi) / 2, 10 + r - 26), ini, font=fi, fill=(255, 255, 255))

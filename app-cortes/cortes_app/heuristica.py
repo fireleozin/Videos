@@ -1680,6 +1680,8 @@ def escolher(videos: list, cfg: dict, sugestoes: list | None = None) -> list:
             "sugerido_por": "heuristica", "tipo_historia": c.get("_frame") or "",
             "_pontos": round(c["pontos"], 1), "_liquida": c["liquida"],
         }
+        if publico and not c.get("arco") and not c.get("_privado"):      # sai em _textos_do_que_ficou (nunca vai ao disco)
+            corte["_de_onde"] = {"frases": pub["frases"], "lex": c["lex"], "risada": c.get("risada", 0), "tema": tema}
         if c.get("_marcado"):
             corte["marcado_pelo_criador"] = dict(c["_marcado"])
             corte["etiquetas"] = (["Você marcou este momento"] + [e for e in corte["etiquetas"]
@@ -2708,9 +2710,59 @@ def _refazer_selos(c: dict) -> None:
     c["selos"] = novos
 
 
-def finalizar(cortes: list, videos: list, cfg: dict, puxar_inicio: bool = True) -> list:
+def _textos_do_que_ficou(c: dict, por_id: dict, outros: list) -> None:
+    """1.7.4 (crítico visual): o gancho, os alternativos e a descrição sem IA são escritos ANTES do acabamento. Quando ele
+    adianta o começo (ou fecha antes o fim), a frase de onde o texto saiu pode ir embora: "PAGUEI 1250 REAIS NA BATEDEIRA"
+    num vídeo que não fala mais de batedeira. O que o corte ainda diz fica; o resto é refeito com as frases que ficaram.
+    Só nos canais que não são de motorista (o de motorista segue igual)."""
+    base = c.pop("_de_onde", None)
+    if not base:
+        return
+    partes = list(c.get("trechos") or []) + ([c["abrir_com"]] if isinstance(c.get("abrir_com"), dict) else [])
+
+    def ficou(f):
+        dura = sum(max(0.0, min(f["fim"], float(t["fim"])) - max(f["ini"], float(t["inicio"]))) for t in partes
+                   if t.get("video") == f["video"])
+        return dura >= 0.8 * (f["fim"] - f["ini"])          # uma gagueira tirada do meio não conta
+    frases_ = [f for f in base["frases"] if ficou(f)]
+    if len(frases_) == len(base["frases"]):
+        return
+    fala = " ".join(str(w[2]) for t in partes for w in por_id[t["video"]]["transcricao"]["palavras"]
+                    if float(t["inicio"]) - 0.05 <= w[0] < float(t["fim"]))
+    ditas = set(norm(fala).split())
+    novo = textos.gerar(dict(base, frases=frases_, texto=fala), tema=base["tema"])
+    novas = [novo["gancho"], *novo["alternativos"], *novo.get("extras", [])]
+    prontas = {norm(x) for x in textos.GANCHOS_RESERVA + textos.descricoes_reserva("", base["tema"]) + novas + [novo["descricao"]]}
+
+    def vale(texto):
+        ps = [p for p in norm(texto).split() if p not in PALAVRAS_VAZIAS]
+        return norm(texto) in prontas or bool(ps) and all(p in ditas for p in ps)
+    ganchos = {norm(o.get("titulo_gancho")) for o in outros if o is not c}
+    descs = {norm(o.get("descricao")) for o in outros if o is not c}
+    if not vale(c["titulo_gancho"]):
+        c["titulo_gancho"] = next((g for g in novas if norm(g) not in ganchos), None) \
+            or textos.reserva_livre({str(o.get("titulo_gancho") or "").lower() for o in outros if o is not c})
+    gancho = norm(c["titulo_gancho"])
+    alts = [g for g in c.get("ganchos_alternativos") or [] if vale(g)]
+    c["ganchos_alternativos"] = [g for k, g in enumerate(alts + novas) if norm(g) != gancho and norm(g) not in ganchos
+                                 and norm(g) not in {norm(x) for x in (alts + novas)[:k]}][:2]
+    if not vale(c["descricao"]) or norm(c["descricao"]) == gancho:
+        # a do molde, depois as frases completas do corte, da mais forte para a mais fraca, e só então a pergunta pronta
+        opcoes, prontas_, resto = [novo["descricao"]], textos.descricoes_reserva("", base["tema"]), frases_
+        for _ in frases_:
+            d = textos._descricao_inteira(dict(base, frases=resto), "", base["tema"], False)
+            if d in prontas_:
+                break
+            opcoes.append(d)
+            resto = [f for f in resto if norm(f["texto"]) != norm(d)]
+        opcoes = [d for d in opcoes if d not in prontas_] + prontas_
+        c["descricao"] = next((d for d in opcoes if norm(d) != gancho and norm(d) not in descs), opcoes[-1])
+
+
+def finalizar(cortes: list, videos: list, cfg: dict, puxar_inicio: bool = True, outros: list | None = None) -> list:
     """Depois de ajustar_as_palavras: começo do corte (gancho/rosto), poda de retakes e muletas, `ocultar` e
-    `abrir_com`. Vale para os cortes da heurística e do Claude. Nunca derruba o lote (erro num corte: segue)."""
+    `abrir_com`. Vale para os cortes da heurística e do Claude. Nunca derruba o lote (erro num corte: segue).
+    `outros`: os demais cortes do lote, para nenhum texto refeito sair igual ao de outro corte."""
     por_id = {v["id"]: v for v in videos}
     for c in cortes:
         try:
@@ -2725,6 +2777,7 @@ def finalizar(cortes: list, videos: list, cfg: dict, puxar_inicio: bool = True) 
             _ocultar(c, por_id, cfg)
             _abrir_com(c, por_id)
             _refazer_selos(c)
+            _textos_do_que_ficou(c, por_id, cortes + list(outros or []))
             c.pop("_recuou", None)
             motivo_rebaixar = c.pop("_rebaixar", None)
             if motivo_rebaixar:             # vai para a reserva de verdade (separar_reservas); o próximo sobe
@@ -2732,6 +2785,7 @@ def finalizar(cortes: list, videos: list, cfg: dict, puxar_inicio: bool = True) 
                 c["forca"] = max(30, int(c.get("forca", 60)) - 20)
                 c.setdefault("avisos", []).append("Rebaixado para a reserva: " + motivo_rebaixar + ".")
         except Exception as e:  # noqa: BLE001
+            c.pop("_de_onde", None)
             c.setdefault("avisos", []).append(f"Ajuste automático falhou: {e}")
     return cortes
 

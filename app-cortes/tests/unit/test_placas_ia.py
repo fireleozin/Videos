@@ -35,6 +35,37 @@ def test_filtro_dos_falsos():
     assert not placas_ia.plausivel(100, 100, 400, 140, 0.9, W, H)          # mais de 12% da altura
 
 
+def _quadro(fundo: int, tinta: int, texto: str, faixa: bool) -> np.ndarray:
+    """1920x1080 com um retângulo de 800x260 px (42% da largura, 24% da altura) e um texto grande dentro."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    from cortes_app import config
+    im = Image.new("RGB", (1920, 1080), (70, 70, 75))
+    d = ImageDraw.Draw(im)
+    d.rectangle((500, 400, 1300, 660), fill=(fundo,) * 3, outline=(tinta,) * 3, width=6)
+    if faixa:
+        d.rectangle((500, 400, 1300, 452), fill=(20, 60, 160))
+    f = ImageFont.truetype(str(config.FONTES / "Inter-Bold.otf"), 170)
+    d.text((900 - f.getlength(texto) / 2, 440), texto, font=f, fill=(tinta,) * 3)
+    return np.array(im)[:, :, ::-1].copy()
+
+
+def test_placa_grande_perto_da_camera_nao_e_descartada():
+    """1.7.4 (crítico visual): o modelo achava a placa grande e o filtro "alta demais" a jogava fora (saía nítida). Agora ela
+    vale se tiver letras de placa; o botão de tela, que o modelo também aponta com nota alta, continua de fora."""
+    r = min(800 / 1920, 448 / 1080)
+    caixa = [900 * r, 530 * r, 800 * r, 260 * r]
+    for nota in (0.75, 0.47):
+        sess = SessaoFalsa([[*caixa, nota]])
+        cx = placas_ia.detectar_quadro(_quadro(240, 18, "FTV1D23", True), sess)
+        assert len(cx) == 1 and abs(cx[0][0] - 500) < 2 and abs(cx[0][2] - 800) < 2, nota
+        assert placas_ia.detectar_quadro(_quadro(30, 235, "Star 6.3k", False), sess) == [], nota
+        assert placas_ia.detectar_quadro(_quadro(240, 240, "", False), sess) == [], nota
+    # nota baixa, 2:1 (tela de celular deitada) e o quadro quase inteiro: nem com letras
+    for cxa in ([*caixa, 0.35], [900 * r, 530 * r, 520 * r, 260 * r, 0.9], [960 * r, 540 * r, 1900 * r, 600 * r, 0.9]):
+        assert placas_ia.detectar_quadro(_quadro(240, 18, "FTV1D23", True), SessaoFalsa([cxa])) == [], cxa
+
+
 def test_detectar_quadro_volta_para_o_quadro_e_filtra():
     img = np.zeros((1080, 1920, 3), np.uint8)
     r = min(800 / 1920, 448 / 1080)
