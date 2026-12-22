@@ -87,7 +87,7 @@ export const NOVIDADES: Novidade[] = [
     texto: 'Os 3 títulos e a descrição saem do que foi dito no vídeo (ex.: “Como fazer um bolo de cenoura”).',
     textoDanilo: 'No canal do Danilo continuam os de sempre.' },
   { versao: '1.7.4', icone: ShieldCheck, titulo: 'Placa bem perto da câmera', onde: '/configuracoes?aba=canal#privacidade',
-    texto: 'Com o desfoque de placas ligado, a placa grande também sai borrada.',
+    texto: 'Para quem baixou o detector de placas melhor: a placa grande também sai borrada. Sem ele, confira na prévia antes de postar.',
     textoDanilo: 'Vale também no canal do Danilo.',
     textoPcAntigo: 'A primeira geração de cada lote pode demorar um pouco mais.' },
   { versao: '1.7.4', icone: EyeOff, titulo: 'Borrão do rosto mais suave',
@@ -98,7 +98,7 @@ export const NOVIDADES: Novidade[] = [
     textoDanilo: 'Vale também no canal do Danilo.' },
   // 1.7.3 — placa borrada desde o primeiro quadro, Desafio do canal (antes "Meta do ano") e o Podcast sem roxo
   { versao: '1.7.3', icone: ShieldCheck, titulo: 'Placa borrada desde o primeiro quadro', onde: '/configuracoes?aba=canal#privacidade',
-    texto: 'O app volta no vídeo para achar o primeiro quadro em que a placa aparece e borra dali em diante, nos cortes, na edição completa e na narração. Placa grande, perto da câmera, também fica ilegível.',
+    texto: 'O app volta no vídeo para achar o primeiro quadro em que a placa aparece e borra dali em diante, nos cortes, na edição completa e na narração.',
     textoPcAntigo: 'A primeira geração de cada lote depois de atualizar pode demorar um pouco mais (o app refaz a busca de placas).' },
   { versao: '1.7.3', icone: Target, titulo: 'Desafio do canal (antes “Meta do ano”)', onde: '/configuracoes?aba=canal#serie',
     texto: 'Cada canal pode ter o seu: dias seguidos (DIA 12/100), episódio (EP 5), meta com número (R$, seguidores, kg…) ou texto fixo. Com prazo, no fim o app guarda o resultado e pergunta se começa um novo ciclo.',

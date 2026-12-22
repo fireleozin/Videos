@@ -590,3 +590,10 @@ def test_nenhuma_expressao_explode_com_20_mil_letras():
         heuristica.GPS_NEUTRO.match(t)
         heuristica.nome_de_capitulo([t])
         assert time.process_time() - ini < 3.0, t[:30]
+
+
+def test_pergunta_de_verdade_continua_pergunta_sem_a_muleta():
+    from cortes_app import textos
+    for f, certo in (("Quem fez isso, né gente?", "Quem fez isso?"), ("Por que ele fez isso, né?", "Por que ele fez isso?"),
+                     ("Qual é o segredo, tá ligado?", "Qual é o segredo?"), ("Custa menos de dez reais, tá?", "Custa menos de dez reais.")):
+        assert textos._sem_muleta_no_fim(f) == certo

@@ -2879,6 +2879,7 @@ _COMECOS_COMUNS = set(norm(
 _CARA_DE_VERBO = re.compile(r"(?:mos|ndo|ei|ou|eu|iu|ui|ar|er|ir|mente|ção|ções|dade)$", re.I)
 # com artigo e maiúscula, mas não é gente: lugar, passeio, data, marca, time e jogo ("A Torre Eiffel", "O YouTube")
 _NAO_E_GENTE = set(norm(
+    "Bradesco Canva Sazon Corolla Caixa Banco "
     "Bahia Paraná Pará Ceará Piauí Acre Amapá Amazonas Amazônia Maranhão Tocantins Paraíba Rio Nordeste Norte Sul Sudeste "
     "Centro Argentina Colômbia Bolívia Venezuela Chile Peru Uruguai Paraguai México Canadá Itália França Alemanha Espanha "
     "Inglaterra Grécia Suíça Europa Ásia África América Japão China Índia Terra Lua Sol "

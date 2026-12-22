@@ -502,7 +502,8 @@ _JA_E_CONVERSA = re.compile(r"\b(?:eu|a gente|hoje|ontem|agora|voc[êe]s?|esse|e
 
 
 def _sem_muleta_no_fim(f: str) -> str:
-    return _MULETA_NO_FIM.sub("?" if re.match(r"ser[áa]\b", f, re.I) else ".", f)
+    pergunta = re.match(r"(?:e\s+|mas\s+)?(?:ser[áa]|quem|qua(?:l|is|nto|nta|ntos|ntas)|onde|cad[êe]|como|por ?qu[eê])\b", f, re.I)
+    return _MULETA_NO_FIM.sub("?" if pergunta else ".", f)
 
 
 def _sem_saudacao_longa(f: str) -> str:
