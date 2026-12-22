@@ -246,7 +246,8 @@ def pede_texto(resposta) -> bool:
 _RABO_FICA = (r"( (ai|aqui|la|assim|quieto|quieta|mesmo|sim|sem|inteiro|inteira|todo|toda|em paz|entao|ficar|no "
         "video|onde (ta|esta)|no lugar|por enquanto|"
               r"(como|do jeito que) (ta|esta|tava|estava)))*")
-_COISA_FICA = r"(el[ea]s?|iss?[oa]|tudo|(o|a|os|as|ess[ea]s?|est[ea]s?|aquel[ea]) \w+( d[aeo]l[ea]| d[eoa] (la|\w+))?)"
+_COISA_FICA = (r"(el[ea]s?|iss?[oa]|tudo|o que (ta|tem|esta)|(o|a|os|as|ess[ea]s?|est[ea]s?|aquel[ea]) \w+"
+               r"( d[aeo]l[ea]| d[eoa] (la|\w+))?)")
 _CLARA = re.compile(
     r"(e |eu |entao |melhor |acho |que |bem |ainda |mas |prefiro |vou |pode |quero |vamos |so )*"
     r"((deix(a|ar|e|o)|mant(em|er|enha|enho)|segura|conserva)( " + _COISA_FICA + r")?" + _RABO_FICA + r"|"
@@ -259,6 +260,8 @@ _CLARA = re.compile(
     r"(ainda |eu )*(vou|deixa eu|preciso|quero|to|estou|tenho que) (pensa\w*|ver|decidi\w*|resolver)( "
             "(melhor|depois|nisso|isso|um pouco|"
     r"ainda|com calma|antes))*|(nao|nem) (decidi|resolvi|pensei|escolhi)( (ainda|nisso|direito))*|"
+    r"para|volta|chega|sei la|(nao|nem) sei( (ainda|direito|nao|bem))+|(ta|esta|ficou) (bom|otimo|certo|legal)( (assim|"
+    r"mesmo|do jeito que (ta|esta)|como (ta|esta)))+|(depois|mais tarde) (eu )?(penso|vejo|decido)( nisso| isso)?|"
     r"fica pra (depois|proxima|outra hora)|deixa (pra depois|sem)( \w+)?|"
     r"nao "
             "(corta|tira|apaga|mexe|muda|troca|bota|poe|coloca|baixa|escreve|remove|aplica|faz|faca|acelera|muta|precisa|quero|tire|corte)"
@@ -291,8 +294,11 @@ def recusa_o_texto(texto: str) -> bool:
     ps = _partes(texto)
     if not _e_fala(texto) or not ps or re.match(r"nao para\b", ps[0]):
         return False
-    if any(_CLARA.fullmatch(p) and not re.match(r"nao |(quero|vou|eu quero) ver", p) for p in ps):
+    if any(_CLARA.fullmatch(p) and not re.match(r"nao (?!sei)|(quero|vou|eu quero) ver", p) for p in ps):
         return True                                        # "mudei de ideia", "pula", "deixa ele"
+    if re.fullmatch(r"(ta|esta|ficou) (bom|otimo|certo|legal)( (assim|mesmo|ja|do jeito que (ta|esta)|como "
+            "(ta|esta)))+", ps[0]):
+        return True                                        # "tá bom assim"
     if ps[0] in ("nao", "nao nao") and len(ps) > 1 and _TA_BOM.match("ah " + ps[1]):
         return True                                        # "não, tá bom assim"
     if any(_JA.fullmatch(p) and (re.match(r"nao |nem |deixa |esquece ", p) or set(p.split()) & set(

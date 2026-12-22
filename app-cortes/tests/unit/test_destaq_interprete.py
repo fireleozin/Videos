@@ -2608,8 +2608,8 @@ def test_cena_que_ninguem_disse_aceita_aqui_e_o_tempo(frase, aqui, tempo):
 
 
 @pytest.mark.parametrize("aberto, resposta, diz", [
-    ("corta", "legenda amarela", "aplicado: Legenda amarela."), ("corta", "aumenta a música", "Música mais alta."),
-    ("escreve", "legenda maior", "Legenda maior."), ("bota uma música", "escreve OI aqui", 'Texto "OI"'),
+    ("corta", "legenda amarela", "aplicado: Legenda amarela no vídeo todo."), ("corta", "aumenta a música", "Música mais alta."),
+    ("escreve", "legenda maior", "Legenda maior no vídeo todo."), ("bota uma música", "escreve OI aqui", 'Texto "OI"'),
     ("corta", "kkkk", "completar: Haha!"), ("bota um texto", "kkkk", "completar: Haha!"),
     ("corta", "obrigada", "completar: De nada!"), ("bota um texto", "BORA PRA CIMA", 'Texto "BORA PRA CIMA"')])
 def test_pergunta_aberta_nao_engole_pedido_novo(aberto, resposta, diz):
@@ -2679,15 +2679,15 @@ def test_o_segundo_leitor_da_a_ultima_palavra(monkeypatch, com_conferencia):
     falso.conferir = lambda frase, r, ctx: vistos.append(frase) or {**r, "resumo": "conferido"}
     monkeypatch.setitem(sys.modules, falso.__name__, falso)
     monkeypatch.setattr(sys.modules["cortes_app.destaq"], "conferencia", falso, raising=False)
-    assert I.interpretar("legenda amarela", CTX["motorista"])["resumo"] == "conferido"
+    assert I.interpretar("legenda amarela", CTX["motorista"])["resumo"].startswith("conferido")
     g = {"frase": "zoom quando eu fico sem grana"}
-    assert I.completar(g, "em 1:20", CTX["motorista"])["resumo"] == "conferido"
+    assert I.completar(g, "em 1:20", CTX["motorista"])["resumo"].startswith("conferido")
     assert vistos[0] == "legenda amarela" and "zoom" in vistos[1] and "1:20" in vistos[1]      # o pedido já juntado
 
     def quebra(*_a):
         raise ValueError("defeito")
     falso.conferir = quebra
-    assert I.interpretar("legenda amarela", CTX["motorista"])["resumo"] == "Legenda amarela."
+    assert I.interpretar("legenda amarela", CTX["motorista"])["resumo"] == "Legenda amarela no vídeo todo."
 
 
 # ------------------------------------------------------------------ contrato 1.0 (§7.1 a 7.3)
@@ -2704,7 +2704,7 @@ def _confere_o_contrato(r, frase):
         assert not {o["op"] for o in ops} & SO_PELA_MAO, frase
         if x["tipo"] == "escolher":
             assert x["opcoes"] and all(o["ops"] for o in x["opcoes"]), frase
-            assert not x["todas"] or all(o in x["ops"] for op in x["opcoes"] for o in op["ops"]), frase
+            assert not x["ops"] or x["todas"] and all(o in x["ops"] for op in x["opcoes"] for o in op["ops"]), frase
 
 
 @pytest.mark.parametrize("ctx", sorted(CONTEXTOS))
@@ -2980,7 +2980,7 @@ def test_zoom_numa_coisa_da_imagem_oferece_mirar(frase, alvo, com_conferencia):
 @pytest.mark.parametrize("ctx, frase", [
     ("gato", "bota um zoom ali"), ("gato", "escreve PREGUIÇA nessa parte"), ("reforma", "treme"),
     ("reforma", "Aumente o som, por favor"), ("pesca", "queria o peixe maior na tela"),
-    ("treino", "a legenda tá pequena"), ("treino", "a música tá alta demais")])
+    ("treino", "a música tá alta demais")])
 def test_sem_prova_vira_cartao_com_a_mesma_proposta(ctx, frase, com_conferencia):
     lida = I._interpretar(frase, CTX[ctx])
     r = _q(frase, ctx)
@@ -3714,9 +3714,101 @@ def test_musica_que_so_toca_num_video(com_conferencia):
 
 
 @pytest.mark.parametrize("frase, comeca", [
-    ("não gostei, volta como tava", "Desfaço o último? Zoom em 1:20."), ("não gostei do resultado", "Desfaço o último? Zoom"),
-    ("tira isso, não gostei", "Desfaço o último? Zoom"), ("não gostei do zoom", "Desfaço este pedido"),
+    ("não gostei, volta como tava", "Quer que eu desfaça? Zoom em 1:20."), ("não gostei do resultado", "Quer que eu desfaça? Zoom"),
+    ("tira isso, não gostei", "Quer que eu desfaça? Zoom"), ("não gostei do zoom", "Quer que eu desfaça? Zoom"),
     ("não gostei do foguete", "Não achei esse pedido"), ("desfaz o foguete", "Não achei esse pedido")])
 def test_nao_gostei_so_diz_que_nao_achou_se_a_pessoa_citou(frase, comeca, com_conferencia):
     r, _c = _conversa("reforma", "bota um zoom em 1:20", frase)
     assert r["tipo"] == "controle" and r["resumo"].startswith(comeca) and r["botoes"][0]["n"] == 90, r
+
+
+# ------------------------------------------------------------------ biblioteca vazia, textos e recusas
+_SO_MIDIA = ("ref", "origem", "nome", "estado", "midia", "url", "pos")
+_DE_CADA = ["coloca palmas em cada vídeo", "bota uma risada no começo de cada vídeo", "bota uma risada em cada vídeo",
+            "palmas em todos os vídeos", "bota palmas no fim de cada vídeo", "bota risada em 0:10 e em 0:30",
+            "bota palmas no começo e no fim", "bota uma risada no meio de cada vídeo"]
+
+
+def _o_que_entra(r):
+    """Lugar, quantidade e volume do que entra, por opção, sem a mídia (que muda se o som ainda não está no PC)."""
+    fora = []
+    for x in r["partes"] or [r]:
+        for ops in [o["ops"] for o in x["opcoes"]] if x["tipo"] in ("escolher", "baixar") and x["opcoes"] else [x["ops"]]:
+            fora.append(sorted(sorted((k, str(v)) for k, v in o.items() if k not in _SO_MIDIA) for o in ops
+                               if o["op"].startswith(("midia.", "musica."))))
+    return [x for x in fora if x]
+
+
+def test_biblioteca_vazia_poe_o_mesmo_que_a_cheia(com_conferencia):
+    frases, ctxs = M.carregar()
+    casos = [(c["frase"], c["contexto"], c.get("muda") or {}) for c in frases if re.search(
+        r"(?i)risad|palma|\bsom\b|meme|emoji|m[uú]sic|barulh|aplaus|susto|buzin|\bpop\b|ding|grilo", c["frase"])]
+    casos += [(f, ct, {}) for f in _DE_CADA for ct in ("reforma", "pesca", "motorista")]
+    assert len(casos) > 90
+    for frase, ct, muda in casos:
+        cheio, vazio = (I.interpretar(frase, M.montar_ctx(ctxs[ct], {**muda, "acervo": a})) for a in ("cheio", "vazio"))
+        assert _o_que_entra(cheio) == _o_que_entra(vazio), (ct, frase)
+
+
+@pytest.mark.parametrize("ctx, frase, n", [("reforma", "bota uma risada no começo de cada vídeo", 2),
+                                           ("reforma", "coloca palmas em cada vídeo", 2), ("pesca", "bota uma risada em cada vídeo", 3)])
+def test_baixar_em_cada_video_leva_todos_os_lugares(ctx, frase, n, com_conferencia):
+    r = I.interpretar(frase, M.montar_ctx(CONTEXTOS[ctx], {"acervo": "vazio"}))
+    assert r["tipo"] == "baixar" and f"em cada um dos {n} vídeos" in r["pergunta"] + r["resumo"]
+    assert r["opcoes"] and all(len({x["video"] for x in o["ops"]}) == len(o["ops"]) == n for o in r["opcoes"])
+
+
+def test_pronto_diz_o_que_ficou_e_onde(com_conferencia):
+    frases, ctxs = M.carregar()
+    onde = re.compile(r"\d:\d\d|vídeo|vezes|[Mm]úsica|pausas|projeto")
+    for c in frases:
+        r = I.interpretar(c["frase"], M.montar_ctx(ctxs[c["contexto"]], c.get("muda")))
+        for x in r["partes"] or [r]:
+            if x["tipo"] == "aplicado" and x["ops"] and len(x["ops"]) == 1:
+                assert onde.search(re.sub(r'".*?"', "", x["resumo"])), (c["frase"], x["resumo"])
+            for o in x["opcoes"] if x["tipo"] == "escolher" else ():
+                if any(y["op"] == "regra.definir" for y in o["ops"]):
+                    assert o["resumo"].endswith("no vídeo todo."), (c["frase"], o)
+    azul = next(o for o in _q("muda a cor da legenda")["opcoes"] if o["rotulo"] == "Azul")
+    assert azul["resumo"] == "Legenda azul no vídeo todo."
+
+
+@pytest.mark.parametrize("pergunta", ["bota um som", "escreve", "bota música", "corta", "muda a cor da legenda", "tira os textos"])
+@pytest.mark.parametrize("texto", ["para", "sei lá", "volta", "Para.", "tá bom assim", "não sei ainda", "pode deixar o que tá",
+                                   "depois eu penso nisso"])
+def test_para_volta_e_sei_la_fecham(pergunta, texto, com_conferencia):
+    assert K.responder_pendencia(_q(pergunta), texto) == {"opcao": "nao"}
+
+
+@pytest.mark.parametrize("frase", ["coloca o texto mais pro lado", "o texto mais pro lado", "não, deixa o aplauso", "deixa as palmas",
+                                   "não, deixa a risada", "esquece o aplauso"])
+def test_texto_e_recusa_nao_procuram_som(frase, com_conferencia):
+    def busca(texto, midia=None, usados=(), limite=3):     # um acervo que acha qualquer coisa
+        return {"opcoes": [], "para_baixar": [{"origem": "som", "ref": "pop", "nome": "Pop", "midia": "som", "dur": 1.0}], "reserva": []}
+    r = I.interpretar(frase, {**CTX["podcast"], "buscar_acervo": busca})
+    ops = [o for x in r["partes"] or [r] for o in x["ops"] + [y for z in x["opcoes"] for y in z["ops"]]]
+    assert r["tipo"] != "baixar" and not [o for o in ops if o["op"] == "midia.inserir"], r
+
+
+def test_escolher_nunca_traz_ops_soltas(com_conferencia):
+    frases, ctxs = M.carregar()
+    for f, ct in [(c["frase"], c["contexto"]) for c in frases] + [("tira o texto", "reforma"), ("apaga o texto", "reforma")]:
+        r = I.interpretar(f, M.montar_ctx(ctxs[ct]))
+        for x in r["partes"] or [r]:
+            if x["tipo"] == "escolher" and len(x["opcoes"]) < 40:
+                assert not x["ops"] or x["todas"] and not any(o["op"].endswith((".apagar", ".cortar")) for o in x["ops"]), f
+
+
+def test_textos_de_desfazer_e_do_video_citado(com_conferencia):
+    r, _c = _conversa("reforma", "bota um zoom em 1:20", "não gostei do zoom")
+    assert r["resumo"] == "Quer que eu desfaça? Zoom em 1:20." and not r["botoes"][0].get("agora")
+    g = _q("escreve no começo do segundo vídeo")["guardado"]
+    r = I.completar(g, "PRIMEIRO CLIENTE", CTX["reforma"])
+    assert "Ficou de fora" not in r["resumo"] and r["ops"][0]["video"] == "V2"
+
+
+def test_volta_a_musica_baixinha_num_toque(com_conferencia):
+    r, c = _conversa("reforma", "tira a música", "volta ela mas bem baixinho")
+    assert r["tipo"] == "confirmar" and [(o["op"], o["volume"]) for o in r["ops"]] == [("musica.inserir", "baixo")]
+    x = N.registrar(c["projeto"], r["ops"], "chat", "", "")["projeto"]["musicas"]
+    assert len(x) == 1 and x[0]["faixa"] == CTX["reforma"]["projeto"]["musicas"][0]["faixa"]

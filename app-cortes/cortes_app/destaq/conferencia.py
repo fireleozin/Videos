@@ -1347,7 +1347,12 @@ def _sem_prova(le: Leitura) -> list:
         # a) verbo de fazer, ou o jeito curto ("legenda amarela", "zoom aqui"); reclamação e comentário perguntam
         if not ordens and (_COPULA.search(n) or " que " in n and f.novo and f.tipo == "midia" or not (coisas
                 or f.novo or f.lado or _so_atributo(le, livres))):
-            falta("Você não disse o que fazer", f)
+            if not (f.nome == "regra.definir" and f.op.get("chave") in ("legenda.tamanho", "legenda.altura")
+                        and re.search(
+                    r" (legenda|letra da legenda) "
+                            ".*(muito|pequen|minuscul|miud|grand|gigant|cima|baixo|embaixo|alt|baix)", n)
+                    and "?" not in le.frase):          # "a legenda tá pequena": só tem um jeito de atender
+                falta("Você não disse o que fazer", f)
             continue
         # b) a coisa mexida foi dita, ou é a do último pedido
         proprias = f.coisas - {"video", "volume"}
@@ -1919,13 +1924,23 @@ def so_cartao(x: dict, ctx: dict, so_de_tirar: bool = False) -> dict:
     return _cartao(f"Entendi: {_lista(x['ops'], ctx)}. Faço assim?", x["ops"])
 
 
+def _ordinais_de_video(frase: str) -> set:
+    """Os "primeiro", "segundo" que podem ser de vídeo. "O primeiro texto" e "o segundo vídeo primeiro" não."""
+    ws = V.norma_frase(frase) + ["", ""]
+    return {w for k, w in enumerate(ws) if w in _POS and ws[k - 1] not in ("video", "videos") and (
+        ws[k + 1] in ("video", "videos") or not (V.OBJETO.get(ws[k + 1]) or V.REACAO.get(ws[k + 1]) or ws[k + 1] in (
+            "pedaco", "parte", "item", "fala", "frase", "vez")))}
+
+
 def _de_fora(frase: str, n: str, ops: list, ctx: dict) -> str:
     """Vídeo, tempo ou item citado que nenhuma operação pega. "" = pegou tudo."""
     escreve = " ".join(str(o.get("texto") or "") for o in ops)
     vids, ordem = {o["video"] for o in ops if o.get("video")}, list(dict.fromkeys(
         t["video"] for t in ctx["projeto"].get("trechos") or []))
     if " video" in n and vids:
-        ks = {_POS[w] for w in n.split() if w in _POS} | {int(x) - 1 for x in re.findall(r" videos? (\d+)", n)}
+        # "PRIMEIRO CLIENTE" é texto
+        juntos = _ordinais_de_video(re.sub(r"\b[A-ZÀ-Ú]{2,}\b", " ", frase))
+        ks = {_POS[w] for w in juntos} | {int(x) - 1 for x in re.findall(r" videos? (\d+)", n)}
         ditos = {ordem[k] for k in ks if -len(ordem) <= k < len(ordem)}
         if len(ditos) > 1 and ditos - vids:
             return " e ".join(f"o vídeo {ordem.index(v) + 1}" for v in ordem if v in ditos - vids)

@@ -1081,16 +1081,26 @@ def _de_novo(p: Pedido) -> dict | None:
             "legenda", "video", "corte", "palavra", "som", "voz", "volume") or p.re(r" (normal|desfiz|desfez) "):
         return None
     detalhe = " ".join(w for w in p.w if w in V.CORES or w in V.GRANDE or w in V.MAIOR | V.MENOR or (
-        w[:4] in ("baix", "alti")))
+        w[:4] in ("baix", "alti", "alta")))
     objs = [o for o in p.objs if o != "cor"]
     soltas = [w for w in (V.norma(x) for x in p.resto("volta", "novo", "bem", "mas", "muito", "bastante").split())
-              if w not in detalhe.split() and w[:4] not in ("baix", "alti")] + p.reacao
+              if w not in detalhe.split() and w[:4] not in ("baix", "alti", "alta")] + p.reacao
     ped = K.achar_pedido(p.ctx["projeto"], objs, soltas, so_apagou=True)
     if not ped and peds and (objs or p.reacao) and K.achar_pedido(
             {**p.ctx["projeto"], "pedidos": peds[-1:]}, objs, soltas):
         ped = peds[-1]
     if ped and (objs or soltas or p.re(r" (el[ea]s?|de novo|de volta) ")):
         r = _desfaz_este(ped)
+        obj = next((x["obj"] for x in ped.get("inversas") or [] if x.get("op") == "_por" and x.get("lista") == "musicas"
+                    and isinstance(x.get("obj"), dict)), None)
+        d = -1 if re.search(r"baix", detalhe) else 1 if re.search(r"alt", detalhe) else 0
+        if d and obj and len(ped.get("ops") or []) == 1 and ped["ops"][0].get("op") == "musica.apagar":
+            muito = p.re(r" (bem|muito|bastante) | (baix|alt)inh")
+            som = {"volume": "baixo" if d < 0 else "alto", "ajuste": (-25 if d < 0 else 40) if muito else 0}
+            campos = ("faixa", "nome", "video", "inicio", "fim", "comeco", "video_fim", "inteiro")
+            return R("confirmar", conferido=True, resumo=f"A música volta, {'bem ' if muito else 'mais '}{'baixa'
+                        if d < 0 else 'alta'}?", ops=[
+                {"op": "musica.inserir", **{c: obj[c] for c in campos if obj.get(c) is not None}, **som}])
         if detalhe:
             r["resumo"] += f" Depois me diga de novo: {detalhe}."
         return r
@@ -2592,6 +2602,17 @@ def _mudar_um(p: Pedido, x: dict) -> tuple:
                                                            dur)}], f"agora dura {_seg(dur)}"
 
 
+def _nome_pos(pos: dict) -> str:
+    """O lugar da imagem em palavras: "embaixo", "em cima à direita"."""
+    if pos.get("modo") != "livre":
+        return {"alta": "em cima", "media": "no meio da imagem", "baixa": "embaixo"}.get(pos.get("modo"),
+                "no lugar automático")
+    x, y = float(pos.get("x_pct", 50)), float(pos.get("y_pct", 50))
+    partes = ["em cima" if y < 36 else "embaixo" if y > 64 else "", "à esquerda" if x < 36 else "à direita"
+                if x > 64 else ""]
+    return " ".join(w for w in partes if w) or "no meio da imagem"
+
+
 def _mudar_texto(p: Pedido, x: dict) -> tuple:
     campos, dito, cor, tam, vert, pos = {}, [], p.cor(), _tamanho(p), _vertical(p), _pos(p)
     at = float(x.get("tamanho") or 100)
@@ -2607,7 +2628,7 @@ def _mudar_texto(p: Pedido, x: dict) -> tuple:
                                                                       tam[1] > 100) else "menor")
     if pos:
         campos["pos"] = pos
-        dito.append("no lugar novo")
+        dito.append(_nome_pos(pos))
     elif vert:
         ordem, onde = ["alta", "media", "baixa"], (x.get("pos") or {})
         if onde.get("modo") in ordem:
@@ -2677,7 +2698,7 @@ def _mudar_midia(p: Pedido, x: dict) -> tuple:
                                                                       else "menor"]
     pos, vert = _pos(p), _vertical(p)
     pos = pos or ({"modo": "alta" if vert[1] < 0 else "baixa"} if vert else None)
-    return ({"pos": pos}, ["no lugar novo"]) if pos else ({}, [])
+    return ({"pos": pos}, [_nome_pos(pos)]) if pos else ({}, [])
 
 
 def _so_mais(p: Pedido) -> bool:
@@ -3033,6 +3054,12 @@ _FORA_BUSCA = set("som sons barulho barulhinho sonoro audio meme memes emoji emo
 def _midia(p: Pedido, certo: bool = True) -> dict | None:
     """"bota uma risada", "som de dinheiro no pix", "um emoji de fogo": procura no acervo."""
     ctx, busca = p.ctx, p.ctx.get("buscar_acervo")
+    if p.tem("texto", "titulo", "legenda", "palavra") and not p.reacao and not p.tem("som", "meme", "emoji", "imagem"):
+        return None                                        # "coloca o texto mais pro lado" não é busca de som
+    if re.match(r" ((nao|ah|opa|pera|e|entao) )*(deix\w+|mant\w+|esquec\w+|pode deixar) (so )?(o|a|os|as|ess[ea]s?) "
+            "", f" {p.S.strip()} ") and (
+            p.reacao or p.tem("som", "meme", "emoji")) and not p.tem_quando and not _mudanca(p):
+        return R("info", _QUIETO)                          # "não, deixa o aplauso": é para ficar
     emoji = any(p.t[k].k == "emoji" for k in p.ks)
     nome = p.tem("som", "meme", "emoji",
                  "imagem") or bool(p.reacao) or emoji or p.tem("efeito") and p.re(r" efeito (sonoro|de|do) ") and not (
@@ -4721,8 +4748,10 @@ def _botoes(frase: str, r: dict, ctx: dict) -> dict:
                 b for b in x["botoes"] if b["id"] not in ("aplicar", "nao")]
             vs = {o["video"] for o in x["ops"] if o.get("video") and o["op"] != "item.mover"}
             if varios:
-                if "em cada um dos" in x["resumo"]:        # já pega todos: o aviso antigo confundia
-                    x["resumo"] = x["resumo"].replace(" Não ficou no vídeo todo.", "")
+                # já pega todos: o aviso antigo confundia
+                if "em cada um dos" in x["resumo"] or re.match(r"Fazer isso em \d vídeos", x["resumo"]):
+                    x["resumo"] = re.sub(r" (Não ficou no vídeo todo|Não sei se esse vai no mesmo lugar)\.", "", x[
+                                "resumo"])
                 for a, b in (("no vídeo todo", "em todos os vídeos"), ("do vídeo todo", "de todos os vídeos"),
                              ("para o vídeo todo", "para todos os vídeos")):
                     x["resumo"] = x["resumo"].replace(a, b)
@@ -4757,6 +4786,75 @@ def nao_era_isso(frase: str, resposta: dict, ctx: dict) -> dict:
                 else "Diga de outro jeito o que você quer."),
              opcoes=outras[:3], botoes=_pode_ia(ctx), guardado={"frase": str(frase or "").strip(), **{
                  c: ctx.get(c) for c in ("agulha", "selecionado", "ultimo")}})
+
+
+def _pergunta_se_desfaz(r: dict, ctx: dict) -> dict:
+    """Enquanto falta tocar no botão, é pergunta: "Quer que eu desfaça? Zoom em 1:20."."""
+    for x in r["partes"] or [r]:
+        b = x["botoes"][0] if x["tipo"] == "controle" and len(x["botoes"]) == 1 else {}
+        if b.get("id") != "desfazer" or b.get("agora") or "quantos" in b:
+            continue
+        m = re.match(r'Desfaço este pedido: "(.*?)"\.( .*)?$', x["resumo"])
+        peds = K.valendo(ctx["projeto"])
+        if m:
+            x["resumo"] = f"Quer que eu desfaça? {m.group(1)}.{m.group(2) or ''}"
+        elif x["resumo"].startswith("Desfaço o último") and peds:
+            ult = str(peds[-1].get("resumo") or peds[-1].get("frase") or "").strip().rstrip(".")
+            x["resumo"] = f"Quer que eu desfaça? {ult}." if ult else x["resumo"]
+    return r
+
+
+def _dito_da_opcao(ops: list, ctx: dict) -> str:
+    """O que dizer depois do toque na cor: "Legenda azul no vídeo todo.", e não só o nome da regra."""
+    o = ops[0] if len(ops) == 1 else {}
+    ch, v = str(o.get("chave") or o.get("op")), o.get("valor") or o.get("cor")
+    if ch == "legenda.cor":
+        return f"Legenda {_cor_da(v)} no vídeo todo."
+    if ch == "legenda.cor_destaque":
+        return f"Legenda com destaque {V.NOME_COR.get(v, 'de outra cor')} no vídeo todo."
+    if ch == "legenda.dinheiro" and isinstance(v, dict):
+        return f"Dinheiro na legenda em {V.NOME_COR.get(v.get('cor'), 'outra cor')}" + (
+            ", com R$ na frente," if v.get("prefixo") else "") + " no vídeo todo."
+    x = A.item(ctx, o.get("id")) if ch == "texto.mudar" and o.get("cor") else None
+    t = x and A.para_final(ctx, x["video"], float(x["inicio"]))
+    cor = V.NOME_COR.get(v, "outra cor")
+    return "" if t is None else f'Texto "{N._curto(x.get("texto") or "", 40)}" ({mmss(t)}): em {cor}.'
+
+
+def _so_o_que_vale(r: dict, ctx: dict) -> dict:
+    """Cartão de escolher só tem `ops` quando dá para fazer todas, e nunca quando apagam: "aplicar" pegaria tudo."""
+    for x in r["partes"] or [r]:
+        for y in x["opcoes"] if x["tipo"] == "escolher" else ():
+            dito = _dito_da_opcao(y.get("ops") or [], ctx)
+            if dito and not y.get("resumo"):
+                y["resumo"] = dito
+        # palavra dita 70 vezes mostra 40 opções: aí "em todas" precisa das ops
+        inteiras = len(x["ops"]) <= sum(len(y.get("ops") or []) for y in x["opcoes"])
+        if x["tipo"] == "escolher" and (not x["todas"] or inteiras and any(_apaga_algo(o) for o in x["ops"])):
+            x["ops"] = []
+    return r
+
+
+def _diz_onde(r: dict, ctx: dict) -> dict:
+    """O "Pronto" diz o que ficou e onde: "Legenda amarela no vídeo todo.", "Texto "ANTES" (0:25): maior."."""
+    for x in r["partes"] or [r]:
+        ops, dito = x["ops"], x["resumo"]
+        if x["tipo"] != "aplicado" or not ops or re.search(r"\d:\d\d", re.sub(r'".*?"', "", dito)):
+            continue
+        if all(o["op"] == "enquadramento.definir" for o in ops):
+            ordem, vs = A.ordem_dos_videos(ctx["projeto"]), {o.get("video") for o in ops}
+            um = len(vs) == 1 < len(ordem) and vs <= set(ordem)
+            x["resumo"] = dito.rstrip(".") + (f" no vídeo {ordem.index(min(vs)) + 1}." if um else " no vídeo todo.")
+        elif all(str(o.get("chave")).startswith("legenda.") for o in ops) and not re.search(r"vídeo", dito):
+            x["resumo"] = dito.rstrip(".") + " no vídeo todo."
+        elif len(ops) == 1 and re.match(r"(texto|midia|efeito|item)\.(mudar|mover)$", str(ops[0].get("op"))):
+            it, m = A.item(ctx, ops[0].get("id")), re.match(r'((?:Texto )?".*?"|[A-ZÀ-Ú][\wçãáéíóú ]*)(?=:)', dito)
+            t = it and A.para_final(ctx, it["video"], float(it["inicio"]))
+            if t is not None and re.match(r'Texto trocado para ".*"\.$', dito):
+                x["resumo"] = f"{dito.rstrip('.')} em {mmss(t)}."
+            elif m and t is not None:
+                x["resumo"] = f"{m.group(1)} ({mmss(t)}){dito[m.end():]}"
+    return r
 
 
 def _agora(frase: str, r: dict) -> dict:
@@ -5724,9 +5822,18 @@ def _sob_medida(frase: str, ctx: dict) -> dict | None:
         base, rs = (frase[:m.start()] + frase[m.end():]).strip(" ,"), []
         for k in range(len(ordem)):                        # "em cada vídeo": um por vídeo
             rs.append(_um(_montar(f"{base} {m.group(1) or 'no começo'} do vídeo {k + 1}", ctx)[0]))
-        if all(r and r["tipo"] == "escolher" and len(r["opcoes"]) == len(rs[0]["opcoes"]) for r in rs):
-            return R("escolher", pergunta=f"Qual delas, em cada um dos {len(ordem)} vídeos?", opcoes=[
-                {**o, "ops": [y for r in rs for y in r["opcoes"][k]["ops"]]} for k, o in enumerate(rs[0]["opcoes"])])
+        tipo = rs[0]["tipo"] if rs[0] else ""
+        if tipo in ("escolher", "baixar") and all(r and r["tipo"] == tipo and len(r["opcoes"]) == len(
+                rs[0]["opcoes"]) > 0 for r in rs):         # cada opção leva os lugares todos, tendo ou não o som no PC
+            opcoes = [{**o, "ops": [y for r in rs for y in r["opcoes"][k]["ops"]]} for k, o in enumerate(rs[0][
+                        "opcoes"])]
+            em = f"em cada um dos {len(ordem)} vídeos"
+            if len(opcoes) == 1:
+                return R(tipo, f"{_q(opcoes[0]['rotulo'])} ainda não está neste PC. Baixo e coloco {em}?",
+                        opcoes=opcoes,
+                         ops=opcoes[0]["ops"])
+            return R(tipo, pergunta=f"Ainda não está neste PC. Qual eu baixo e coloco {em}?" if tipo == "baixar" else
+                     f"Qual delas, {em}?", opcoes=opcoes)
         if all(r and len(r["ops"]) == 1 and r["ops"][0].get("video") == ordem[k] and not r["ops"][0].get("id") for k,
                 r in enumerate(rs)):
             return R("confirmar", f"{_virar_pergunta(rs[0]['resumo']).split(' em ')[0].split(' de 0')[0].rstrip(
@@ -6339,6 +6446,8 @@ def interpretar(frase: str, ctx: dict) -> dict:
             return _nao_sei(ctx)
         frase = _corrigida(frase)
         r = _resposta_aberta(guardado, frase, ctx) if isinstance(guardado, dict) else _interpretar(frase, ctx)
+        if r["tipo"] == "confirmar" and r.pop("conferido", None) and r["resumo"].startswith("A música volta"):
+            return _botoes(frase, r, ctx)
         if r.pop("vai_aparecer", None):
             return {**r, "ir_para": r["ir_para"] or _onde_mexe(r["ops"], ctx), "botoes": [
                 _bt("aplicar", "Escrever"), _bt("nao", "Deixa pra lá")]}
@@ -6366,6 +6475,7 @@ def interpretar(frase: str, ctx: dict) -> dict:
             from . import conferencia
             r = {**r, "partes": [conferencia.so_cartao(x, ctx, True) for x in r["partes"]]} if r[
                 "partes"] else conferencia.so_cartao(r, ctx, True)
-        return _botoes(frase, _agora(frase, _com_caminhos(lida, r, ctx, "sem_lugar")), ctx)
+        r = _botoes(frase, _agora(frase, _com_caminhos(lida, r, ctx, "sem_lugar")), ctx)
+        return _so_o_que_vale(_diz_onde(_pergunta_se_desfaz(r, ctx), ctx), ctx)
     except Exception:  # noqa: BLE001  (o chat nunca cai; os testes chamam `_interpretar` direto e veem o erro)
         return _nao_sei(ctx, frase)
