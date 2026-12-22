@@ -1,6 +1,6 @@
 // O que a prévia tem a dizer agora: o preparo, a prévia provisória e o borrão que segue ou perdeu o alvo. O texto é um só; o
 // lugar muda: ao lado do vídeo em pé, ou na barra, quando o vídeo ocupa a largura toda (um aviso nunca fica em cima dele).
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { MOCK } from '../../../api/client'
 import type { Desfoque, Preparo, Projeto, Protecao, VideoProj } from '../../../api/tiposDestaq'
 import { paraFinal } from '../../../lib/destaq/edl.ts'
@@ -8,7 +8,7 @@ import type { Edl } from '../../../lib/destaq/edl.ts'
 import { porcento } from '../../../lib/destaq/porcento'
 import { useEditor } from '../editor'
 import { resumoPreparo } from '../EstadosEditor'
-import type { Motivo, PedidoDeArea } from './MarcarArea'
+import { marcarDeNovo } from './marcarDeNovo'
 import type { PlayerEditor } from './usePlayer'
 
 export interface Aviso {
@@ -41,28 +41,13 @@ export function faltaPrevia(videos: VideoProj[], preparo: Preparo): number | nul
   const maior = Math.max(...sabe.map((v) => preparo[v.id].falta_s!)), dur = sabe.reduce((t, v) => t + v.dur, 0)
   return maior + (l.length > sabe.length ? (maior / Math.max(dur, 1)) * l.filter((v) => !sabe.includes(v)).reduce((t, v) => t + v.dur, 0) : 0)
 }
-/** O borrão que perdeu o alvo e ainda não foi marcado de novo dali (o que está cortado do vídeo não conta). */
+/** O borrão que perdeu o alvo e espera a pessoa marcar de novo (o que está cortado do vídeo não conta). */
 export const alvoPerdido = (p: Projeto, e: Edl): Desfoque | null => p.desfoques.find((d) => d.estado === 'perdeu'
-  && paraFinal(e, d.video, Math.max(d.inicio, d.fim - 0.05)) !== null
-  && !p.desfoques.some((x) => x.id !== d.id && x.video === d.video && x.inicio <= d.fim + 0.1 && x.fim > d.fim + 0.1)) ?? null
-
-/** Leva a agulha até onde o alvo sumiu e abre a marcação de lá, com a caixa onde ele estava. */
-export function useMarcarDeNovo(): (d: Desfoque) => void {
-  const ed = useEditor(), { irPara, relogio, abrirLinha } = ed
-  return useCallback((d) => {
-    relogio.pausar()
-    abrirLinha(false)
-    irPara(d.video, d.fim)
-    const q = d.quadros?.[d.quadros.length - 1], motivo = (['placa', 'rosto'].includes(d.motivo) ? d.motivo : 'placa') as Motivo
-    const detail: PedidoDeArea = { motivo, rotulo: 'Marque o alvo de novo.', ...(q ? { area: { x: q[1], y: q[2], w: q[3], h: q[4] } } : {}) }
-    setTimeout(() => window.dispatchEvent(new CustomEvent('destaq:marcar-area', { detail })), 60)
-  }, [irPara, relogio, abrirLinha])
-}
+  && paraFinal(e, d.video, Math.max(d.inicio, d.fim - 0.05)) !== null) ?? null
 
 /** `lado`: ao lado do vídeo. `barra`: na barra de tocar (um só, o mais importante). */
 export function useAvisos(p: PlayerEditor): { lado: Aviso[]; barra: Aviso | null } {
-  const { projeto, preparo, protecoes, edl } = useEditor()
-  const marcar = useMarcarDeNovo()
+  const ed = useEditor(), { projeto, preparo, protecoes, edl } = ed
   const { video, fonte, ruim } = p.agora
   const v = preparo[video], filme = projeto.videos.find((x) => x.id === video), emPe = projeto.formato === 'vertical'
   const r = resumoPreparo(projeto.videos, preparo), anda = r.n > 0 && (r.base < 1 || r.fala < 1 || r.trazendo >= 0)
@@ -89,7 +74,7 @@ export function useAvisos(p: PlayerEditor): { lado: Aviso[]; barra: Aviso | null
     if (texto) daFonte = { chave: 'fonte', curto: 'Imagem de amostra', texto }
   }
   const sumiu = alvoPerdido(projeto, edl)
-  const perdeu: Aviso | null = sumiu && { chave: 'perdeu', curto: 'Perdi o alvo', texto: 'Perdi o alvo aqui. Marque de novo.', acao: { rotulo: 'Marcar', fazer: () => marcar(sumiu) } }
+  const perdeu: Aviso | null = sumiu && { chave: 'perdeu', curto: 'Perdi o alvo', texto: 'Perdi o alvo aqui. Marque de novo.', acao: { rotulo: 'Marcar', fazer: () => marcarDeNovo(ed, sumiu) } }
   const seguindo: Aviso | null = projeto.desfoques.some((d) => d.estado === 'seguindo') ? { chave: 'seguindo', curto: 'Seguindo o alvo…', texto: 'Seguindo o alvo…' } : null
 
   let doPreparo: Aviso | null = null

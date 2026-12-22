@@ -109,6 +109,16 @@ async () => {        // a conta do tempo é a do app quando não há nada a cami
 // a janela útil do contrato (seção 14): o quadro em pé e a linha do tempo com duas faixas, como o projeto nasce
 const QUADRO = [[1366, 688, 230, 410, 150], [1093, 534, 150, 270, 130], [1280, 640, 205, 365, 150], [1920, 1000, 340, 600, 220]]
 const medir = (p) => p.evaluate(() => { const r = (x) => { const q = document.querySelector(x).getBoundingClientRect(); return [q.width, q.height].map((v) => Math.round(v * 10) / 10) }; return { quadro: r('.dc-quadro'), linha: r('.dc-linha')[1] } })
+const encher = (p) => p.evaluate(async () => {
+  const { apiDestaq: a } = await import('/src/api/destaq.ts'), voz = await a.arquivo('exemplo', { caminho: 'D:\\minha voz.wav' }), n = [0, 1, 2]
+  await a.ops('exemplo', { uid: 'cheio', rev_base: 0, por: 'mao', grupo: null, ops: [
+    ...n.map((k) => ({ op: 'texto.inserir', video: 'V1', inicio: 20 + k, fim: 26 + k, texto: ['OLHA ISSO', 'SEGUNDA PARTE', 'AGORA VAI'][k] })),
+    ...n.map((k) => ({ op: 'efeito.inserir', tipo: ['zoom', 'tremor', 'raiva'][k], video: 'V1', inicio: 30 + k, fim: 35 + k })),
+    ...n.map((k) => ({ op: 'midia.inserir', video: 'V1', inicio: 40 + k, fim: 44 + k, origem: 'meme', ref: 'risada1', midia: 'som', nome: 'Risada' })),
+    { op: 'desfoque.inserir', video: 'V1', inicio: 5, fim: 9, motivo: 'placa', x: .1, y: .1, w: .2, h: .2 },
+    { op: 'midia.inserir', video: 'V1', inicio: 0, fim: 12, origem: voz.origem, ref: voz.ref, nome: voz.nome, midia: 'som', papel: 'narracao', linha: 6 }, { op: 'musica.inserir', faixa: 'yt_x', nome: 'Batida leve', inteiro: true }] })
+  window.dispatchEvent(new Event('focus')); await new Promise((ok) => setTimeout(ok, 900))
+})
 const layout = [
 ...QUADRO.map(([largura, altura, l, a, linha]) => async () => {
   const p = await t.editor({ largura, altura, rota: EX + '?cenario=destaq-limpo' }), m = await medir(p), v = await vazando(p), nome = `${largura}x${altura}`
@@ -120,12 +130,29 @@ const layout = [
   if (largura >= 1280) t.conferir(`${nome}: o painel da esquerda abre em Fala`, await p.locator('#dc-aba-fala').getAttribute('aria-selected') === 'true')
   await p.context().close()
 }),
+// o projeto cheio (as sete faixas em uso, com itens empilhados): o vídeo não passa do mínimo, e as faixas rolam por dentro com a do vídeo presa
+...QUADRO.flatMap(([largura, altura, l, a]) => [['', 'exemplo'], ['longo', 'projeto comprido'], ['horizontal', 'vídeo deitado']].map(([cenario, qual]) => async () => {
+  const p = await t.editor({ largura, altura, rota: EX + (cenario ? `?cenario=destaq-${cenario}` : '') }), nome = `${largura}x${altura}, ${qual} cheio`
+  await encher(p); const m = await medir(p), v = await vazando(p), col = await p.evaluate(() => document.querySelector('.dc-video').clientWidth - 16), deitado = cenario === 'horizontal'
+  // deitado, o vídeo usa a largura toda da coluna ou a mesma altura do vídeo em pé, o que couber
+  const certo = deitado ? m.quadro[0] >= Math.min(col, (a * 16) / 9) - 1 : m.quadro[0] >= l && m.quadro[1] >= a
+  t.conferir(`${nome}: o vídeo não encolhe abaixo do mínimo`, certo && !v.length, `quadro ${m.quadro.join('x')}, coluna ${col}, linha do tempo ${m.linha} ${v.join(' ')}`)
+  const f = () => p.evaluate(() => { const e = document.querySelector('[data-linha]'), r = e.getBoundingClientRect(); return { alt: e.clientHeight, tudo: e.scrollHeight, y: e.scrollTop, mais: !!document.querySelector('[data-mais]'), f: [...e.querySelectorAll('[role="group"]')].map((x) => { const q = x.getBoundingClientRect(); return [Math.round(q.top - r.top), Math.round(q.bottom - r.top)] }) } })
+  const f0 = await f(); await t.foto(p, cenario ? `layout-${largura}-${cenario}` : `layout-${largura}`)
+  await p.evaluate(() => { document.querySelector('[data-linha]').scrollTop = 9999 }); await p.waitForTimeout(250); const f1 = await f()
+  t.conferir(`${nome}: as faixas rolam por dentro e a do vídeo fica presa no alto`, f0.f.length === 7 && f0.f[2][1] <= f0.alt && (f0.tudo <= f0.alt + 1 || (f1.y > 0 && f0.mais && !f1.mais)) && f1.f[0][0] === f0.f[0][0] && f1.f[6][1] <= f1.alt + 1, JSON.stringify([f0, f1])); await t.foto(p, `layout-fim-${largura}${cenario && '-' + cenario}`)
+  if (largura === 1366 && !deitado && !cenario) {        // puxou a divisória: vale o que ela quis, até com o vídeo menor; dois cliques voltam ao de fábrica
+    const d = p.getByRole('separator', { name: 'Altura da linha do tempo' }), b = await d.boundingBox(), x = b.x + b.width / 2, y = b.y + b.height / 2; await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x, y - 120, { steps: 5 }); await p.mouse.up(); await p.waitForTimeout(200); const n = await medir(p)
+    t.conferir('puxar a divisória vale mais que o mínimo do vídeo', Math.abs(n.linha - m.linha - 120) <= 2 && n.quadro[1] < a, `${m.linha} -> ${n.linha}, vídeo ${n.quadro.join('x')}`); await d.dblclick(); await p.waitForTimeout(200); t.conferir('dois cliques: o vídeo volta ao tamanho dele', (await medir(p)).quadro.join() === m.quadro.join())
+  }
+  await p.context().close()
+})),
 async () => {        // a linha do tempo cresce com o que entra, até 40%; a divisória vai de 120 px a 60%, e fica lembrada
   const p = await t.editor({ rota: EX + '?cenario=destaq-limpo' }), alt = async () => (await medir(p)).linha, a0 = await alt()
   const por = (ops) => p.evaluate(async (ops) => { const { apiDestaq } = await import('/src/api/destaq.ts'); await apiDestaq.ops('exemplo', { uid: 'l' + Math.random(), rev_base: 0, por: 'mao', grupo: null, ops }); window.dispatchEvent(new Event('focus')); await new Promise((ok) => setTimeout(ok, 500)) }, ops)
   await por([{ op: 'texto.inserir', video: 'V1', inicio: 3, fim: 5, texto: 'UM' }]); const a1 = await alt()
   await por(Array.from({ length: 5 }, (_, k) => ({ op: 'texto.inserir', video: 'V1', inicio: 3, fim: 6, texto: 'T' + k })).concat([{ op: 'efeito.inserir', tipo: 'zoom', video: 'V1', inicio: 3, fim: 5 }, { op: 'midia.inserir', video: 'V1', inicio: 3, fim: 5, origem: 'meme', ref: 'risada1', midia: 'som', nome: 'Risada' }, { op: 'desfoque.inserir', video: 'V1', inicio: 3, fim: 6, x: .1, y: .1, w: .2, h: .2 }])); const a2 = await alt()
-  t.conferir('linha do tempo cresce com o que entra e para em 40%', a1 > a0 + 10 && a2 > a1 && a2 <= 688 * 0.4 + 1, `${a0} -> ${a1} -> ${a2}`); await t.foto(p, 'linha-cresceu')
+  const q = (await medir(p)).quadro; t.conferir('linha do tempo cresce com o que entra e para antes de encolher o vídeo demais', a1 > a0 + 10 && a2 >= a1 && a2 <= 688 * 0.4 + 1 && q[0] >= 230 && q[1] >= 410, `${a0} -> ${a1} -> ${a2}, vídeo ${q.join('x')}`); await t.foto(p, 'linha-cresceu')
   const d = p.getByRole('separator', { name: 'Altura da linha do tempo' }), puxar = async (dy) => { const b = await d.boundingBox(), x = b.x + b.width / 2, y = b.y + b.height / 2; await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x, y + dy, { steps: 5 }); await p.mouse.up(); await p.waitForTimeout(150); return alt() }
   const alto = await puxar(-600), baixo = await puxar(600); t.conferir('a divisória vai de 120 px a 60%', Math.abs(alto - 688 * 0.6) <= 1 && Math.abs(baixo - 120) <= 1, `${alto} e ${baixo}`)
   await p.reload(); await p.waitForSelector('.dc-grade'); await p.waitForTimeout(400); t.conferir('a altura escolhida fica lembrada', Math.abs(await alt() - 120) <= 1, await alt())

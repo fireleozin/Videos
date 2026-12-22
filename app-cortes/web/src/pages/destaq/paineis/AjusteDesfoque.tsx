@@ -7,8 +7,8 @@ import { novoUid } from '../../../lib/destaq/controle'
 import { useEditor } from '../editor'
 import type { Editor } from '../editor'
 import { nomeDesfoque, plural } from '../nomes'
+import { marcarDeNovo } from '../previa/marcarDeNovo'
 import { Secao, semFoco, useGrupo, useLento } from './comum'
-import { pedirArea } from './Efeitos'
 import { Moldura, Tempos } from './Moldura'
 
 type Tempo = { video: string; inicio: number; fim: number }
@@ -30,17 +30,6 @@ export function mudarDesfoque(ed: Pick<Editor, 'mandar' | 'seguirId'>, d: Desfoq
   ed.mandar([{ op: 'desfoque.apagar', id: d.id }, op], { grupo })
 }
 
-/** Perdeu o alvo: vai até onde ele sumiu e abre a marcação ali. A marca nova continua a proteção dali em diante. */
-function marcarDeNovo(ed: Editor, d: Desfoque) {
-  if (ed.foco) ed.setFoco(false)
-  ed.abrirLinha(false)
-  ed.relogio.pausar()
-  ed.irPara(d.video, d.fim)
-  // a caixa já abre onde o alvo foi visto pela última vez
-  const q = d.quadros?.[d.quadros.length - 1]
-  setTimeout(() => pedirArea({ motivo: d.motivo, ...(q ? { area: { x: q[1], y: q[2], w: q[3], h: q[4] } } : {}) }), 60)
-}
-
 export function AjusteDesfoque({ d }: { d: Desfoque }) {
   const ed = useEditor()
   const { mandar, escolher } = ed
@@ -52,14 +41,17 @@ export function AjusteDesfoque({ d }: { d: Desfoque }) {
   const agora = { ...d, ...local }, dedo = ed.largura === 'celular'
   return (
     <Moldura icone={Droplets} cor="text-tl-efeito" nome={nomeDesfoque(d)} onde={agora} fora apagar={() => { mandar([{ op: 'desfoque.apagar', id: d.id }]); escolher(null) }}>
-      {d.estado === 'seguindo' && <p role="status" data-borrao="seguindo" className="flex items-center gap-2 px-3 pt-3 text-[13px] leading-5 text-texto2"><Loader2 className="h-4 w-4 shrink-0 motion-safe:animate-spin" aria-hidden />Seguindo o alvo…</p>}
+      {d.estado === 'seguindo' && <p role="status" data-borrao="seguindo" className="flex items-center gap-2 px-3 pb-2.5 pt-3 text-[13px] leading-5 text-texto2"><Loader2 className="h-4 w-4 shrink-0 motion-safe:animate-spin" aria-hidden />Seguindo o alvo…</p>}
       {d.estado === 'perdeu' && <div data-borrao="perdeu" role="alert" className="px-3 pt-3"><Aviso tipo="alerta">
         Perdi o alvo aqui. Marque de novo.
         <span className="mt-2 block"><Botao tam="sm" icone={SquareDashedMousePointer} className={dedo ? '!h-11' : undefined} {...semFoco} onClick={() => marcarDeNovo(ed, d)}>Marcar</Botao></span>
       </Aviso></div>}
       <Secao>
         <Tempos x={agora} mover={(t) => { setLocal(t); enviar(t) }} />
-        <p className="text-[12px] leading-[18px] text-texto3">{d.segue ? 'O borrão anda junto com o que você marcou.' : 'Fica borrada a parte que você marcou, neste tempo.'} Para mudar o lugar, apague e marque de novo.</p>
+        {d.segue ? d.estado !== 'perdeu' && <div className="flex flex-wrap items-center gap-2">
+          <p className="min-w-[150px] flex-1 text-[12px] leading-[18px] text-texto3">O borrão anda junto com o que você marcou. Ficou fora do lugar?</p>
+          <Botao tam="sm" icone={SquareDashedMousePointer} className={dedo ? '!h-11' : undefined} {...semFoco} onClick={() => marcarDeNovo(ed, d)}>Marcar de novo</Botao>
+        </div> : <p className="text-[12px] leading-[18px] text-texto3">Fica borrada a parte que você marcou, neste tempo. Para mudar o lugar, apague e marque de novo.</p>}
       </Secao>
     </Moldura>
   )

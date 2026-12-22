@@ -37,7 +37,7 @@ export function Opcoes({ opcoes, escolher, acao }: { opcoes: OpcaoChat[]; escolh
               {horas[k] && <span className="num shrink-0 text-[13px] font-medium text-texto">{horas[k]}</span>}
               {daFala
                 ? <span className="line-clamp-2 min-w-0">{o.antes && `${o.antes} `}<strong className="font-semibold text-texto underline decoration-primario-borda decoration-2 underline-offset-[3px]">{o.achado}</strong>{o.depois && ` ${o.depois}`}</span>
-                : <span className="min-w-0 truncate text-texto">{nome}</span>}
+                : <span className="line-clamp-2 min-w-0 break-words text-texto">{nome}</span>}
               {erro === o.id && <span role="status" className="ml-auto flex shrink-0 items-center gap-1 text-[12px] text-atencao"><ImageOff className="h-3.5 w-3.5" aria-hidden />não tocou</span>}
             </button>
           </li>

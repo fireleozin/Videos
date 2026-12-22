@@ -6,7 +6,7 @@ import type { Op, Pedido, QuemFez, Regra } from '../../api/tiposDestaq'
 import { useToast } from '../../components/Toast'
 import { Botao, BotaoIcone, Ficha, Interruptor, Selo, Vazio } from '../../components/ui'
 import { cx } from '../../lib/formato'
-import { useEditor } from './editor'
+import { dentroDe, useEditor } from './editor'
 import { mmssCurto, plural } from './nomes'
 import { mostrarCartao } from './Chat'
 import { Cartao, useFalaAcabou } from './chat/Cartao'
@@ -83,9 +83,8 @@ function LinhaPedido({ l: { p, vezes } }: { l: Linha }) {
   const desfeito = p.estado === 'desfeito'
   const itens = itensDo(p, projeto), alvos = desfeito ? [] : alvosDo(p, projeto)
   const ponto = desfeito ? null : pontoDo(p, projeto, edl)
-  // texto e meme entram com animação: para um pouquinho depois do começo, já dentro dele, para a pessoa ver o que pediu
   const posto = projeto.itens.find((i) => p.alvos.includes(i.id))
-  const entrou = posto ? Math.min(0.3, (posto.fim - posto.inicio) / 2) : 0
+  const entrou = posto ? dentroDe([posto.inicio, posto.fim]) : 0
   const ligado = !alvos.length || alvos.some((a) => a.ligado)
   const titulo = tituloDo(p, projeto)
   const moveis = itens.filter((i) => !i.inteiro && !i.papel)

@@ -168,8 +168,8 @@ const blocos = {
     await painel.getByRole('button', { name: 'Mais tarde' }).click(); await espera(p); e = await estado(p); t.conferir('pedaço mais tarde', e.trechos[1].id === 't1', e.trechos.map((x) => x.id).join())
     await painel.getByRole('radio', { name: 'Rosto' }).click(); await espera(p); e = await estado(p); t.conferir('enquadramento', e.enquadramento.V1?.modo === 'rosto')
     await painel.getByRole('button', { name: 'Tirar pedaço', exact: true }).click(); await espera(p); t.conferir('corte grande confirma e diz que sai do vídeo', await p.getByRole('dialog').getByText(/^Tirar .* do vídeo\?$/).isVisible() && await p.getByRole('dialog').getByText(/Este pedaço sai do vídeo/).isVisible()); await p.keyboard.press('Escape')
-    await linha.getByText(/^Cortado/).first().click(); await espera(p); await t.foto(p, 'ajustar-cortado'); await painel.getByRole('button', { name: 'Devolver ao vídeo' }).click(); await espera(p)
-    t.conferir('devolver pelo Ajustar', !(await linha.getByText(/^Cortado/).count()))
+    await linha.locator('[data-chave^="cortado:"][aria-label^="Cortado"]').first().click(); await espera(p); await t.foto(p, 'ajustar-cortado'); await painel.getByRole('button', { name: 'Devolver ao vídeo' }).click(); await espera(p)
+    t.conferir('devolver pelo Ajustar', !(await linha.locator('[data-chave^="cortado:"][aria-label^="Cortado"]').count()))
     await linha.getByRole('button', { name: /Risada/ }).first().click(); await espera(p); await painel.getByRole('button', { name: 'Trocar por outro' }).click(); await p.getByRole('button', { name: 'Usar Ding' }).waitFor(); await t.foto(p, 'ajustar-trocar')
     await p.getByRole('button', { name: 'Usar Ding' }).click(); await espera(p); e = await estado(p); t.conferir('trocar o som', e.itens.find((x) => x.tipo === 'midia').ref === 'ding')
     await painel.getByRole('button', { name: 'Começa: mais' }).click(); await espera(p); const e2 = await estado(p), i = (x) => x.itens.find((y) => y.tipo === 'midia').inicio
@@ -487,7 +487,7 @@ blocos.borraoSegue = async () => {      // o borrão que anda: seguindo, perdeu,
   if (await painel.locator('[data-borrao="seguindo"]').count()) { t.conferir('seguindo: diz no painel e na linha', await painel.getByText('Seguindo o alvo…').isVisible() && /seguindo o alvo/.test(await peca.getAttribute('aria-label')), await peca.getAttribute('aria-label')); await t.foto(p, 'borrao-seguindo') } else t.conferir('seguindo: diz no painel e na linha', false, 'já chegou perdido')
   await painel.locator('[data-borrao="perdeu"]').waitFor({ timeout: 15000 }); t.conferir('perdeu: frase do contrato e a linha avisa', await painel.getByText('Perdi o alvo aqui. Marque de novo.').isVisible() && /perdeu o alvo/.test(await peca.getAttribute('aria-label'))); await t.foto(p, 'borrao-perdeu')
   const d = (await estado(p)).desfoques[0]; await painel.getByRole('button', { name: 'Marcar', exact: true }).click(); await espera(p, 300)
-  const m = await p.evaluate(() => window.__marcar), ag = await p.evaluate(() => document.querySelector('[data-barra-previa]')?.textContent ?? ''); t.conferir('Marcar leva até onde ele sumiu e abre a marcação do mesmo tipo', m.length === 1 && m[0].motivo === 'placa' && m[0].area?.w > 0, `${JSON.stringify(m)} fim ${d.fim} ${ag}`); await p.context().close()
+  const m = await p.evaluate(() => window.__marcar), ag = await p.evaluate(() => document.querySelector('[data-barra-previa]')?.textContent ?? ''); t.conferir('Marcar leva até onde ele sumiu e abre a marcação do mesmo borrão', m.length === 1 && m[0].id === d.id && m[0].area?.w > 0, `${JSON.stringify(m)} fim ${d.fim} ${ag}`); await p.context().close()
 }
 for (const [w, h] of [[1366, 688], [390, 844]]) blocos[`falaErro${w}`] = async () => {      // o app não conseguiu ouvir: diz qual vídeo, e [Ouvir de novo] resolve
   const p = await t.editor({ largura: w, altura: h, dedo: w < 500, rota: '/destaq-cut/exemplo?cenario=destaq-fala-erro' }); await aba(p, 'fala'); const f = p.locator('.dc-fala')
@@ -495,6 +495,15 @@ for (const [w, h] of [[1366, 688], [390, 844]]) blocos[`falaErro${w}`] = async (
   if (w < 500) t.conferir('Ouvir de novo com 44 px', (await b.boundingBox()).height >= 43.5)
   t.conferir(`${w}: a fala dos outros vídeos continua`, await p.locator('.dc-palavra').count() > 5); await b.click(); await b.waitFor({ state: 'detached', timeout: 9000 }); await f.getByText('Não consegui ouvir').waitFor({ state: 'detached', timeout: 9000 })
   await p.waitForFunction(() => [...document.querySelectorAll('.dc-palavra')].some((x) => x.textContent === 'bora'), null, { timeout: 12000 }); t.conferir(`${w}: Ouvir de novo traz a fala`, true); await p.context().close()
+}
+blocos.falaLonge = async () => {      // abrir a aba Fala com o vídeo parado longe: a lista desenha o pedaço de lá na hora, sem o React reclamar
+  const p = await t.editor({ rota: '/destaq-cut/exemplo?cenario=destaq-longo' }), avisos = []; p.on('console', (m) => { if (/flushSync|lifecycle/.test(m.text())) avisos.push(m.text().slice(0, 200)) }); await p.locator('.dc-palavra').first().waitFor()
+  for (const s of [900, 1500, 305]) {
+    await aba(p, 'pedidos'); await p.locator('.dc-fala').waitFor({ state: 'detached' }); await p.evaluate((s) => window.__previa.ir(s), s); await espera(p, 150); await aba(p, 'fala')
+    const ok = await p.waitForFunction(() => { const f = document.querySelector('.dc-fala'), w = f?.querySelector('[data-agora]'); if (!w) return false; const r = w.getBoundingClientRect(), c = f.getBoundingClientRect(); return f.scrollTop > 500 && r.top >= c.top && r.bottom <= c.bottom }, null, { timeout: 6000 }).then(() => true, () => false)
+    t.conferir(`fala: aberta com o vídeo em ${s} s, já mostra a palavra de lá`, ok)
+  }
+  t.conferir('fala: nenhum aviso de desenho dentro de desenho', !avisos.length, avisos[0]); await p.context().close()
 }
 const { longo, ...resto } = blocos
 if (!so || so.split(',').includes('longo')) await longo()

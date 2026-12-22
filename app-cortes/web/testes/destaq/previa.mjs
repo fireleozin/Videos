@@ -673,14 +673,23 @@ const marcarTipos = async () => {      // placa e rosto andam com o alvo; sobre 
   const [r, o] = await q.evaluate(() => window.__ops); t.conferir('marcar sobre a base: manda a área do quadro, o instante e se segue', r.area_no_quadro && r.x === undefined && r.segue === true && r.motivo === 'rosto' && r.fim === undefined && Math.abs(r.s - 2) < 0.05 && o.segue === false && o.motivo === 'outro' && Math.abs(o.fim - 5) < 0.05, JSON.stringify([r, o])); await fechar(q)
 }
 
-const perdeuAlvo = [[1366, 688, ''], [390, 844, ''], [844, 390, ''], [1093, 534, '']].map(([largura, altura]) => async () => {      // o alvo sumiu: a tela diz, leva ao ponto e marca de novo dali
+const perdeuAlvo = [[1366, 688, ''], [390, 844, ''], [360, 640, ''], [844, 390, ''], [1093, 534, '']].map(([largura, altura]) => async () => {      // o alvo sumiu: a tela diz, leva ao ponto e marca de novo dali
   const dedo = largura < 900, p = await t.editor({ largura, altura, dedo, rota: '/destaq-cut/exemplo?cenario=destaq-borrao' }), nome = `${largura}x${altura}`, r = p.locator('[data-recado="perdeu"]')
   await r.waitFor({ timeout: 9000 }); await t.foto(p, `perdeu-${largura}`); const d = (await projetoDe(p)).desfoques[0]
+  if (largura === 1093) { const n = (await projetoDe(p)).rev; await mudar(p, [{ op: 'desfoque.inserir', video: 'V1', inicio: d.fim, fim: d.fim + 4, motivo: 'rosto', x: 0.1, y: 0.1, w: 0.2, h: 0.1 }]); await p.waitForTimeout(500); t.conferir('outro borrão por perto não esconde o aviso', await r.isVisible() && (await projetoDe(p)).rev > n); await p.keyboard.press('Escape'); await mudar(p, [{ op: 'desfoque.apagar', id: (await projetoDe(p)).desfoques[1].id }]); await p.waitForTimeout(400) }
   if (dedo) { await r.getByRole('button').tap(); await p.getByRole('dialog').getByText('Perdi o alvo aqui. Marque de novo.').waitFor(); await p.getByRole('dialog').getByRole('button', { name: 'Marcar' }).tap() }
   else { t.conferir(`${nome}: "Perdi o alvo aqui. Marque de novo."`, await r.getByText('Perdi o alvo aqui. Marque de novo.').isVisible()); await r.getByRole('button', { name: 'Marcar' }).click() }
   await p.locator('.dc-marca').waitFor(); const e = await eu(p), m = await marca(p), u = d.quadros.at(-1); await t.foto(p, `remarcar-${largura}`)
   t.conferir(`${nome}: leva ao ponto onde ele sumiu, com a caixa de antes`, Math.abs(e.o - d.fim) < 0.05 && perto(m, { x: u[1], y: u[2], w: u[3], h: u[4] }) && !(await vazando(p)).length, `${e.o} de ${d.fim}`)
-  await p.getByRole('button', { name: 'Borrar aqui' }).click(); await p.waitForTimeout(900); const ds = (await projetoDe(p)).desfoques; t.conferir(`${nome}: a marca nova continua dali e o aviso some`, ds.length === 2 && Math.abs(ds[1].s - d.fim) < 0.05 && ds[1].motivo === 'placa' && !(await r.count()), JSON.stringify(ds.map((x) => [x.s, x.estado]))); await fechar(p)
+  t.conferir(`${nome}: não pergunta de novo o que é`, !(await p.locator('[data-barra-marcar] [role="radio"]').count()) && await p.getByText('Cubra o alvo com a caixa. O mesmo borrão volta a andar com ele.').isVisible())
+  await p.evaluate(async () => { const { apiDestaq: a } = await import('/src/api/destaq.ts'), certo = a.ops; window.__ops = []; a.ops = (...x) => { window.__ops.push(...x[1].ops); return certo(...x) } }); await p.locator('.dc-marca').focus(); for (let k = 0; k < 5; k++) await p.keyboard.press('ArrowDown'); const nova = await marca(p)
+  await p.getByRole('button', { name: 'Borrar aqui' }).click(); await r.waitFor({ state: 'detached', timeout: 5000 }); await p.waitForTimeout(400); const ds = (await projetoDe(p)).desfoques, [op] = await p.evaluate(() => window.__ops)
+  t.conferir(`${nome}: muda o mesmo borrão, dali, e o aviso some`, ds.length === 1 && ds[0].id === d.id && Math.abs(ds[0].s - d.fim) < 0.05 && ds[0].motivo === d.motivo && ds[0].estado !== 'perdeu' && Math.abs(ds[0].y - nova.y) < 0.01, JSON.stringify(ds.map((x) => [x.id, x.s, x.y, x.estado])))
+  t.conferir(`${nome}: vai um pedido só, com o ponto e a área`, op.op === 'desfoque.mudar' && op.id === d.id && typeof op.s === 'number' && !!(op.area_no_quadro ?? (op.w > 0)) && !('motivo' in op) && (await p.evaluate(() => window.__ops.length)) === 1, JSON.stringify(op))
+  await p.waitForFunction(async (id) => (await (await import('/src/api/destaq.ts')).apiDestaq.abrir('exemplo')).projeto.desfoques.find((x) => x.id === id).estado === 'pronto', d.id, { timeout: 9000 }); t.conferir(`${nome}: depois ele segue até o fim, sem perder outra vez`, !(await r.count()))
+  // sem ter perdido: o mesmo botão nos ajustes, para acertar uma caixa que ficou fora do lugar
+  const b = p.getByRole('button', { name: 'Marcar de novo' }); await b.waitFor({ timeout: 5000 }); await b.scrollIntoViewIfNeeded(); await t.foto(p, `ajuste-remarcar-${largura}`); t.conferir(`${nome}: "Marcar de novo" nos ajustes cabe`, !(await vazando(p)).length && (!dedo || (await b.boundingBox()).height >= 44)); const s0 = (await eu(p)).o
+  await b.click(); await p.locator('.dc-marca').waitFor(); t.conferir(`${nome}: marca de novo ali mesmo, sem sair do ponto`, Math.abs((await eu(p)).o - s0) < 0.05); await p.keyboard.press('Escape'); await p.locator('.dc-marca').waitFor({ state: 'detached' }); await fechar(p)
 })
 
 const moverTelas = [[1093, 534], [390, 844], [360, 640], [844, 390]].map(([largura, altura]) => async () => {
@@ -765,7 +774,7 @@ const gasto = async () => {
     const p = await t.editor({ rota })
     await p.waitForSelector('.dc-palco canvas', { state: 'attached', timeout: 20000 }); await p.waitForTimeout(1500)
     const cdp = await p.context().newCDPSession(p)
-    await cdp.send('Performance.enable'); await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
+    await cdp.send('Performance.enable', { timeDomain: 'threadTicks' }); await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })      // processador, e não relógio: outro teste ao lado não conta
     const ler = async () => { const m = Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((x) => [x.name, x.value])); return [m.TaskDuration, m.ScriptDuration, m.LayoutDuration + m.RecalcStyleDuration, await p.evaluate(() => { window.__q ??= 0; return window.__q })] }
     await p.evaluate(() => { window.__q = 0; window.__previa.aoQuadro(() => window.__q++); window.__previa.tocar() }); await p.waitForTimeout(500)
     const a = await ler(); await p.waitForTimeout(5000); const b = await ler()

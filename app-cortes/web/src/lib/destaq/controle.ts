@@ -15,6 +15,8 @@ export interface Mensagem {
   /** cartão já respondido: não aceita outro clique */
   respondida?: string | null
   estado?: 'mandando' | 'erro'
+  /** o vídeo não foi sozinho até o que entrou (estava tocando, ou a pessoa mexeu nele): o cartão mostra o momento para tocar */
+  naoFoi?: boolean
   /** `n` dos pedidos que esta resposta criou */
   pedidos?: number[]
   /** respostas das partes de uma frase com dois ou mais pedidos (posição da parte → opção) */
@@ -148,6 +150,11 @@ export class ControleProjeto {
   private marca: string | null = null
   /** onde a agulha está: o preparo começa por ali (quem sabe é a tela) */
   onde: (() => CorpoChat['agulha']) | null = null
+  /** quantas vezes a pessoa mexeu no vídeo (quem sabe é a tela) */
+  gestos: (() => number) | null = null
+  /** só desta janela aberta: um pedido que ficou guardado de antes não leva a agulha de ninguém */
+  private gestosNoPedido = new Map<string, number>()
+  private ouvintesResposta = new Set<(r: RespostaChat, mensagem: string | null, gestos: number) => void>()
   private relogioVolta: ReturnType<typeof setTimeout> | undefined
   private voltaEm = 0
   private vezAbrir = 0
@@ -203,6 +210,8 @@ export class ControleProjeto {
   ler = () => this.retrato
   /** um item criado na tela ganhou o id de verdade */
   aoTrocarIds(f: (mapa: Record<string, string>) => void) { this.ouvintesIds.add(f); return () => { this.ouvintesIds.delete(f) } }
+  /** chegou a resposta de algo pedido agora no chat; `gestos` = a conta de quando a pessoa pediu */
+  aoChegarResposta(f: (r: RespostaChat, mensagem: string | null, gestos: number) => void) { this.ouvintesResposta.add(f); return () => { this.ouvintesResposta.delete(f) } }
   aoAvisar(f: (texto: string, tipo: 'info' | 'erro') => void) { this.avisos.add(f); return () => { this.avisos.delete(f) } }
 
   /** `sozinho`: é o app ocupado sendo chamado outra vez, sem a pessoa pedir (a tela não pisca) */
@@ -341,6 +350,7 @@ export class ControleProjeto {
   private enfileirar(a: Acao, quem?: { ok: (r: Resposta) => void; falhou: (e: unknown) => void }) {
     const uid = novoUid()
     if (quem) this.esperando.set(uid, quem)
+    if (this.gestos && (a.acao === 'chat' || a.acao === 'responder')) this.gestosNoPedido.set(uid, this.gestos())
     this.fila.push({ tipo: 'pedido', uid, ...a })
     this.refazerTela()
     this.guardar()
@@ -360,6 +370,9 @@ export class ControleProjeto {
     if (t.acao === 'chat' || t.acao === 'responder') {
       if (t.eu) this.marcar(t.eu, { estado: undefined })
       if (t.acao !== 'responder' || !r.pendencia || r.pendencia !== t.pendencia || !this.mesmoCartao(t, r.resposta)) this.falar(r.resposta, r.pendencia)
+      const gestos = this.gestosNoPedido.get(t.uid), ult = this.retrato.conversa[this.retrato.conversa.length - 1]
+      this.gestosNoPedido.delete(t.uid)
+      if (gestos !== undefined) this.ouvintesResposta.forEach((f) => f(r.resposta, ult?.resposta === r.resposta ? ult.id : null, gestos))
     } else if (t.acao === 'sugerir') {
       const n = r.pedido?.alvos.length ?? 0
       this.falar({
@@ -377,6 +390,7 @@ export class ControleProjeto {
     this.esperando.delete(t.uid)
   }
   private falhou(t: TarefaPedido, e: unknown) {
+    this.gestosNoPedido.delete(t.uid)
     if (t.acao === 'responder') this.marcarCartao(t.mensagem, null, t.parte)
     if ((t.acao === 'chat' || t.acao === 'responder') && t.eu) this.marcar(t.eu, { estado: 'erro' })
     const quem = this.esperando.get(t.uid)
@@ -644,7 +658,8 @@ const texto = (e: unknown) => (e instanceof Error ? e.message : String(e))
 function conversaDe(p: Projeto): Mensagem[] {
   const out: Mensagem[] = []
   for (const x of p.pedidos.filter((q) => q.por === 'chat' || q.por === 'ia').slice(-12)) {
-    out.push({ id: `h${x.n}-eu`, de: 'eu', texto: x.frase })
+    // caminho escolhido num cartão "não entendi": não há frase dela
+    if (x.frase) out.push({ id: `h${x.n}-eu`, de: 'eu', texto: x.frase })
     const pend = p.pendencias.find((q) => q.n === x.n)
     out.push(pend
       ? { id: `h${x.n}`, de: 'app', texto: pend.resposta?.resumo ?? x.resumo, resposta: pend.resposta?.tipo ? pend.resposta : { tipo: 'info', resumo: x.resumo }, pendencia: pend.id }

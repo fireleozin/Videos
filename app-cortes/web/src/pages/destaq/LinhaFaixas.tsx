@@ -110,7 +110,9 @@ export function LinhaFaixas({ aoContar }: { /** quantas faixas e filas há além
   const [vista, setVista] = useState<Vista | null>(null)
   // janela baixa (notebook, celular pequeno): faixas mais finas, para textos, efeitos e memes aparecerem sem rolar
   const baixa = tela.alt > 0 && (dedo ? tela.alt < 345 : tela.alt < 150 || (tela.alt < 200 && window.innerHeight < 760))
-  const ROT = dedo ? 44 : 124, H_REGUA = dedo ? 28 : baixa ? 20 : 22, H_ITEM = dedo ? 44 : baixa ? 20 : 24, H_FALA = dedo ? (baixa ? 28 : 44) : baixa ? 20 : 24, VAO = dedo ? 3 : 2
+  // nem assim cabem todas (o vídeo não cede mais lugar): um pouco mais finas ainda, para rolar o menos possível
+  const fina = baixa && !dedo && nFilas > 0 && 78 + nFilas * 22 + faixas.length * 3 > tela.alt
+  const ROT = dedo ? 44 : 124, H_REGUA = dedo ? 28 : fina ? 18 : baixa ? 20 : 22, H_ITEM = dedo ? 44 : fina ? 18 : baixa ? 20 : 24, H_FALA = dedo ? (baixa ? 28 : 44) : fina ? 18 : baixa ? 20 : 24, VAO = dedo ? 3 : fina ? 1 : 2
   const pos = useRef({ x: 0, alvo: null as number | null, mexeuZoom: false, rolando: 0, segue: true })
   const { larg } = tela
   const pxs = vista?.pxs ?? 10, bloco = vista?.bloco ?? 0, deLonge = pxs < 45
@@ -162,9 +164,9 @@ export function LinhaFaixas({ aoContar }: { /** quantas faixas e filas há além
   // ---------------------------------------------------------------- medidas das faixas
   const alturaFaixas = faixas.reduce((s, f) => s + f.filas * (H_ITEM + VAO) + VAO + 1, 0)
   // só Vídeo e Fala: a dica do que falta mora embaixo se couber; senão, na barra. Ela nunca tira altura do vídeo
-  const sobraVideo = tela.alt - H_REGUA - H_FALA - 6 - alturaFaixas - (faixas.length ? 14 : 4)
+  const sobraVideo = tela.alt - H_REGUA - H_FALA - 6 - alturaFaixas - (faixas.length && !baixa ? 14 : 4)
   const dicaEmbaixo = !faixas.length && (dedo || sobraVideo >= 40 + 40)
-  const H_VIDEO = dedo ? (baixa ? 44 : 60) : Math.round(prender(sobraVideo - (dicaEmbaixo ? 40 : 0), baixa ? 32 : 40, 74))
+  const H_VIDEO = dedo ? (baixa ? 44 : 60) : Math.round(prender(sobraVideo - (dicaEmbaixo ? 40 : 0), fina ? 28 : baixa ? 32 : 40, 74))
   const alturaTudo = H_REGUA + H_VIDEO + 6 + H_FALA + alturaFaixas
   // faixa escondida embaixo: a borda esmaece
   const [mais, setMais] = useState(false)
@@ -246,7 +248,12 @@ export function LinhaFaixas({ aoContar }: { /** quantas faixas e filas há além
     if (el) { el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); focar.current = null }
   })
   // escolhido por fora (chat, lista de pedidos) ou meio escondido embaixo: traz para a vista
+  const trazida = useRef<{ chave: string; a: number; b: number } | null>(null)
   useEffect(() => {
+    // é a mesma peça, que só ganhou o nome definitivo quando o app respondeu: se a pessoa já rolou, fica onde ela está
+    const j = chaveSel ? onde.get(chaveSel) : null, u = trazida.current
+    trazida.current = chaveSel && j ? { chave: chaveSel, a: j.a, b: j.b } : null
+    if (j && u && u.chave !== chaveSel && !onde.has(u.chave) && Math.abs(u.a - j.a) < 0.05 && Math.abs(u.b - j.b) < 0.05) return
     const el = chaveSel && !pos.current.rolando ? rol.current?.querySelector<HTMLElement>(`[data-chave="${CSS.escape(chaveSel)}"]`) : null
     const area = rol.current
     if (!el || !area) return
@@ -765,7 +772,7 @@ export function LinhaFaixas({ aoContar }: { /** quantas faixas e filas há além
           </div>
         </div>
       </div>
-      {mais && <div data-mais aria-hidden className="pointer-events-none absolute inset-x-0 z-[31] h-7 bg-gradient-to-t from-tl-fundo to-transparent" style={{ bottom: (rol.current?.offsetHeight ?? 0) - (rol.current?.clientHeight ?? 0) }} />}
+      {mais && <div data-mais aria-hidden className="pointer-events-none absolute inset-x-0 z-[31] bg-gradient-to-t from-tl-fundo to-transparent" style={{ height: baixa ? 16 : 28, bottom: (rol.current?.offsetHeight ?? 0) - (rol.current?.clientHeight ?? 0) }} />}
       </div>
       <span className="sr-only" role="status" aria-live="polite">{aoVivo}</span>
     </div>

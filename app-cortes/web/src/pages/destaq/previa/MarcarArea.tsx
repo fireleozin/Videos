@@ -14,8 +14,8 @@ import type { PlayerEditor } from './usePlayer'
 
 export interface Area { x: number; y: number; w: number; h: number }
 export type Motivo = 'placa' | 'rosto' | 'outro'
-/** `motivo` e `area`: marcar de novo um alvo que se perdeu começa de onde ele estava */
-export interface PedidoDeArea { pronto?: (a: Area) => void; rotulo?: string; motivo?: Motivo; area?: Area }
+/** `id`: marca de novo o alvo desse borrão, que é o que muda (não entra outro); `area`: de onde a caixa começa */
+export interface PedidoDeArea { pronto?: (a: Area) => void; rotulo?: string; id?: string; area?: Area }
 const MOTIVOS: { valor: Motivo; rotulo: string }[] = [{ valor: 'placa', rotulo: 'Placa' }, { valor: 'rosto', rotulo: 'Rosto' }, { valor: 'outro', rotulo: 'Outra coisa' }]
 /** s: quanto dura o borrão que a pessoa acabou de marcar (ela estica nos ajustes) */
 const DURA = 3
@@ -42,7 +42,7 @@ export function useMarcar(p: PlayerEditor) {
       if (agora.current.momento) agora.current.fecharMomento()
       if (!agulha()) { toast.erro('Não há vídeo neste ponto. Vá até onde aparece o que você quer borrar.'); return }
       const d = (e as CustomEvent<PedidoDeArea | null>).detail
-      setPedido({ rotulo: d?.pronto ? 'Cubra com a caixa o que quer borrar.' : 'Cubra com a caixa e diga o que é.', ...(d ?? {}) })
+      setPedido({ rotulo: d?.id ? 'Cubra o alvo com a caixa. O mesmo borrão volta a andar com ele.' : d?.pronto ? 'Cubra com a caixa o que quer borrar.' : 'Cubra com a caixa e diga o que é.', ...(d ?? {}) })
     }
     window.addEventListener('destaq:marcar-area', f)
     return () => window.removeEventListener('destaq:marcar-area', f)
@@ -69,10 +69,16 @@ export function useMarcar(p: PlayerEditor) {
     const dur = projeto.videos.find((v) => v.id === o.video)?.dur ?? o.s + DURA, s = r3(prender(o.s, 0, Math.max(0, dur - 0.5))), segue = motivo !== 'outro'
     // tocando a prévia do app, quem acha a área na filmagem é ele. Tocando o original, o recorte é o da tela: vai direto
     const daBase = fonteEm(fontes[o.video], o.s)?.fonte === 'base', q = daBase ? null : naFilmagem(a, recorteEm(projeto, o.video, o.s))
+    const onde = q ? { x: r4(q.x), y: r4(q.y), w: r4(q.w), h: r4(q.h) } : { area_no_quadro: a }, mesmo = projeto.desfoques.find((d) => d.id === pedido?.id && d.video === o.video)
+    if (mesmo) {
+      escolher({ tipo: 'desfoque', id: mesmo.id })
+      mandar([{ op: 'desfoque.mudar', id: mesmo.id, s: r3(prender(s, mesmo.inicio, mesmo.fim)), ...onde }])
+      return
+    }
     espera.current = { antes: new Set(projeto.desfoques.map((d) => d.id)), saiu: false }
     mandar([{ op: 'desfoque.inserir', video: o.video, s, segue, motivo, ...(segue ? {} : { inicio: s, fim: r3(Math.min(dur, s + DURA)) }),
-      ...(q ? { x: r4(q.x), y: r4(q.y), w: r4(q.w), h: r4(q.h) } : { area_no_quadro: a }) }])
-  }, [pedido, agulha, projeto, mandar, fontes])
+      ...onde }])
+  }, [pedido, agulha, projeto, mandar, escolher, fontes])
   return { pedido, pronto, cancelar }
 }
 
@@ -81,7 +87,7 @@ const CANTOS = [['x', 'y'], ['w', 'y'], ['x', 'h'], ['w', 'h']] as const
 interface Props { pedido: PedidoDeArea & { rotulo: string }; pronto: (a: Area, motivo: Motivo) => void; cancelar: () => void; /** onde ficam a frase e os botões (embaixo do vídeo) */ barra: HTMLElement | null }
 export function MarcarArea({ pedido, pronto, cancelar, barra }: Props) {
   const [a, setA] = useState<Area>(() => caber(pedido.area ?? COMECO))
-  const [motivo, setMotivo] = useState<Motivo>(pedido.motivo ?? 'placa')
+  const [motivo, setMotivo] = useState<Motivo>('placa')
   const fundo = useRef<HTMLDivElement>(null), caixa = useRef<HTMLDivElement>(null)
   useTeclasPresas(fundo, caixa, cancelar)
 
@@ -132,8 +138,8 @@ export function MarcarArea({ pedido, pronto, cancelar, barra }: Props) {
           ))}
         </div>
       </div>
-      <BarraMarcar onde={barra} frase={pedido.pronto ? pedido.rotulo : `${pedido.rotulo} ${motivo === 'outro' ? 'O borrão fica parado por 3 segundos.' : 'O borrão anda junto.'}`}
-        meio={pedido.pronto ? undefined : <Segmentado tam="sm" className="w-full" opcoes={MOTIVOS} valor={motivo} mudar={setMotivo} />}>
+      <BarraMarcar onde={barra} frase={pedido.pronto || pedido.id ? pedido.rotulo : `${pedido.rotulo} ${motivo === 'outro' ? 'O borrão fica parado por 3 segundos.' : 'O borrão anda junto.'}`}
+        meio={pedido.pronto || pedido.id ? undefined : <Segmentado tam="sm" className="w-full" opcoes={MOTIVOS} valor={motivo} mudar={setMotivo} />}>
         <Botao tam="sm" icone={X} onClick={cancelar}>Desistir</Botao>
         <Botao tam="sm" variante="primario" icone={Check} onClick={confirmar}>Borrar aqui</Botao>
       </BarraMarcar>

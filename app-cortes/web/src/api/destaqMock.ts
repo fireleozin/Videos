@@ -219,7 +219,7 @@ function terminar(g: Guardado) {
   }
   for (const d of g.projeto.desfoques) {
     if (d.estado !== 'seguindo' || agora < (g.seguindo?.[doAlvo(d)] ?? agora) + SEGUIR_S * 1000) continue
-    const perdeu = teste.perderAlvo ?? (CENARIO === 'borrao' && d.id === 'd1'), s = d.s ?? d.inicio, dur = g.projeto.videos.find((v) => v.id === d.video)?.dur ?? d.fim
+    const perdeu = teste.perderAlvo ?? (CENARIO === 'borrao' && d.id === 'd1' && d.s === 4), s = d.s ?? d.inicio, dur = g.projeto.videos.find((v) => v.id === d.video)?.dur ?? d.fim
     const jaTinha = g.trilhas?.[doAlvo(d)]        // só esticou: o tempo é o que a pessoa pôs
     const inicio = jaTinha ? d.inicio : Math.max(0, Math.min(d.inicio, s - 2)), fim = jaTinha ? d.fim : Math.min(dur, perdeu ? s + 2 : Math.max(d.fim, s + 6))
     teste.perderAlvo = undefined

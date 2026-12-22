@@ -1,7 +1,7 @@
 // "Gerar vídeo": o botão da barra e o painel curto que ele abre. Enquanto gera, o botão mostra o andamento e dá para
 // continuar mexendo; pronto, dá para assistir aqui e leva a Publicar.
 import { porcento } from '../../lib/destaq/porcento'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { AlertTriangle, CheckCircle2, Clock, Eye, Moon, Play, RotateCcw, Send, ShieldCheck, Smartphone, Square, Tv, Wand2 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -19,13 +19,15 @@ import { useApp, useCanais } from '../../lib/contexto'
 import { useDados } from '../../lib/hooks'
 import { cx, faltam } from '../../lib/formato'
 import { gravarGuardado, lerGuardado } from '../../lib/guardado'
-import { cortados, janelaFinal } from '../../lib/destaq/edl.ts'
+import { cortados, finalMaisPerto, janelaFinal } from '../../lib/destaq/edl.ts'
+import type { Edl } from '../../lib/destaq/edl.ts'
 import type { ControleProjeto } from '../../lib/destaq/controle'
-import type { EstadoRender, PrevisaoGerar } from '../../api/tiposDestaq'
+import type { EstadoRender, PrevisaoGerar, Projeto } from '../../api/tiposDestaq'
 import { Balao } from './Balao'
-import { useEditor } from './editor'
+import { mostrarCartao } from './Chat'
+import { dentroDe, useEditor } from './editor'
 import { BotaoReligar } from './EstadosEditor'
-import { duracao, fraseNaoBaixou, mmssCurto, nomeItem, plural } from './nomes'
+import { duracao, ehNarracao, fraseNaoBaixou, mmssCurto, nomeItem, plural } from './nomes'
 import { BotoesNaoBaixou } from './paineis/NaoBaixou'
 
 type Situacao = 'nada' | 'fila' | 'gerando' | 'erro' | 'pronto' | 'antigo'
@@ -289,7 +291,10 @@ function Botoes({ s, mandar, indo, previsao }: { s: Situacao; previsao?: Previsa
   return (
     <>
       {!semVideo && !fechado && <Tempo previsao={previsao} semNoite={s === 'erro'} />}
-      <div className={cx('mt-4 flex flex-wrap justify-end', s === 'erro' ? 'gap-1.5 [&>button]:px-3' : 'gap-2')}>
+      {s === 'erro' && !semVideo && !fechado && <p className="mt-2.5 text-[13px] leading-[18px] text-texto2"><span className="font-medium text-texto">Modo seguro:</span> usa só o processador e demora mais. Tudo o que você pôs continua no vídeo.</p>}
+      <p className="mt-2.5 text-[12px] leading-4 text-texto2">{semVideo ? 'Não sobrou vídeo para gerar: devolva algum pedaço.' : fechado ? (ocupado ? 'O app está ocupado. Dá para gerar assim que as suas mudanças entrarem.' : 'O app está fechado. Abra pelo atalho Destaq para gerar.') : ENTRA_TUDO}</p>
+      {/* o resumo rola por trás: gerar está sempre à vista, até no celular deitado */}
+      <div data-rodape className={cx('sticky bottom-0 -mx-4 -mb-4 mt-3 flex flex-wrap justify-end border-t border-linha bg-painel px-4 py-3', s === 'erro' ? 'gap-1.5 [&>button]:px-3' : 'gap-2')}>
         {/* deu erro: o outro jeito de tentar entra no lugar do "à noite", que erraria igual */}
         {s === 'erro' ? <Botao icone={ShieldCheck} className={cx(celular && '!h-11 flex-1')} disabled={semVideo || fechado || indo === 'agora'} carregando={indo === 'seguro'} onClick={() => void mandar(false, true)}>Gerar no modo seguro</Botao>
           : <Botao icone={Moon} className={cx(celular && '!h-11 flex-1')} disabled={semVideo || fechado || indo === 'agora'} carregando={indo === 'noite'} onClick={() => void mandar(true)}>Gerar à noite</Botao>}
@@ -297,20 +302,29 @@ function Botoes({ s, mandar, indo, previsao }: { s: Situacao; previsao?: Previsa
           {s === 'erro' ? 'Tentar de novo' : s === 'antigo' ? 'Gerar de novo' : 'Gerar agora'}
         </Botao>
       </div>
-      {s === 'erro' && !semVideo && !fechado && <p className="mt-2.5 text-[13px] leading-[18px] text-texto2"><span className="font-medium text-texto">Modo seguro:</span> usa só o processador e demora mais. Tudo o que você pôs continua no vídeo.</p>}
-      <p className="mt-2.5 text-[12px] leading-4 text-texto2">{semVideo ? 'Não sobrou vídeo para gerar: devolva algum pedaço.' : fechado ? (ocupado ? 'O app está ocupado. Dá para gerar assim que as suas mudanças entrarem.' : 'O app está fechado. Abra pelo atalho Destaq para gerar.') : ENTRA_TUDO}</p>
     </>
   )
 }
 
 /** Como o vídeo vai sair e o que fica de fora. */
 function Resumo({ fechar, avisos: doApp }: { fechar: () => void; avisos: string[] }) {
-  const { projeto, preparo, edl, setAba, largura } = useEditor()
+  const { projeto, preparo, edl, setAba, largura, conversa, abrirLinha, foco, setFoco, relogio } = useEditor()
   const { canalDe } = useCanais()
   const alto = largura === 'celular' ? '!h-11' : undefined
   const vertical = projeto.formato === 'vertical'
   const ouvindo = new Set(projeto.pedidos.filter((p) => p.estado === 'esperando').map((p) => p.n))
   const semResposta = new Set([...projeto.pedidos.filter((p) => p.estado === 'pendente').map((p) => p.n), ...projeto.pendencias.map((p) => p.n)].filter((n) => !ouvindo.has(n))).size
+  const verNoChat = () => {
+    // a primeira pergunta que ainda espera a pessoa
+    const p = projeto.pendencias.find((x) => !ouvindo.has(x.n))
+    const m = conversa.find((x) => x.pendencia === p?.id || x.resposta?.partes?.some((r) => r.pendencia === p?.id))
+    if (largura !== 'pc') setAba('chat')
+    abrirLinha(false)
+    if (foco) setFoco(false)
+    fechar()
+    if (m) setTimeout(() => mostrarCartao(m.id), 60)
+  }
+  const cortadas = oQueVai(projeto, edl).cortadas
   const baixando = projeto.itens.filter((i) => i.ligado && i.estado === 'esperando')
   const falharam = projeto.itens.filter((i) => i.ligado && i.estado === 'erro')
   // o que não baixou já está na lista, com os botões: o aviso do app sobre isso seria o mesmo recado duas vezes
@@ -321,8 +335,10 @@ function Resumo({ fechar, avisos: doApp }: { fechar: () => void; avisos: string[
   const fora: { chave: string; texto: string; /** dois botões: descem para a linha de baixo quando não cabem */ larga?: boolean; acao?: ReactNode }[] = [
     ...sumidos.map((v) => ({ chave: v.id, texto: `O vídeo ${v.nome} mudou de lugar.`, acao: <BotaoReligar video={v} /> })),
     ...(semResposta ? [{ chave: 'pend', texto: semResposta === 1 ? '1 pedido espera a sua resposta no chat.' : `${semResposta} pedidos esperam a sua resposta no chat.`,
-      acao: <Botao tam="sm" className={alto} onClick={() => { if (largura !== 'pc') setAba('chat'); fechar() }}>Ver no chat</Botao> }] : []),
+      acao: <Botao tam="sm" className={alto} onClick={verNoChat}>Ver no chat</Botao> }] : []),
     ...(ouvindo.size ? [{ chave: 'ouv', texto: ouvindo.size === 1 ? '1 pedido espera o app terminar de ouvir o vídeo.' : `${ouvindo.size} pedidos esperam o app terminar de ouvir o vídeo.` }] : []),
+    ...cortadas.slice(0, 2).map((x) => ({ chave: x.chave, texto: `${x.nome} ${x.texto} estava num pedaço que você tirou.`, acao: <Botao tam="sm" className={alto} onClick={() => { relogio.pausar(); relogio.ir(x.em!); fechar() }}>Ver</Botao> })),
+    ...(cortadas.length > 2 ? [{ chave: 'cortadas', texto: `E mais ${cortadas.length - 2} num pedaço que você tirou.` }] : []),
     ...falharam.map((i) => ({ chave: i.id, texto: fraseNaoBaixou(nomeItem(i)), larga: true, acao: <BotoesNaoBaixou item={i} depois={fechar} /> })),
     // o app já conta o que está baixando
     ...(baixando.length && !avisos.some((x) => /baixando/i.test(x)) ? [{ chave: 'baix', texto: `${nomes} ${baixando.length === 1 ? 'ainda está baixando' : 'ainda estão baixando'}.` }] : []),
@@ -337,7 +353,6 @@ function Resumo({ fechar, avisos: doApp }: { fechar: () => void; avisos: string[
         <Dado nome="Formato">{vertical ? <Smartphone className="h-4 w-4 text-texto2" aria-hidden /> : <Tv className="h-4 w-4 text-texto2" aria-hidden />}{vertical ? 'Em pé' : 'Deitado'}<span className="num text-[13px] font-normal text-texto2">{vertical ? '9:16' : '16:9'}</span></Dado>
       </dl>
       {curto && <Aviso tipo="alerta" className="mt-3" titulo="Curto para o TikTok pagar">Neste canal o vídeo precisa passar de 65 segundos, e este tem {duracao(edl.total_final)}.</Aviso>}
-      <OQueVai fechar={fechar} />
       {fora.length + avisos.length > 0 && (
         <section className="mt-4">
           <h4 className="flex items-center gap-1.5 text-[13px] font-medium text-texto"><AlertTriangle className="h-4 w-4 text-atencao" aria-hidden />{fora.length ? 'O que não vai entrar' : 'Antes de gerar'}</h4>
@@ -347,37 +362,67 @@ function Resumo({ fechar, avisos: doApp }: { fechar: () => void; avisos: string[
           </ul>
         </section>
       )}
+      <OQueVai fechar={fechar} />
     </>
   )
 }
-/** O que entra no vídeo, tirado do projeto: tocar numa linha leva ao lugar. */
+interface Vai { chave: string; nome: string; texto: string; em?: number; /** onde a agulha para, se não é em `em` */ ir?: number }
+/** Quantas linhas aparecem antes de "Ver mais": o resumo é para bater o olho. */
+const CABEM = 6
+/** O que entra no vídeo e em que momento, e o que a pessoa pôs num pedaço que depois saiu. */
+function oQueVai(p: Projeto, edl: Edl): { textos: Vai[]; memes: Vai[]; musicas: Vai[]; saiu: Vai[]; legenda: Vai; cortadas: Vai[] } {
+  const textos: Vai[] = [], memes: Vai[] = [], musicas: Vai[] = [], cortadas: Vai[] = []
+  for (const i of p.itens) {
+    // baixando ou não baixou: está em "O que não vai entrar"
+    if (!i.ligado || (i.tipo !== 'texto' && i.tipo !== 'midia') || i.estado === 'esperando' || i.estado === 'erro') continue
+    const texto = i.tipo === 'texto' ? `“${(i.texto ?? '').replace(/\s+/g, ' ')}”` : nomeItem(i), j = janelaFinal(edl, i)
+    const x = { chave: i.id, nome: i.tipo === 'texto' ? 'Texto' : ehNarracao(i) ? 'Narração' : i.midia === 'som' ? 'Som' : 'Meme', texto }
+    if (j) (i.tipo === 'texto' ? textos : memes).push({ ...x, em: j[0], ir: j[0] + dentroDe(j) }); else cortadas.push({ ...x, em: finalMaisPerto(edl, i.video, i.inicio) })
+  }
+  for (const m of p.musicas) {
+    if (!m.ligado) continue
+    const j = janelaFinal(edl, m), x = { chave: m.id, nome: 'Música', texto: m.nome || 'Música' }
+    if (j) musicas.push({ ...x, em: j[0] }); else cortadas.push({ ...x, em: finalMaisPerto(edl, m.video ?? '', m.inicio ?? 0) })
+  }
+  // pedaço cortado e palavra riscada: colados, saem juntos
+  const fora: { video: string; inicio: number; fim: number }[] = []
+  for (const x of [...cortados(p, edl), ...p.riscos.filter((r) => r.ligado)].sort((a, b) => a.video.localeCompare(b.video) || a.inicio - b.inicio)) {
+    const u = fora[fora.length - 1]
+    if (u && u.video === x.video && x.inicio <= u.fim + 0.05) u.fim = Math.max(u.fim, x.fim); else fora.push({ video: x.video, inicio: x.inicio, fim: x.fim })
+  }
+  const ordem = (l: Vai[]) => l.sort((a, b) => a.em! - b.em!)
+  return {
+    textos: ordem(textos), memes: ordem(memes), musicas: ordem(musicas), cortadas,
+    saiu: fora.length ? [{ chave: 'cortes', nome: 'Saiu', texto: `${plural(fora.length, 'pedaço', 'pedaços')}, ${duracao(fora.reduce((s, c) => s + c.fim - c.inicio, 0))}`, em: Math.min(...fora.map((c) => finalMaisPerto(edl, c.video, c.inicio))) }] : [],
+    legenda: { chave: 'legenda', nome: 'Legenda', texto: p.regras.find((r) => r.chave === 'legenda.ligada')?.valor !== false ? 'ligada' : 'desligada' },
+  }
+}
+/** Tocar numa linha fecha a janela e leva ao lugar. */
 function OQueVai({ fechar }: { fechar: () => void }) {
   const { projeto, edl, relogio, largura } = useEditor()
-  const textos = projeto.itens.flatMap((i) => { const j = i.tipo === 'texto' && i.ligado ? janelaFinal(edl, i) : null; return j ? [{ id: i.id, texto: (i.texto ?? '').replace(/\s+/g, ' '), em: j[0] }] : [] }).sort((a, b) => a.em - b.em)
-  const musicas = projeto.musicas.flatMap((m) => { const j = m.ligado ? janelaFinal(edl, m) : null; return j ? [{ id: m.id, nome: m.nome || 'Música', em: j[0] }] : [] })
-  const cortes = cortados(projeto, edl), tirou = cortes.reduce((s, c) => s + c.fim - c.inicio, 0)
-  const legenda = projeto.regras.find((r) => r.chave === 'legenda.ligada')?.valor !== false
-  const MOSTRA = 3, linhas: { chave: string; nome: string; texto: string; em?: number }[] = [
-    ...textos.slice(0, MOSTRA).map((x) => ({ chave: x.id, nome: 'Texto', texto: `“${x.texto}”`, em: x.em })),
-    ...(textos.length > MOSTRA ? [{ chave: 'mais', nome: '', texto: `e mais ${plural(textos.length - MOSTRA, 'texto', 'textos')}` }] : []),
-    ...musicas.map((x) => ({ chave: x.id, nome: 'Música', texto: x.nome, em: x.em })),
-    ...(cortes.length ? [{ chave: 'cortes', nome: 'Saiu', texto: `${plural(cortes.length, 'pedaço', 'pedaços')}, ${duracao(tirou)}`, em: cortes[0].final }] : []),
-    { chave: 'legenda', nome: 'Legenda', texto: legenda ? 'ligada' : 'desligada' },
-  ]
+  const [tudo, setTudo] = useState(false)
+  const v = useMemo(() => oQueVai(projeto, edl), [projeto, edl])
+  const grupos = [v.textos, v.memes, v.musicas], total = grupos.reduce((n, g) => n + g.length, 0)
+  // fechado: um de cada por vez, para cinquenta textos não esconderem a música
+  let vagas = tudo ? total : CABEM - 1 - v.saiu.length
+  const quantos = [0, 0, 0]
+  while (vagas > 0 && quantos.some((q, k) => q < grupos[k].length)) for (let k = 0; k < 3 && vagas > 0; k++) if (quantos[k] < grupos[k].length) { quantos[k]++; vagas-- }
+  const linhas = [v.legenda, ...v.saiu, ...grupos.flatMap((g, k) => g.slice(0, quantos[k]))], restam = total - quantos.reduce((a, b) => a + b)
   const alto = largura === 'celular' ? 'min-h-11' : 'min-h-8'
   return (
     <section className="mt-4" aria-label="O que vai no vídeo">
       <h4 className="text-[13px] font-medium text-texto">O que vai no vídeo</h4>
       <ul className="mt-1">
         {linhas.map((x) => {
-          const miolo = <><span className="w-14 shrink-0 text-texto2">{x.nome}</span><span className="min-w-0 flex-1 truncate text-texto">{x.texto}</span>{x.em !== undefined && <span className="num shrink-0 text-texto2">{mmssCurto(x.em)}</span>}</>
+          const miolo = <><span className="w-[60px] shrink-0 text-texto2">{x.nome}</span><span className="min-w-0 flex-1 truncate text-texto">{x.texto}</span>{x.em !== undefined && <span className="num shrink-0 text-texto2">{mmssCurto(x.em)}</span>}</>
           return <li key={x.chave}>{x.em === undefined ? <span className="flex min-h-8 items-center gap-2 text-[13px]">{miolo}</span>
-            : <button type="button" title="Ir para este ponto" onClick={() => { relogio.pausar(); relogio.ir(x.em! + 0.05); fechar() }} className={cx('-mx-2 flex w-[calc(100%+16px)] items-center gap-2 rounded-lg px-2 text-left text-[13px] hover:bg-painel2', alto)}>{miolo}</button>}</li>
+            : <button type="button" title="Ir para este ponto" onClick={() => { relogio.pausar(); relogio.ir(x.ir ?? x.em!); fechar() }} className={cx('-mx-2 flex w-[calc(100%+16px)] items-center gap-2 rounded-lg px-2 text-left text-[13px] hover:bg-painel2', alto)}>{miolo}</button>}</li>
         })}
       </ul>
+      {(restam > 0 || tudo) && total > 0 && <Botao tam="sm" variante="fantasma" aria-expanded={tudo} className={cx('mt-1', largura === 'celular' && '!h-11')} onClick={() => setTudo(!tudo)}>{tudo ? 'Ver menos' : `Ver mais ${restam}`}</Botao>}
     </section>
   )
 }
 const Dado = ({ nome, children }: { nome: string; children: ReactNode }) => (
-  <div className="rounded-xl border border-linha bg-painel2/60 px-3 py-2"><dt className="text-[12px] text-texto2">{nome}</dt><dd className="mt-0.5 flex items-center gap-1.5 text-[15px] font-semibold text-texto">{children}</dd></div>
+  <div className="rounded-xl border border-linha bg-painel2/60 px-3 py-2 [@media(max-height:500px)]:py-1"><dt className="text-[12px] text-texto2 [@media(max-height:500px)]:sr-only">{nome}</dt><dd className="mt-0.5 flex [@media(max-height:500px)]:mt-0 items-center gap-1.5 text-[15px] font-semibold text-texto">{children}</dd></div>
 )

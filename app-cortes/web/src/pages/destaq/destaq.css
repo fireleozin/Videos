@@ -2,12 +2,20 @@
 .dc-grade {
   /* janela útil (contrato, seção 14): o vídeo em pé fica com o que sobra. `--dc-linha`: a altura que a pessoa escolheu */
   --dc-nasce: clamp(150px, 22vh, 220px);
+  /* a menor altura do vídeo na tela (tabela da seção 14). Deitado, quem manda é a largura: `--dc-larg` vem de Projeto.tsx */
+  --dc-lados: clamp(300px, 19vw, 360px) + clamp(340px, 24vw, 440px);
+  --dc-menor: min(90vh - 209px, 60.5vh);
+  /* até onde a linha do tempo cresce sozinha: o que sobra depois do topo (44), da barra do vídeo (44), do respiro (16) e do vídeo */
+  --dc-cabe: calc(100% - 104px - var(--dc-menor));
   display: grid; height: 100%; min-height: 0;
   grid-template-columns: clamp(300px, 19vw, 360px) minmax(0, 1fr) clamp(340px, 24vw, 440px);
-  grid-template-rows: 44px minmax(0, 1fr) var(--dc-linha, max(var(--dc-nasce), min(40vh, var(--dc-quer, 0px))));
+  grid-template-rows: 44px minmax(0, 1fr) var(--dc-linha, max(var(--dc-nasce), min(40vh, var(--dc-cabe), var(--dc-quer, 0px))));
   grid-template-areas: 'topo topo topo' 'painel video chat' 'linha linha chat';
 }
 @media (max-height: 600px) { .dc-grade { --dc-nasce: 130px; } }
+.dc-grade[data-largura='medio'] { --dc-lados: 360px; }
+.dc-grade[data-foco] { --dc-lados: 0px; }
+.dc-grade[data-formato='horizontal'] { --dc-menor: min(90vh - 209px, 60.5vh, (var(--dc-larg, 100vw) - (var(--dc-lados)) - 16px) * 0.5625); }
 .dc-topo { grid-area: topo; min-width: 0; }
 .dc-painel { grid-area: painel; min-width: 0; min-height: 0; }
 .dc-video { grid-area: video; min-width: 0; min-height: 0; }

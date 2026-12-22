@@ -6,10 +6,13 @@ export interface Relogio {
   readonly t: number
   readonly tocando: boolean
   duracao: number
-  ir(t: number): void
+  /** `sozinho`: foi o app que andou, não a pessoa (não conta em `gestos`) */
+  ir(t: number, sozinho?: boolean): void
   tocar(): void
   pausar(): void
   alternar(): void
+  /** quantas vezes a pessoa andou, tocou ou parou: quem quer levar a agulha confere se ela não mexeu no meio */
+  readonly gestos: number
   /** recebe o tempo já (na hora de assinar) e a cada mudança */
   assinar(f: (t: number) => void): () => void
   /** tocou ou parou */
@@ -23,7 +26,7 @@ export interface Relogio {
 export function criarRelogio(duracao = 0): Relogio {
   const ouvintes = new Set<(t: number) => void>()
   const deEstado = new Set<(v: boolean) => void>()
-  let t = 0, tocando = false, dur = duracao, motor: MotorRelogio | null = null, raf = 0, antes = 0
+  let t = 0, tocando = false, dur = duracao, motor: MotorRelogio | null = null, raf = 0, antes = 0, gestos = 0
   const prender = (x: number) => Math.min(Math.max(Number.isFinite(x) ? x : 0, 0), Math.max(dur, 0))
   const por = (x: number) => { t = x; for (const f of [...ouvintes]) f(t) }
   const estado = (v: boolean) => { if (v !== tocando) { tocando = v; for (const f of [...deEstado]) f(v) } }
@@ -38,15 +41,18 @@ export function criarRelogio(duracao = 0): Relogio {
   const r: Relogio = {
     get t() { return t },
     get tocando() { return tocando },
+    get gestos() { return gestos },
     get duracao() { return dur },
-    set duracao(d) { dur = Math.max(0, d || 0); if (t > dur) r.ir(dur) },
-    ir(x) {
+    set duracao(d) { dur = Math.max(0, d || 0); if (t > dur) r.ir(dur, true) },
+    ir(x, sozinho) {
+      if (!sozinho) gestos++
       const alvo = prender(x)
       if (motor) motor.ir(alvo)
       por(alvo)
     },
     tocar() {
       if (tocando || dur <= 0) return
+      gestos++
       if (motor) { motor.tocar(); return }
       if (t >= dur - 0.05) por(0)
       antes = 0
@@ -54,6 +60,7 @@ export function criarRelogio(duracao = 0): Relogio {
       raf = requestAnimationFrame(passo)
     },
     pausar() {
+      if (tocando) gestos++
       if (motor) { motor.pausar(); return }
       cancelAnimationFrame(raf)
       estado(false)

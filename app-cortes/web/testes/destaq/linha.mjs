@@ -218,22 +218,29 @@ const blocos = {
       await mais.click(); await p.waitForTimeout(300); t.conferir('+2 mostra os escondidos', await p.locator('[data-chave^="item:"][aria-pressed="true"]').count() === 1, await p.locator('[data-chave^="item:"][aria-pressed="true"]').first().getAttribute('aria-label')); await t.foto(p, 'empilhado')
       await p.context().close()
     }
-    for (const [largura, altura] of [[1366, 688], [1093, 534], [360, 640]]) {        // tela baixa: as cinco faixas cabem, e a do vídeo fica presa ao rolar
+    for (const [largura, altura] of [[1366, 688], [1093, 534], [360, 640]]) {        // tela baixa: as cinco faixas cabem (na janela mais baixa, onde o vídeo não cede mais lugar, rolam por dentro), e a do vídeo fica presa ao rolar
       const p = await t.editor({ largura, altura, dedo: largura < 500 }); if (largura < 500) { await p.getByRole('button', { name: 'Abrir a linha do tempo' }).tap(); await p.waitForTimeout(400) }
       const lugar = () => p.evaluate(() => { const e = document.querySelector('[data-linha]'), r = e.getBoundingClientRect(); return { alt: e.clientHeight, f: [...e.querySelectorAll('[role="group"]')].map((x) => { const q = x.getBoundingClientRect(); return [Math.round(q.top - r.top), Math.round(q.bottom - r.top)] }), mais: !!document.querySelector('[data-mais]') } })
-      let m = await lugar(); t.conferir(`${largura}x${altura}: as 5 faixas aparecem inteiras`, m.f.length === 5 && m.f[4][1] <= m.alt && !m.mais, JSON.stringify(m)); await t.foto(p, `baixa-${largura}`)
+      let m = await lugar(), rola = m.f[4][1] - m.alt
+      if (largura === 1093) { await p.evaluate(() => { document.querySelector('[data-linha]').scrollTop = 999 }); await p.waitForFunction(() => !document.querySelector('[data-mais]')); const f = await lugar(); t.conferir('1093x534: 3 das 5 faixas à vista, o resto a menos de uma faixa de rolagem', m.f.length === 5 && m.f[2][1] <= m.alt && rola <= 21 && m.mais && f.f[4][1] <= f.alt && f.f[0][0] === m.f[0][0], JSON.stringify([m, f])); await p.evaluate(() => { document.querySelector('[data-linha]').scrollTop = 0 }) }
+      else t.conferir(`${largura}x${altura}: as 5 faixas aparecem inteiras`, m.f.length === 5 && rola <= 0 && !m.mais, JSON.stringify(m)); await t.foto(p, `baixa-${largura}`)
       { const sobre = () => p.evaluate(() => { const selos = [...document.querySelectorAll('[data-chave^="cortado:"]')].map((x) => x.getBoundingClientRect()); return [...document.querySelectorAll('[data-chave^="trecho:"] > span.sticky')].filter((n) => { const r = n.getBoundingClientRect(); return selos.some((s) => s.left < r.right && s.right > r.left && s.top < r.bottom && s.bottom > r.top) }).map((n) => n.textContent) })
         const a = await sobre(); await p.getByRole('button', { name: 'Ver tudo' }).click(); await p.waitForTimeout(400); const b = await sobre(), n = await p.locator('[data-chave^="cortado:"]').count(); await t.foto(p, `selo-${largura}`)
         t.conferir(`${largura}: o selo do corte não tapa nome de vídeo`, n > 0 && !a.length && !b.length, [a, b].join('|')); await p.reload(); await p.waitForSelector('[data-linha], .dc-grade'); await p.waitForTimeout(500); if (largura < 500) { await p.getByRole('button', { name: 'Abrir a linha do tempo' }).tap(); await p.waitForTimeout(400) } }
       const v = await vazando(p), fora = await p.evaluate(() => { const b = document.querySelector('.dc-linha [role="toolbar"]'); return b.scrollWidth - b.clientWidth }); t.conferir(`${largura}: a barra da linha cabe`, !v.length && fora <= 0, `${fora} ${v.join()}`)
       if (largura > 500) {
         // a linha cresce sozinha até caber: aqui a pessoa a deixou baixa
-        await p.evaluate((h) => { localStorage.setItem('estudio:destaq-altura-linha', String(h)) }, altura < 600 ? 170 : 206); await p.reload(); await p.waitForSelector('[data-chave="item:i2"]'); await p.waitForTimeout(500)
+        await p.evaluate((h) => { localStorage.setItem('estudio:destaq-altura-linha', String(h)) }, altura < 600 ? 150 : 170); await p.reload(); await p.waitForSelector('[data-chave="item:i2"]'); await p.waitForTimeout(500)
         const c = await caixa(p, 'item:i2'); await p.mouse.click(c.x + c.width / 2, c.y + 8); await p.waitForTimeout(150); const r = await p.locator('[data-regua]').boundingBox(); await p.mouse.click(r.x + 300, r.y + 8)
         for (let k = 0; k < 4; k++) { await p.getByRole('toolbar', { name: 'Linha do tempo' }).getByRole('button', { name: 'Copiar' }).click(); await p.waitForTimeout(200) }
-        const v0 = (await lugar()).f[0]; await p.evaluate(() => { document.querySelector('[data-linha]').scrollTop = 0 }); await p.waitForTimeout(150); const antes = await lugar(); await t.foto(p, `mais-${largura}`)
-        await p.evaluate(() => { document.querySelector('[data-linha]').scrollTop = 999 }); await p.waitForTimeout(150); m = await lugar(); await t.foto(p, `presa-${largura}`)
+        const v0 = (await lugar()).f[0]; await p.evaluate(() => { document.querySelector('[data-linha]').scrollTop = 0 }); await p.waitForFunction(() => document.querySelector('[data-mais]')).catch(() => {}); const antes = await lugar(); await t.foto(p, `mais-${largura}`)
+        await p.evaluate(() => { document.querySelector('[data-linha]').scrollTop = 999 }); await p.waitForFunction(() => !document.querySelector('[data-mais]')).catch(() => {}); m = await lugar(); await t.foto(p, `presa-${largura}`)
         t.conferir(`${largura}: faixa escondida esmaece e o vídeo não sai da vista`, antes.mais && !m.mais && m.f[0][0] === antes.f[0][0] && m.f[1][0] < antes.f[1][0], JSON.stringify([v0, antes, m]))
+        if (largura === 1366) {        // o app demorou a responder à cópia: quando responde, a linha fica onde a pessoa rolou
+          const meme = p.getByRole('group', { name: /^Memes e sons/ }).locator('[data-chave]').first(); await meme.click(); await p.waitForTimeout(150); await p.evaluate(() => { window.__destaq.atraso = 900; document.activeElement?.blur() }); await p.keyboard.press('Control+d'); await p.waitForFunction(() => document.querySelector('[data-linha] [data-chave*="tmp"][aria-pressed="true"]')); await p.waitForTimeout(100); const nova = () => p.locator('[data-linha] [data-chave][aria-pressed="true"]').getAttribute('data-chave'), a = await nova(), y0 = await p.evaluate(() => document.querySelector('[data-linha]').scrollTop)
+          await p.evaluate(() => { document.querySelector('[data-linha]').scrollTop = 0 }); await p.waitForFunction((a) => document.querySelector('[data-linha] [data-chave][aria-pressed="true"]')?.getAttribute('data-chave') !== a, a, { timeout: 5000 }); await p.waitForTimeout(200); const y = await p.evaluate(() => document.querySelector('[data-linha]').scrollTop)
+          t.conferir('a resposta do app não puxa a rolagem de volta', y0 > 10 && a.includes('tmp') && !(await nova()).includes('tmp') && y === 0, `${a} -> ${await nova()}, ${y0} -> ${y}`); await p.evaluate(() => { window.__destaq.atraso = null })
+        }
       }
       await p.context().close()
     }
@@ -342,14 +349,15 @@ const blocos = {
       const faixas = () => p.evaluate(() => { const e = document.querySelector('[data-linha]'), r = e.getBoundingClientRect(); return { alt: e.clientHeight, f: [...e.querySelectorAll('[role="group"]')].map((x) => { const q = x.getBoundingClientRect(); return [Math.round(q.height), Math.round(q.bottom - r.top)] }) } })
       const a0 = await alt(), f0 = await faixas(); t.conferir(`${largura}: nasce com duas faixas inteiras`, a0 <= vazia && f0.f.length === 2 && f0.f[1][1] <= f0.alt && f0.f[0][0] >= 38, JSON.stringify([a0, f0])); t.conferir(`${largura}: a dica aparece`, await p.locator('.dc-linha').getByText('Textos, efeitos, memes e música aparecem aqui').isVisible()); await t.foto(p, `nasce-${largura}`)
       await p.evaluate(async () => { const { apiDestaq: a } = await import('/src/api/destaq.ts'); await a.ops('exemplo', { uid: 'c1', rev_base: 0, por: 'mao', grupo: null, ops: [{ op: 'texto.inserir', video: 'V1', inicio: 5, texto: 'OI' }, { op: 'efeito.inserir', tipo: 'zoom', video: 'V1', inicio: 9 }, { op: 'musica.inserir', faixa: 'yt_x', nome: 'Batida', inteiro: true }] }); window.dispatchEvent(new Event('focus')) })
-      await p.locator('[data-chave^="musica:"]').waitFor(); await p.waitForTimeout(300); const a1 = await alt(), f1 = await faixas(); t.conferir(`${largura}: cresce até caber, no máximo 40% da janela`, a1 >= a0 && a1 <= altura * 0.4 + 1 && f1.f.length === 5 && f1.f[4][1] <= f1.alt, JSON.stringify([a0, a1, f1])); await t.foto(p, `cresce-${largura}`); await p.context().close()
+      await p.locator('[data-chave^="musica:"]').waitFor(); await p.waitForTimeout(300); const a1 = await alt(), f1 = await faixas(); t.conferir(`${largura}: cresce até caber, no máximo 40% da janela${largura === 1093 ? ' (aqui o vídeo vem primeiro: falta rolar menos de uma faixa)' : ''}`, a1 >= a0 && a1 <= altura * 0.4 + 1 && f1.f.length === 5 && f1.f[4][1] <= f1.alt + (largura === 1093 ? 21 : 0) && f1.f[2][1] <= f1.alt, JSON.stringify([a0, a1, f1])); await t.foto(p, `cresce-${largura}`); await p.context().close()
     }
   },
   async desempenho() {
     const p = await t.editor({ rota: '/destaq-cut/exemplo?cenario=destaq-longo' })
     await p.waitForTimeout(1200); await t.foto(p, 'longo')
     const c = await p.context().newCDPSession(p)
-    await c.send('Performance.enable'); await c.send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.LENTA) || 4 })
+    // o tempo de processador da página, e não o do relógio: com outro teste rodando ao mesmo tempo, a espera na fila não é gasto dela
+    await c.send('Performance.enable', { timeDomain: 'threadTicks' }); await c.send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.LENTA) || 4 })
     const tarefa = async () => (await c.send('Performance.getMetrics')).metrics.find((m) => m.name === 'TaskDuration').value * 1000
     // só a linha: a prévia e os painéis dos lados não entram na conta
     const medir = async (nomeM, n, f, limite) => {
@@ -365,7 +373,10 @@ const blocos = {
     await p.evaluate(() => { document.querySelector('[data-linha]').scrollLeft = 0 }); await p.waitForTimeout(400)
     const b = await caixa(p, 'item:i1'), y = b.y + 8, x = b.x + b.width / 2
     await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x + 6, y); await p.waitForTimeout(900)
-    await medir('arrastar', 60, async () => { for (let i = 1; i <= 60; i++) await p.mouse.move(x + 6 + i * 3, y) }, 25)
+    // um passo do ponteiro por quadro, de dentro da página: mandado de fora, num PC ocupado cada passo levava 2 ou 3 quadros, e a conta saía multiplicada
+    const e0 = await p.locator('[data-chave="item:i1"]').evaluate((e) => e.style.transform)
+    await medir('arrastar', 60, () => quadros(`${r}e.dispatchEvent(new PointerEvent('pointermove',{pointerId:1,pointerType:'mouse',buttons:1,bubbles:true,clientX:${x + 6}+(i+1)*3,clientY:${y}}))`, 60), 25)
+    const e1 = await p.locator('[data-chave="item:i1"]').evaluate((e) => e.style.transform); t.conferir('arrastar: a peça andou mesmo durante a medida', e0 !== e1 && parseFloat(e1.split('(')[1]) > 100, `${e0} -> ${e1}`)
     await p.keyboard.press('Escape'); await p.mouse.up(); await p.waitForTimeout(600)
     await p.keyboard.press('Escape'); await p.keyboard.press('Home'); await p.waitForTimeout(400)
     await p.keyboard.press('k'); await p.waitForTimeout(300)

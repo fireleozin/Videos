@@ -1,5 +1,5 @@
 // O editor do Destaq Cut: monta a grade e põe cada parte no lugar. Quem faz cada parte são os arquivos ao lado.
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { Captions, ListChecks, MessageCircle, SlidersHorizontal } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -92,9 +92,17 @@ function Grade() {
   useAtalhosEditor()
   const [altura, setAltura] = useGuardado<number | null>('destaq-altura-linha', null)
   const grade = useRef<HTMLDivElement>(null)
-  // a linha do tempo nasce com Vídeo e Fala e cresce com o que entra (o CSS não deixa passar de 40% da janela)
+  // a linha do tempo nasce com Vídeo e Fala e cresce com o que entra. O CSS para em 40% da janela, ou antes, quando o vídeo chegaria
+  // ao menor tamanho dele: dali em diante ela rola por dentro. Quem puxa a divisória manda
   const [quer, setQuer] = useState(0)
   const contar = useCallback((faixas: number, filas: number) => setQuer(faixas ? ALTURA_VAZIA + filas * 26 + faixas * 3 : 0), [])
+  // a largura do editor: com o vídeo deitado, é ela que diz a altura que o vídeo usa
+  useLayoutEffect(() => {
+    const el = grade.current!, medir = () => el.style.setProperty('--dc-larg', `${el.clientWidth}px`)
+    const ob = new ResizeObserver(medir)
+    ob.observe(el); medir()
+    return () => ob.disconnect()
+  }, [])
   const celular = largura === 'celular', pc = largura === 'pc'
   const vertical = projeto.formato === 'vertical'
   const emFoco = foco && !celular

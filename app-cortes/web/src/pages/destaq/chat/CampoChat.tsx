@@ -34,7 +34,7 @@ export const CampoChat = forwardRef<CampoChatRef, {
   /** nada foi pedido ainda: o microfone é a coisa mais chamativa da conversa */
   primeira?: boolean
 }>(function CampoChat({ mandar, completar, primeira }, ref) {
-  const { id, relogio, agulha, textoDoChat, selecao, escolher, itemEscolhido, trechoEscolhido, musicaEscolhida, projeto, largura, aba, foco } = useEditor()
+  const { id, relogio, pontoDoChat, textoDoChat, selecao, escolher, itemEscolhido, trechoEscolhido, musicaEscolhida, projeto, largura, aba, foco } = useEditor()
   const chave = `destaq-rascunho:${id}`
   const [texto, setTexto] = useState(() => lerGuardado<string>(chave, ''))
   const [direto, setDireto] = useGuardado('destaq-falar-direto', false)
@@ -101,7 +101,7 @@ export const CampoChat = forwardRef<CampoChatRef, {
   const sobra = texto.trim().length - MAX
   const podeMandar = !!texto.trim() && sobra <= 0
   const enviar = (t: string) => {
-    const a = guardadaRef.current ?? agulha()
+    const a = guardadaRef.current ?? pontoDoChat()
     mandar(t.trim(), a ? { video: a.video, s: a.s } : null, isto ? selecao!.id : null)
     setTexto('')
     prender(null)
@@ -110,7 +110,7 @@ export const CampoChat = forwardRef<CampoChatRef, {
 
   const microfone = (
     <BotaoMicrofone grande destaque={heroi} soIcone={celular && !heroi} rotulo="Falar" transcrever={apiDestaq.ditado} aoAviso={setAviso} aoDemorar={setDemora}
-      aoComecar={() => { aquecer(); relogio.pausar(); setRecado(null); setOuvindo(true); const a = agulha(); prender(a && { video: a.video, s: a.s }) }}
+      aoComecar={() => { aquecer(); relogio.pausar(); setRecado(null); setOuvindo(true); prender(pontoDoChat()) }}
       aoTerminar={() => setOuvindo(false)}
       aoTexto={(t, recadoDoApp) => {
         setRecado(t.trim() ? recadoDoApp : recadoDoApp ?? 'Não ouvi nada. Fale mais perto e tente de novo.')
