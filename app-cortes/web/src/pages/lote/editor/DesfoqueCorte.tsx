@@ -103,6 +103,7 @@ export function DesfoqueCorte({ c, loteId, videos, tempo, ir, mudar, placasLote,
   /** recusa do app (409) em português simples, à vista ao lado do botão */
   const [recusa, setRecusa] = useState<string | null>(null)
   const placasLigadas = !!placasDoCorte(c, placasLote)
+  const placasDesligadas = placasDoCorte(c, placasLote) === false
   const vivo = useRef(true)
   useEffect(() => () => { vivo.current = false }, [])
   /** acompanha a procura até terminar (ela roda em segundo plano no app) */
@@ -241,7 +242,7 @@ export function DesfoqueCorte({ c, loteId, videos, tempo, ir, mudar, placasLote,
       <div className="rounded-xl border border-linha bg-painel2/40 p-3">
         <Interruptor compacto ligado={placasLigadas} mudar={(v) => mudar((x) => { x.placas_auto = v })}
           rotulo={<>Desfocar placas de carro sozinho{c.placas_auto == null && <span className="ml-2 text-[12px] font-normal text-texto3">{placasLote?.de === 'lote' ? 'padrão deste lote' : 'padrão do canal'}</span>}</>}
-          descricao={`${textoPlacas(c, placasLote)} Nunca é perfeito: placa pequena ou que ocupa quase a tela toda pode escapar. Confira as caixas abaixo e na prévia.`} />
+          descricao={textoPlacas(c, placasLote) + (placasDesligadas ? '' : ' Nunca é perfeito: placa pequena ou que ocupa quase a tela toda pode escapar. Confira as caixas abaixo e na prévia.')} />
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <Botao tam="sm" icone={procurando ? Loader2 : ScanSearch} carregando={procurando} onClick={procurar}>Procurar placas agora</Botao>
           {progresso !== null && (
@@ -254,12 +255,12 @@ export function DesfoqueCorte({ c, loteId, videos, tempo, ir, mudar, placasLote,
           {recusa && progresso === null && <span className="text-[12px] text-atencao" role="alert">{recusa}</span>}
           {placas && progresso === null && <span className="text-[12px] text-texto3">{placas.length ? `${placas.length} ${placas.length === 1 ? 'possível placa' : 'possíveis placas'}` : 'Nenhuma placa encontrada'}</span>}
         </div>
-        <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">
+        {!placasDesligadas && <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">
           {ia?.ligado
             ? `Usando o detector melhor${ia.segundos_por_minuto ? `: uns ${Math.max(1, Math.round(ia.segundos_por_minuto * minutos))} s neste corte na primeira vez (depois fica guardado)` : ''}.`
             : motorista ? 'Placa pequena ou de longe passando? Baixe o detector melhor (opcional) em Configurações › Canal.'
               : 'Uma placa passou sem borrão? Arraste no quadro, em cima dela, para desfocar à mão.'}
-        </p>
+        </p>}
         {!!placas?.length && (
           <ul className="mt-2 space-y-1.5">
             {placas.map((p, i) => {

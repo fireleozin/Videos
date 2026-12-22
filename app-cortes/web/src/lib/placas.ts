@@ -29,7 +29,7 @@ export function textoPlacas(c: CorteComPlacas, p?: PadraoPlacas): string {
   const v = placasDoCorte(c, p)
   if (v === undefined) return 'Vale a opção deste canal (Configurações › Canal › Privacidade).'
   const onde = typeof c.placas_auto === 'boolean' && c.placas_auto !== p?.ligado ? 'neste corte' : p?.de === 'lote' ? 'neste lote' : 'neste canal'
-  return v ? `Ligado ${onde}: as placas saem desfocadas desde o primeiro quadro.` : `Desligado ${onde}.`
+  return v ? `Ligado ${onde}: as placas saem desfocadas desde o primeiro quadro.` : `Desligado ${onde}: as placas saem legíveis.`
 }
 
 /** Selo curto do cartão: só quando este corte sai diferente do lote, ou o lote do canal (senão seria repetir em todos). */
@@ -42,5 +42,7 @@ export function resumoPlacas(c: CorteComPlacas, p?: PadraoPlacas): string {
 
 /** 1.7.4: fora do canal de motorista quem acha a placa é o detector simples, que perde as pequenas e de longe. */
 export const PLACAS_PODE_ESCAPAR = 'Desfoca desde o primeiro quadro em que o app acha a placa. Placa pequena, de longe ou de lado pode escapar: assista antes de postar.'
+/** Edição completa com as placas desligadas: o que fazer (não há chave na revisão do vídeo longo). */
+export const LONGO_LIGAR_PLACAS = 'Para mudar, faça o lote de novo no Estúdio.'
 /** Edição completa: não há editor de desfoque e a prévia só cobre o começo. */
 export const LONGO_SEM_DESFOQUE_A_MAO = 'Na Edição completa ainda não dá para desfocar à mão, e a prévia mostra só o 1º minuto: assista ao vídeo pronto inteiro antes de postar.'

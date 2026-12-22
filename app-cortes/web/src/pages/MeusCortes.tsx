@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Check, CheckCircle2, CheckSquare, Clock, Copy, ExternalLink, Film, FolderOpen, HardDriveDownload, History, Play, Search, Send, X } from 'lucide-react'
+import { Check, CheckCircle2, CheckSquare, Clock, Copy, ExternalLink, Film, FolderOpen, HardDriveDownload, History, Play, Plus, Search, Send, X } from 'lucide-react'
 import { caminhoNoLote } from '../components/AbrirPasta'
 import { api } from '../api/client'
 import type { CorteBiblioteca } from '../api/types'
@@ -82,9 +82,20 @@ function Cartao({ c, tocar, selecionando, marcado, marcar }:
   )
 }
 
+/** Nenhum vídeo pronto. 1.7.4: sem nenhum lote, o botão é "Novo lote" (o de ver os lotes abria outra tela vazia). */
+function SemVideos() {
+  const nav = useNavigate()
+  const { dados: lotes, erro } = useDados(api.lotes)
+  return (
+    <Vazio icone={Film} titulo="Nenhum vídeo pronto ainda" texto="Quando você gerar os vídeos de um lote, eles aparecem aqui para copiar a legenda e marcar como postado."
+      acao={!lotes && !erro ? undefined
+        : lotes?.length === 0 ? <Botao variante="primario" icone={Plus} onClick={() => nav('/estudio')}>Novo lote</Botao>
+          : <button onClick={() => nav('/lotes')} className="text-[14px] text-primario-claro hover:underline">Ver lotes esperando revisão</button>} />
+  )
+}
+
 export default function MeusCortes() {
   useTrilha([{ rotulo: 'Acervo' }, { rotulo: 'Meus cortes' }])
-  const nav = useNavigate()
   const [texto, setTexto] = useState('')
   const [busca, setBusca] = useState('')
   const [filtro, setFiltro] = useState<'todos' | 'cortes' | 'edicao'>('todos')
@@ -149,8 +160,7 @@ export default function MeusCortes() {
       {dados && dados.length === 0 && (busca || filtro !== 'todos'
         ? <Vazio icone={Search} titulo="Nada encontrado" texto="Tente outra palavra ou mude o filtro."
             acao={busca ? <Botao onClick={limparBusca}>Limpar busca</Botao> : undefined} />
-        : <Vazio icone={Film} titulo="Nenhum vídeo pronto ainda" texto="Quando você gerar os vídeos de um lote, eles aparecem aqui para copiar a legenda e marcar como postado."
-            acao={<button onClick={() => nav('/lotes')} className="text-[14px] text-primario-claro hover:underline">Ver lotes esperando revisão</button>} />)}
+        : <SemVideos />)}
       {dados && dados.length > 0 && (
         <div className="grid grid-cols-4 gap-x-4 gap-y-6 xl:grid-cols-5 min-[1400px]:grid-cols-6 2xl:grid-cols-7">
           {dados.map((c) => <Cartao key={chaveDe(c)} c={c} tocar={() => setTocando(c)}

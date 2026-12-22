@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { ArrowRight, AudioWaveform, Captions, Clapperboard, FileAudio, Link2, Mic, Music2, EyeOff, Images, Layers, PartyPopper, ShieldCheck, Split, SpellCheck2, Target, Type, Wand2, Smartphone } from 'lucide-react'
 import { Camera, Film, ImagePlus, Scissors, Sparkles } from 'lucide-react'
 import { CalendarClock, CircleDollarSign, HardDriveDownload, LifeBuoy, MessageSquarePlus, MessageSquareText, Package, Palette, QrCode } from 'lucide-react'
-import { Gauge, KeyRound, ListOrdered, Moon, Pin, Power, RefreshCw, Search, SlidersHorizontal, Tv } from 'lucide-react'
+import { Gauge, KeyRound, ListOrdered, Moon, Phone, Pin, Power, RefreshCw, Search, SlidersHorizontal, Tv } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { api } from '../api/client'
 import { useApp, useCanais } from '../lib/contexto'
@@ -82,13 +82,20 @@ export const NOVIDADES: Novidade[] = [
   // 1.7.4 — canal novo começa simples (decisão da dona, 21/12); vídeo longo sem IA com título da própria fala
   { versao: '1.7.4', icone: ShieldCheck, titulo: 'Canal novo começa simples', onde: '/configuracoes?aba=canal#privacidade',
     texto: 'Só o nome de outras pessoas já sai com bipe. Placas, bipe no palavrão e rostos: ligue o que quiser em Privacidade.',
-    textoDanilo: 'No canal do Danilo nada muda.' },
+    textoDanilo: 'O canal do Danilo continua com as opções dele.' },
   { versao: '1.7.4', icone: Clapperboard, titulo: 'Vídeo longo sem IA com título da sua fala', onde: '/estudio',
-    texto: 'Na Edição completa sem IA, os 3 títulos e a descrição agora saem do que foi dito no vídeo (ex.: “Como fazer um bolo de cenoura”). Dá para trocar na revisão.',
+    texto: 'Os 3 títulos e a descrição saem do que foi dito no vídeo (ex.: “Como fazer um bolo de cenoura”).',
     textoDanilo: 'No canal do Danilo continuam os de sempre.' },
-  { versao: '1.7.4', icone: EyeOff, titulo: 'Placa de perto, rosto e telefone', onde: '/configuracoes?aba=canal#privacidade',
-    texto: 'O app agora acha também a placa grande, bem perto da câmera. A área marcada como rosto sai com um borrão mais suave, que continua irreconhecível, e o celular dito com o 9 separado (“11 9 8765…”) ganha bipe.',
-    textoPcAntigo: 'O app procura as placas de novo na primeira geração de cada lote, então ela pode demorar um pouco mais. E o selo do canal sem foto mostra a inicial em coral, não mais em roxo.' },
+  { versao: '1.7.4', icone: ShieldCheck, titulo: 'Placa bem perto da câmera', onde: '/configuracoes?aba=canal#privacidade',
+    texto: 'Com o desfoque de placas ligado, a placa grande também sai borrada.',
+    textoDanilo: 'Vale também no canal do Danilo.',
+    textoPcAntigo: 'A primeira geração de cada lote pode demorar um pouco mais.' },
+  { versao: '1.7.4', icone: EyeOff, titulo: 'Borrão do rosto mais suave',
+    texto: 'A área marcada como rosto continua irreconhecível.',
+    textoDanilo: 'Vale também no canal do Danilo.' },
+  { versao: '1.7.4', icone: Phone, titulo: 'Telefone dito aos poucos',
+    texto: 'O celular falado com o 9 separado (“11 9 8765…”) também ganha bipe.',
+    textoDanilo: 'Vale também no canal do Danilo.' },
   // 1.7.3 — placa borrada desde o primeiro quadro, Desafio do canal (antes "Meta do ano") e o Podcast sem roxo
   { versao: '1.7.3', icone: ShieldCheck, titulo: 'Placa borrada desde o primeiro quadro', onde: '/configuracoes?aba=canal#privacidade',
     texto: 'O app volta no vídeo para achar o primeiro quadro em que a placa aparece e borra dali em diante, nos cortes, na edição completa e na narração. Placa grande, perto da câmera, também fica ilegível.',
@@ -259,7 +266,9 @@ export function ModalNovidades() {
   const temDanilo = !!canais.dados?.canais.some((c) => c.id === 'danilo')
   // atualizou de antes desta novidade (instalação nova desta versão não tem o que refazer nem estilo antigo)
   const pcAntigo = (n: Novidade) => !instalada || compararVersao(instalada, n.versao) < 0
-  const texto = (n: Novidade) => [n.texto, n.textoDanilo && temDanilo ? n.textoDanilo : '', n.textoPcAntigo && pcAntigo(n) ? n.textoPcAntigo : ''].filter(Boolean).join(' ')
+  // 1.7.4: um assunto por linha (antes tudo emendava num parágrafo só)
+  const texto = (n: Novidade) => [n.texto, n.textoDanilo && temDanilo ? n.textoDanilo : '', n.textoPcAntigo && pcAntigo(n) ? n.textoPcAntigo : '']
+    .filter(Boolean).map((t) => <span key={t} className="block">{t}</span>)
 
   useEffect(() => {
     const f = () => { setDesde(ultimaVista()); setTudo(false); setAberto(true) }
@@ -366,8 +375,8 @@ export function ModalNovidades() {
         <>
           <h3 className={cx('mb-2.5 text-[14px] font-semibold text-texto', destaques.length || nomeNovo ? 'mt-5' : '-mt-1')}>{destaques.length ? 'Tudo o que mudou' : 'Novidades'}</h3>
           <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {resto.map((n) => (
-              <li key={n.titulo} className="flex flex-col rounded-xl border border-linha bg-painel2/50 p-3.5">
+            {resto.map((n, i) => (
+              <li key={n.titulo} className={cx('flex flex-col rounded-xl border border-linha bg-painel2/50 p-3.5', resto.length % 2 === 1 && i === resto.length - 1 && 'sm:col-span-2')}>
                 <span className="flex items-center gap-2 text-[14px] font-semibold text-texto"><n.icone className="h-4 w-4 shrink-0 text-primario-claro" aria-hidden />{n.titulo}
                   {tudo && <span className="num ml-auto shrink-0 text-[11px] font-normal text-texto3">{n.versao}</span>}</span>
                 <span className="mt-1 flex-1 text-[13px] leading-5 text-texto2">{texto(n)}</span>
