@@ -8,21 +8,31 @@ a escolha.
 """
 import re
 
-MAX_CHARS = 600
+MAX_CHARS = 600            # "O que você quer neste vídeo?" (lotes)
+MAX_CHAT = 1500            # chat do Destaq Cut: 1 minuto ditado dá uns 1.450 caracteres
 
 
-def limpar_pedido(texto) -> str:
+def limpar_pedido(texto, maximo: int = MAX_CHARS) -> str:
     """Texto do pedido seguro para ir no prompt: sem controles, sem cabeçalhos "===" (não imita seção do prompt),
-    espaços normalizados e no máximo 600 caracteres."""
+    espaços normalizados e no máximo `maximo` caracteres."""
     if not isinstance(texto, str):
         return ""
     t = re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", " ", texto)
     t = re.sub(r"={2,}|#{2,}|<\/?\s*(system|sistema|instru\w*)\s*>", " ", t, flags=re.I)
     t = re.sub(r"[ \t]+", " ", t)
     t = re.sub(r"\n{3,}", "\n\n", t).strip()
-    if len(t) > MAX_CHARS:
-        t = t[:MAX_CHARS].rsplit(" ", 1)[0].rstrip(" ,;.") + "…"
+    if len(t) > maximo:
+        t = t[:maximo].rsplit(" ", 1)[0].rstrip(" ,;.") + "…"
     return t
+
+
+def limpar_com_aviso(texto, maximo: int = MAX_CHAT) -> tuple:
+    """(texto limpo, aviso): o aviso só vem quando o pedido passou do tamanho e o fim ficou de fora."""
+    t = limpar_pedido(texto, maximo)
+    if len(limpar_pedido(texto, 10 ** 9)) <= maximo:
+        return t, ""
+    fim = " ".join(t.rstrip("…").split()[-4:])
+    return t, f"Ficou comprido demais: peguei só até “{fim}”. Peça o resto em outra mensagem."
 
 
 def bloco(pedido: str, critico: bool = False) -> str:

@@ -11,7 +11,6 @@ Som: `mistura()` devolve um efeitos.Mistura que antes aplica os volumes do proje
 """
 from __future__ import annotations
 
-import inspect
 import wave
 from pathlib import Path
 
@@ -36,7 +35,6 @@ TERMOS = 40                  # efeitos por filtro (expressão curta)
 VOLUME_FAIXA = (-60.0, 12.0)
 MUDO_DB = -59.5              # daqui para baixo é silêncio de verdade
 RAMPA_VOLUME_S = 0.02
-VOZ_LUFS = -14.0             # a fala sai do render neste volume
 RAIVA_DB, CONTINUA_DB = -3.0, -5.0      # ganho sobre os arquivos (pico em -1 dBFS)
 
 
@@ -542,79 +540,3 @@ def mistura(corte: dict, total: float, pasta: Path) -> efeitos.Mistura:
         _avisar(f"Os volumes por pedaço não entraram ({ex}).")
         env = None
     return MisturaProjeto(total, env, sons(corte, Path(pasta).resolve()))
-
-
-# ------------------------------------------------------------------ músicas do projeto (no tempo FINAL)
-def _lugar_musica(proj: dict, m: dict):
-    """(q0, q1) no montado: a música inteira, ou de (video, inicio) até (video_fim ou video, fim). None = foi cortado."""
-    if m.get("inteiro") is True or not m.get("video"):
-        return 0, proj["total"]
-    if not m.get("video_fim") or m["video_fim"] == m["video"]:
-        fx = faixas(proj, m)
-        return (fx[0][0], fx[-1][1]) if fx else None
-    comeco = faixas(proj, dict(m, fim=1e6))
-    fim = faixas(proj, {"video": m["video_fim"], "inicio": 0.0, "fim": m.get("fim")}, todas=True)
-    fim = [y for _, y in fim if comeco and y > comeco[0][0]]
-    return (comeco[0][0], max(fim)) if fim else None
-
-
-def lista_musicas(corte: dict, pecas) -> list:
-    """[(arquivo, ganho_db, ini, fim, comeco)] no tempo do vídeo final, como no contrato (seção 10)."""
-    from .. import editor_render, musica_yt   # noqa: PLC0415
-    proj, out = corte["_proj"], []
-    for m in corte.get("musicas") if isinstance(corte.get("musicas"), list) else []:
-        if not isinstance(m, dict) or m.get("ligado") is False:
-            continue
-        nome = str(m.get("nome") or "sem nome")
-        lugar = _lugar_musica(proj, m)
-        if not lugar:
-            _avisar(f"A música “{nome}” ficou de fora: o pedaço do vídeo em que ela tocava foi cortado.")
-            continue
-        info = musica_yt.faixa(str(m.get("faixa") or "")) or {}
-        arq = str(info.get("arquivo") or "")
-        lufs = efeitos.loudness(arq) if arq and Path(arq).is_file() else None
-        if lufs is None:
-            _avisar(f"A música “{nome}” ficou de fora: o arquivo não está neste PC ou não abriu.")
-            continue
-        ajuste = efeitos.ajuste_musica_db({"musica_ajuste_pct": m.get("ajuste")})
-        ganho = VOZ_LUFS - musica_yt.VOLUMES.get(m.get("volume"), musica_yt.VOLUMES["medio"]) - lufs + ajuste
-        ini, fim = (editor_render.mapear_tempo(pecas, q / proj["fps"]) for q in lugar)
-        out.append((arq, round(min(max(ganho, -40.0), 12.0), 2), round(ini, 3), round(fim, 3),
-                    max(tempo._f(m.get("comeco"), 0.0), 0.0)))
-    return out
-
-
-def _mistura_com_musicas(total: float, musicas: list):
-    """Mistura(musicas=...) do contrato, por parâmetro ou por atributo; None se efeitos.py ainda não souber."""
-    if "musicas" in inspect.signature(efeitos.Mistura.__init__).parameters:
-        return efeitos.Mistura(total, musicas=musicas)
-    mist = efeitos.Mistura(total)
-    if not hasattr(mist, "musicas"):
-        return None
-    mist.musicas = musicas
-    return mist
-
-
-def musicas_depois(arquivo: Path, corte: dict, total: float, fade_fim: float | None):
-    """Põe as `musicas` do projeto no vídeo pronto, depois da velocidade. Devolve os nomes dos arquivos, ou None."""
-    from .. import midia   # noqa: PLC0415
-    if not corte.get("_proj") or not corte.get("musicas"):
-        return None
-    try:
-        lista = lista_musicas(corte, corte.get("_pecas_tempo"))
-        if not lista:
-            return None
-        mist = _mistura_com_musicas(total, lista)
-        if mist is None:
-            _avisar("A música do projeto ainda não entra no vídeo pronto nesta versão.")
-            return None
-        tmp = arquivo.with_name(arquivo.stem + "_mus" + arquivo.suffix)
-        if midia.misturar_audio(str(arquivo), str(tmp), mist, fade_fim=fade_fim):
-            tmp.replace(arquivo)
-            return ", ".join(dict.fromkeys(Path(m[0]).name for m in lista))
-        tmp.unlink(missing_ok=True)
-    except Exception as ex:  # noqa: BLE001
-        _avisar(f"A música do projeto não entrou ({str(ex)[-160:]}).")
-        return None
-    _avisar("A música do projeto não entrou neste vídeo (erro ao misturar o som).")
-    return None

@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 
 from . import config, editor_render, efeitos, legendas, midia, pausas, privacidade, ritmo, rostos, telafinal
-from .destaq import efeitos_projeto, legenda_projeto, tempo
+from .destaq import efeitos_projeto, legenda_projeto, midia_imagem, midia_item, tempo
 
 FADE_PEDACO = 0.008       # microfade de áudio em cada emenda (evita o "clique")
 DUR_TELA_FINAL = 2.0
@@ -2656,7 +2656,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                              "src_orig": src, "inf_orig": inf, "desfocado": src_uso != src,
                              "x_inicial": _x_inicial(pasta_trabalho / cmd_a) if modo == "rosto" else None,
                              "fixo": fixo, "cold": bool(t.get("_cold")), "cont": bool(t.get("_cont")),
-                             "oi": t.get("_oi"), **({"fade_emenda": FADE_EMENDA_MANTER, "proj": corte["_proj"]} if manter else {}),
+                             "oi": t.get("_oi"), **({"fade_emenda": FADE_EMENDA_MANTER, "proj": corte["_proj"],
+                                                         "id": t.get("id"), "copia": t.get("copia") or 0} if manter else {}),
                              "frases": _inicios_de_frase(pedacos, palavras_vid, a) if palavras_vid else None,
                              "congela_fim": t.get("_congela") or (respiro_extra or None),
                              "tom_ambiente": _tom_ambiente(
@@ -3049,6 +3050,14 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     # editor 1.6: congelar, zoom, tremor, transição escolhida e efeito pronto, por baixo da legenda
     atual, n_ent = editor_render.filtros_antes_legenda(corte, info_trechos, atual, entradas, filtros, n_ent,
                                                        ow, oh, fps, total, pasta_trabalho)
+    if manter:                            # memes, emojis e imagens do projeto, por cima dos efeitos e por baixo da legenda
+        rostos_t = _rostos_no_tempo(info_trechos, ow, oh)
+        atual, n_ent, postas = midia_imagem.aplicar(
+            corte, atual, entradas, filtros, n_ent, ow, oh, fps, total, pasta_trabalho, info_trechos,
+            lambda t0, t1: [tuple(v * ow / W for v in c) for c in _caixas_ass(pasta_trabalho / "legendas.ass", t0, t1, W, H)],
+            lambda t0, t1: [r for t, rs in rostos_t if t0 - 0.2 <= t <= t1 + 0.2 for r in rs],
+            editor_render._AVISOS, cfg.get("_projeto"))
+        corte.setdefault("_edicoes_aplicadas", []).extend(postas)
     filtros.append(f"{atual}ass=legendas.ass:fontsdir=fontes{'[vass]' if emojis_leg else '[vleg]'}")
     if emojis_leg:
         n_ent = _emojis_da_legenda(emojis_leg, entradas, filtros, n_ent, fps, ow / W)
@@ -3130,6 +3139,12 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             efeitos.preparar_musica(mist, cfg, semente_musica, [(w[0], w[1]) for w in palavras], pasta_trabalho)
         except Exception:
             mist.musica = None   # música com problema não impede o vídeo
+    if not tempo_editor and midia_item.tem_som(corte):       # Destaq Cut: sons e músicas que a pessoa pôs
+        try:
+            midia_item.por_som(mist, corte, info_trechos, [(w[0], w[1]) for w in palavras], cfg, pasta_trabalho,
+                               avisos=editor_render._AVISOS, projeto=cfg.get("_projeto"))
+        except Exception:  # noqa: BLE001
+            editor_render.avisar("Os sons que você colocou não entraram neste vídeo.")
     if not mist.vazia() and not usar_dfn:
         entradas += mist.entradas()
         filtros.append(mist.filtro(amap, n_ent, "amixf"))
@@ -3171,6 +3186,9 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     try:
         res_exec = _executar(args, pasta_trabalho, enc, final_total, principais)
     except _Refazer as r:      # tira só o extra que quebrou (o meme, a música...), não todos
+        if r.caminho and str(r.caminho) in (corte.get("_midia_arquivos") or []):     # imagem que a pessoa pôs no projeto
+            raise _Refazer(f"Uma imagem que você colocou não abriu ({Path(r.caminho).name}); o vídeo saiu sem ela.",
+                           {"_midia_fora": list(corte.get("_midia_fora") or []) + [str(r.caminho)]}, {}, "sem uma imagem", r.caminho)
         raise _refinar_refazer(r, meme if meme_t is not None else None, mist.musica[0] if mist.musica else None)
     if res_exec.get("queda"):
         prog(0.85, f"A placa de vídeo falhou ({res_exec['queda']}): vídeo montado no processador")
@@ -3195,13 +3213,17 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         final_total = novo_total
         fade_final = novo_total if fade_final is not None else None
     musica_depois = None
-    if usar_musica and tempo_editor:     # a música entra agora, no tempo novo (nem lenta nem repetida)
+    if tempo_editor and midia_item.tem_som(corte):           # Destaq Cut: sons e músicas no tempo já acelerado
+        musica_depois = midia_item.som_depois(
+            temp_saida, cfg, semente_musica,
+            editor_render.mapear_faixas(corte.get("_pecas_tempo"), [(w[0], w[1]) for w in palavras]), final_total,
+            pasta_trabalho, fade_final, corte, info_trechos, com_musica=usar_musica, avisos=editor_render._AVISOS,
+            projeto=cfg.get("_projeto"))
+    elif usar_musica and tempo_editor:     # a música entra agora, no tempo novo (nem lenta nem repetida)
         musica_depois = editor_render.musica_depois(
             temp_saida, cfg, semente_musica,
             editor_render.mapear_faixas(corte.get("_pecas_tempo"), [(w[0], w[1]) for w in palavras]),
             final_total, pasta_trabalho, fade_final)
-    if manter:                           # músicas do projeto: cada uma no seu pedaço do vídeo final
-        musica_depois = efeitos_projeto.musicas_depois(temp_saida, corte, final_total, fade_final)
     # volume final conferido (-14 LUFS ±0,4, pico real ≤ -1,5 dBTP): os 5 cortes do lote ficam iguais
     prog(0.95, "Conferindo o volume")
     volume = _ajustar_loudness(temp_saida, pasta_trabalho, fade_final, final_total)

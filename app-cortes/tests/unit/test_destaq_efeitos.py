@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from cortes_app import editor_render as er
-from cortes_app import efeitos, musica_yt
+from cortes_app import efeitos
 from cortes_app.destaq import efeitos_projeto as ep
 from cortes_app.destaq import tempo as T
 
@@ -147,66 +147,6 @@ def test_sons_proprios(tmp_path):
             x = np.frombuffer(w.readframes(w.getnframes()), "<i2") / 32768
         assert 0.8 < np.abs(x).max() < 0.95 and np.abs(x[-5:]).max() < 0.02
         assert np.abs(x[:4800]).max() > 0.3                            # o golpe é no começo, junto com a imagem
-
-
-# ---------------------------------------------------------------- músicas (a parte de efeitos.py é de outra equipe)
-class Imitacao(efeitos.Mistura):
-    """Como o contrato diz que o Mistura vai ficar (seção 10)."""
-    recebeu = None
-
-    def __init__(self, total, itens=(), musicas=()):
-        super().__init__(total)
-        Imitacao.recebeu = list(musicas)
-
-
-@pytest.fixture
-def com_musica(monkeypatch, tmp_path):
-    arq = tmp_path / "música.mp3"
-    arq.write_bytes(b"x")
-    monkeypatch.setattr(musica_yt, "faixa", lambda f: {"arquivo": str(arq)} if f == "yt_ab12" else None)
-    monkeypatch.setattr(efeitos, "loudness", lambda a, *k: -10.0)
-    video = tmp_path / "v.mp4"
-    video.write_bytes(b"antes")
-
-    def misturar(entrada, saida, mist, fade_fim=None):
-        open(saida, "wb").write(b"depois")
-        return True
-    from cortes_app import midia
-    monkeypatch.setattr(midia, "misturar_audio", misturar)
-    return video, str(arq)
-
-
-def musica(**k):
-    return {"id": "m1", "faixa": "yt_ab12", "nome": "Som", "video": "V1", "inicio": 4.0, "fim": 12.0, "comeco": 12.5,
-            "volume": "medio", "ajuste": 0, "ligado": True, **k}
-
-
-def test_musicas_vao_no_tempo_final(com_musica, monkeypatch):
-    video, arq = com_musica
-    monkeypatch.setattr(efeitos, "Mistura", Imitacao)
-    corte, _, _ = preparar([e("velocidade", 0, 2, velocidade=2)], musicas=[musica()])
-    corte["_pecas_tempo"] = er.pecas_do_projeto(corte, 30)
-    assert ep.musicas_depois(video, corte, 19.0, None) == "música.mp3" and video.read_bytes() == b"depois"
-    assert Imitacao.recebeu == [(arq, -22.0, 3.0, 11.0, 12.5)]
-    # o vídeo inteiro, e a que termina em outro vídeo
-    corte, _, _ = preparar([], [dict(DOIS[0]), {"id": "t2", "video": "V2", "inicio": 2, "fim": 8}], musicas=[
-        {k: v for k, v in musica(inteiro=True).items() if k not in ("video", "inicio", "fim")}, musica(video_fim="V2", fim=6.0)])
-    ep.musicas_depois(video, corte, 11.0, None)
-    assert [m[2:4] for m in Imitacao.recebeu] == [(0.0, 11.0), (4.0, 9.0)]
-
-
-def test_musica_sem_suporte_ou_sem_arquivo_avisa(com_musica, monkeypatch):
-    class Antiga(efeitos.Mistura):
-        def __init__(self, total):
-            self.total = total
-    video, _ = com_musica
-    monkeypatch.setattr(efeitos, "Mistura", Antiga)
-    corte, _, _ = preparar([], DOIS, musicas=[musica()])
-    assert ep.musicas_depois(video, corte, 12.0, None) is None and video.read_bytes() == b"antes"
-    assert any("ainda não entra" in a for a in er.avisos())
-    corte, _, _ = preparar([], DOIS, musicas=[musica(faixa="yt_sumiu"), musica(inicio=6, fim=8)])
-    assert ep.musicas_depois(video, corte, 12.0, None) is None
-    assert any("não está neste PC" in a for a in er.avisos()) and any("cortado" in a for a in er.avisos())
 
 
 # ---------------------------------------------------------------- blocos

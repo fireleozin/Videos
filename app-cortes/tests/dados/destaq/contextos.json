@@ -1,0 +1,1952 @@
+{
+ "motorista": {
+  "canal": "corre",
+  "sobre": "Motorista de aplicativo mostra um dia de trabalho",
+  "videos": [
+   {
+    "id": "V1",
+    "nome": "GH010001.MP4",
+    "dur": 508.2
+   },
+   {
+    "id": "V2",
+    "nome": "20261218_150312.mp4",
+    "dur": 340.0
+   },
+   {
+    "id": "V3",
+    "nome": "20261218_211040.mp4",
+    "dur": 265.5
+   }
+  ],
+  "falas": [
+   {
+    "video": "V1",
+    "ini": 1.0,
+    "texto": "E aí rapaziada beleza bora pra mais um dia de corre"
+   },
+   {
+    "video": "V1",
+    "ini": 5.8,
+    "texto": "Hoje é sexta-feira e eu tô saindo de casa agora"
+   },
+   {
+    "video": "V1",
+    "ini": 30.6,
+    "texto": "São dez e meia da manhã e o tanque tá cheio"
+   },
+   {
+    "video": "V1",
+    "ini": 35.5,
+    "texto": "A meta de hoje é quatrocentos reais vamo ver se dá"
+   },
+   {
+    "video": "V1",
+    "ini": 80.9,
+    "texto": "Tocou a primeira corrida doze reais pra três quilômetros"
+   },
+   {
+    "video": "V1",
+    "ini": 95.2,
+    "texto": "Essa aqui vale a pena vou aceitar"
+   },
+   {
+    "video": "V1",
+    "ini": 98.7,
+    "texto": "Bom dia tudo bem é pro aeroporto né"
+   },
+   {
+    "video": "V1",
+    "ini": 132.9,
+    "texto": "O passageiro falou que tá atrasado pro voo"
+   },
+   {
+    "video": "V1",
+    "ini": 151.9,
+    "texto": "Caraca mano olha esse trânsito na marginal"
+   },
+   {
+    "video": "V1",
+    "ini": 155.3,
+    "texto": "O cara me fechou do nada"
+   },
+   {
+    "video": "V1",
+    "ini": 158.4,
+    "texto": "Que merda quase bati o carro agora"
+   },
+   {
+    "video": "V1",
+    "ini": 212.6,
+    "texto": "Freada feia hein respira e segue o jogo"
+   },
+   {
+    "video": "V1",
+    "ini": 224.9,
+    "texto": "A placa dele era ABC um D vinte e três eu anotei"
+   },
+   {
+    "video": "V1",
+    "ini": 255.4,
+    "texto": "Deixei o passageiro no aeroporto e ele deu dez reais de gorjeta"
+   },
+   {
+    "video": "V1",
+    "ini": 260.6,
+    "texto": "Bora pra próxima que o dia tá só começando"
+   },
+   {
+    "video": "V1",
+    "ini": 285.1,
+    "texto": "Parei no posto pra tomar um café"
+   },
+   {
+    "video": "V1",
+    "ini": 288.5,
+    "texto": "O café custou oito reais tá louco"
+   },
+   {
+    "video": "V1",
+    "ini": 332.5,
+    "texto": "A gasolina tá seis e vinte o litro aqui"
+   },
+   {
+    "video": "V1",
+    "ini": 346.8,
+    "texto": "Coloquei cinquenta reais de gasolina"
+   },
+   {
+    "video": "V1",
+    "ini": 349.6,
+    "texto": "Mano deixa eu contar uma coisa pra vocês"
+   },
+   {
+    "video": "V1",
+    "ini": 383.8,
+    "texto": "Ontem uma passageira esqueceu o celular no banco de trás"
+   },
+   {
+    "video": "V1",
+    "ini": 403.5,
+    "texto": "Ela me ligou do número onze nove zero zero zero zero um dois três quatro"
+   },
+   {
+    "video": "V1",
+    "ini": 409.8,
+    "texto": "Fui devolver e ela me deu um pix de cem reais"
+   },
+   {
+    "video": "V1",
+    "ini": 414.6,
+    "texto": "Então galera ser honesto compensa"
+   },
+   {
+    "video": "V1",
+    "ini": 468.1,
+    "texto": "O ubi tá tocando direto hoje"
+   },
+   {
+    "video": "V1",
+    "ini": 479.6,
+    "texto": "Bora trabalhar"
+   },
+   {
+    "video": "V2",
+    "ini": 1.0,
+    "texto": "Voltei rapaziada agora são três horas da tarde"
+   },
+   {
+    "video": "V2",
+    "ini": 4.8,
+    "texto": "Já fiz trezentos conto e ainda tem a noite inteira"
+   },
+   {
+    "video": "V2",
+    "ini": 30.6,
+    "texto": "Olha aqui o painel duzentos e oitenta quilômetros rodados"
+   },
+   {
+    "video": "V2",
+    "ini": 34.8,
+    "texto": "Caraca o calor tá demais"
+   },
+   {
+    "video": "V2",
+    "ini": 80.2,
+    "texto": "Peguei uma corrida de quarenta e sete reais pro centro"
+   },
+   {
+    "video": "V2",
+    "ini": 95.3,
+    "texto": "O passageiro dormiu no caminho e roncou alto"
+   },
+   {
+    "video": "V2",
+    "ini": 99.1,
+    "texto": "Eu comecei a rir sozinho não aguentei"
+   },
+   {
+    "video": "V2",
+    "ini": 134.5,
+    "texto": "Deu vontade de gravar a cara dele mas não pode né"
+   },
+   {
+    "video": "V2",
+    "ini": 155.4,
+    "texto": "Chegou patrão acorda aí"
+   },
+   {
+    "video": "V2",
+    "ini": 157.8,
+    "texto": "Ele acordou assustado achando que era assalto"
+   },
+   {
+    "video": "V2",
+    "ini": 161.2,
+    "texto": "Mano eu ri demais dessa cena"
+   },
+   {
+    "video": "V2",
+    "ini": 217.6,
+    "texto": "O ubi fica com vinte por cento de tudo"
+   },
+   {
+    "video": "V2",
+    "ini": 230.7,
+    "texto": "Isso dá uma raiva mas faz parte"
+   },
+   {
+    "video": "V2",
+    "ini": 260.7,
+    "texto": "Agora vou almoçar um prato feito de dezoito reais"
+   },
+   {
+    "video": "V2",
+    "ini": 264.9,
+    "texto": "A grana do almoço também sai da conta"
+   },
+   {
+    "video": "V2",
+    "ini": 290.0,
+    "texto": "Quem trabalha na rua sabe como é"
+   },
+   {
+    "video": "V2",
+    "ini": 293.5,
+    "texto": "Bora que tem mais"
+   },
+   {
+    "video": "V3",
+    "ini": 1.0,
+    "texto": "São nove horas da noite e acabou o corre"
+   },
+   {
+    "video": "V3",
+    "ini": 5.2,
+    "texto": "Vamo fazer a conta juntos"
+   },
+   {
+    "video": "V3",
+    "ini": 29.6,
+    "texto": "Entrou quatrocentos e vinte reais no total"
+   },
+   {
+    "video": "V3",
+    "ini": 33.0,
+    "texto": "Tirando a gasolina sobrou trezentos e cinquenta"
+   },
+   {
+    "video": "V3",
+    "ini": 79.8,
+    "texto": "Bati a meta família"
+   },
+   {
+    "video": "V3",
+    "ini": 93.0,
+    "texto": "Dessa grana eu guardo cem reais todo dia"
+   },
+   {
+    "video": "V3",
+    "ini": 96.8,
+    "texto": "O resto da grana paga as contas de casa"
+   },
+   {
+    "video": "V3",
+    "ini": 133.4,
+    "texto": "No fim do ano eu quero ter trinta mil guardado"
+   },
+   {
+    "video": "V3",
+    "ini": 154.1,
+    "texto": "É disciplina não é sorte"
+   },
+   {
+    "video": "V3",
+    "ini": 156.9,
+    "texto": "Eu falei tres sentos mas foi mais que isso"
+   },
+   {
+    "video": "V3",
+    "ini": 161.0,
+    "texto": "Caraca tô cansado demais"
+   },
+   {
+    "video": "V3",
+    "ini": 217.6,
+    "texto": "Quem chegou até aqui comenta um barão"
+   },
+   {
+    "video": "V3",
+    "ini": 230.0,
+    "texto": "Amanhã tem mais dia de corre às seis da manhã"
+   },
+   {
+    "video": "V3",
+    "ini": 261.6,
+    "texto": "Valeu falou tamo junto"
+   }
+  ],
+  "itens": [
+   {
+    "id": "i1",
+    "faixa": "texto",
+    "tipo": "texto",
+    "video": "V1",
+    "inicio": 1.0,
+    "fim": 3.5,
+    "texto": "DIA 12",
+    "estilo": "contorno",
+    "pos": {
+     "modo": "alta"
+    },
+    "tamanho": 100,
+    "cor": null,
+    "animacao": "pop"
+   },
+   {
+    "id": "i2",
+    "faixa": "efeito",
+    "tipo": "zoom",
+    "video": "V1",
+    "inicio": 158.4,
+    "fim": 160.1,
+    "intensidade": "media",
+    "fica": false
+   },
+   {
+    "id": "i3",
+    "faixa": "midia",
+    "tipo": "midia",
+    "video": "V2",
+    "inicio": 99.1,
+    "fim": 102.1,
+    "origem": "meme",
+    "ref": "tst_ris1",
+    "nome": "Risada solta",
+    "midia": "som",
+    "comeco": 0.0,
+    "pos": {
+     "modo": "auto"
+    },
+    "volume_db": 0,
+    "mudo": false,
+    "estado": "pronto"
+   },
+   {
+    "id": "i4",
+    "faixa": "texto",
+    "tipo": "texto",
+    "video": "V3",
+    "inicio": 79.8,
+    "fim": 82.3,
+    "texto": "META BATIDA",
+    "estilo": "contorno",
+    "pos": {
+     "modo": "alta"
+    },
+    "tamanho": 100,
+    "cor": "#3EE58A",
+    "animacao": "pop"
+   }
+  ],
+  "musicas": [
+   {
+    "id": "m1",
+    "faixa": "yt_tst001",
+    "nome": "Batida leve",
+    "video": "V1",
+    "inicio": 0.0,
+    "fim": 508.2,
+    "comeco": 0.0,
+    "volume": "medio",
+    "ajuste": 0,
+    "ligado": true
+   }
+  ],
+  "riscos": [
+   {
+    "id": "r1",
+    "video": "V1",
+    "inicio": 349.6,
+    "fim": 352.36,
+    "texto": "Mano deixa eu contar uma coisa pra vocês",
+    "ligado": true
+   }
+  ],
+  "agulha": {
+   "video": "V1",
+   "s": 285.9
+  },
+  "selecionado": null,
+  "ultimo": "i4",
+  "acervo": "cheio"
+ },
+ "podcast": {
+  "canal": "garagem",
+  "sobre": "Conversa de 90 minutos com uma convidada que vende bolo",
+  "videos": [
+   {
+    "id": "V1",
+    "nome": "episodio_12.mp4",
+    "dur": 5400.0
+   }
+  ],
+  "falas": [
+   {
+    "video": "V1",
+    "ini": 1.0,
+    "texto": "Fala pessoal sejam bem-vindos a mais um episódio do Conversa de Garagem"
+   },
+   {
+    "video": "V1",
+    "ini": 6.2,
+    "texto": "Eu sou o Caio e hoje a convidada é a Marina"
+   },
+   {
+    "video": "V1",
+    "ini": 99.9,
+    "texto": "Obrigada pelo convite tô muito feliz de estar aqui"
+   },
+   {
+    "video": "V1",
+    "ini": 104.0,
+    "texto": "Marina conta pra gente como tudo começou"
+   },
+   {
+    "video": "V1",
+    "ini": 285.2,
+    "texto": "Eu comecei vendendo bolo no portão de casa"
+   },
+   {
+    "video": "V1",
+    "ini": 333.4,
+    "texto": "Eu tinha só duzentos reais na conta"
+   },
+   {
+    "video": "V1",
+    "ini": 336.9,
+    "texto": "Duzentos reais e um forno emprestado da minha tia"
+   },
+   {
+    "video": "V1",
+    "ini": 474.3,
+    "texto": "E deu certo de primeira"
+   },
+   {
+    "video": "V1",
+    "ini": 543.7,
+    "texto": "Que nada no primeiro mês eu tive prejuízo de quinhentos reais"
+   },
+   {
+    "video": "V1",
+    "ini": 548.5,
+    "texto": "Caramba e você pensou em desistir"
+   },
+   {
+    "video": "V1",
+    "ini": 551.6,
+    "texto": "Pensei em desistir umas três vezes"
+   },
+   {
+    "video": "V1",
+    "ini": 776.9,
+    "texto": "Só um minutinho vou tomar uma água"
+   },
+   {
+    "video": "V1",
+    "ini": 817.3,
+    "texto": "Desculpa o cachorro latiu aí no fundo"
+   },
+   {
+    "video": "V1",
+    "ini": 931.8,
+    "texto": "Pode deixar a gente corta depois"
+   },
+   {
+    "video": "V1",
+    "ini": 934.9,
+    "texto": "Voltando ao assunto o que mudou"
+   },
+   {
+    "video": "V1",
+    "ini": 1026.9,
+    "texto": "O que mudou foi que eu aprendi a fazer preço"
+   },
+   {
+    "video": "V1",
+    "ini": 1031.4,
+    "texto": "Eu vendia fatia a quatro reais e gastava cinco"
+   },
+   {
+    "video": "V1",
+    "ini": 1213.2,
+    "texto": "Aí não tem milagre né"
+   },
+   {
+    "video": "V1",
+    "ini": 1260.4,
+    "texto": "Não existe milagre existe planilha"
+   },
+   {
+    "video": "V1",
+    "ini": 1263.2,
+    "texto": "Essa frase é muito boa não existe milagre existe planilha"
+   },
+   {
+    "video": "V1",
+    "ini": 1400.9,
+    "texto": "Bota isso numa camiseta"
+   },
+   {
+    "video": "V1",
+    "ini": 1470.0,
+    "texto": "E a família apoiou"
+   },
+   {
+    "video": "V1",
+    "ini": 1472.4,
+    "texto": "Minha mãe apoiou meu pai achou que era loucura"
+   },
+   {
+    "video": "V1",
+    "ini": 1476.5,
+    "texto": "Hoje ele trabalha comigo olha que ironia"
+   },
+   {
+    "video": "V1",
+    "ini": 1702.1,
+    "texto": "Quantas pessoas trabalham com você hoje"
+   },
+   {
+    "video": "V1",
+    "ini": 1742.2,
+    "texto": "Hoje são quinze pessoas na equipe"
+   },
+   {
+    "video": "V1",
+    "ini": 1856.4,
+    "texto": "E o faturamento se puder falar"
+   },
+   {
+    "video": "V1",
+    "ini": 1859.5,
+    "texto": "A gente passou de um milhão no ano passado"
+   },
+   {
+    "video": "V1",
+    "ini": 1952.5,
+    "texto": "Um milhão de reais vendendo bolo"
+   },
+   {
+    "video": "V1",
+    "ini": 1955.6,
+    "texto": "Um milhão mas faturamento não é lucro"
+   },
+   {
+    "video": "V1",
+    "ini": 2136.7,
+    "texto": "Explica essa diferença pra quem tá em casa"
+   },
+   {
+    "video": "V1",
+    "ini": 2184.9,
+    "texto": "Faturamento é tudo que entra lucro é o que sobra"
+   },
+   {
+    "video": "V1",
+    "ini": 2189.4,
+    "texto": "De cada cem reais sobra uns doze"
+   },
+   {
+    "video": "V1",
+    "ini": 2326.2,
+    "texto": "Doze por cento é bom pra comida"
+   },
+   {
+    "video": "V1",
+    "ini": 2396.3,
+    "texto": "É ótimo tem gente que trabalha com cinco por cento"
+   },
+   {
+    "video": "V1",
+    "ini": 2400.8,
+    "texto": "Né então tipo assim é isso né"
+   },
+   {
+    "video": "V1",
+    "ini": 2404.2,
+    "texto": "Vamos falar de erro qual foi o maior erro"
+   },
+   {
+    "video": "V1",
+    "ini": 2630.5,
+    "texto": "Meu maior erro foi contratar parente sem combinar nada"
+   },
+   {
+    "video": "V1",
+    "ini": 2671.7,
+    "texto": "Deu briga"
+   },
+   {
+    "video": "V1",
+    "ini": 2784.4,
+    "texto": "Deu uma briga feia no Natal"
+   },
+   {
+    "video": "V1",
+    "ini": 2787.5,
+    "texto": "Porra no Natal é sacanagem"
+   },
+   {
+    "video": "V1",
+    "ini": 2879.1,
+    "texto": "Pode falar palavrão aqui"
+   },
+   {
+    "video": "V1",
+    "ini": 2881.5,
+    "texto": "Pode a gente coloca o bipe"
+   },
+   {
+    "video": "V1",
+    "ini": 3062.3,
+    "texto": "Então foi uma merda completa"
+   },
+   {
+    "video": "V1",
+    "ini": 3109.5,
+    "texto": "Risos no estúdio agora"
+   },
+   {
+    "video": "V1",
+    "ini": 3111.9,
+    "texto": "E como resolveu"
+   },
+   {
+    "video": "V1",
+    "ini": 3247.2,
+    "texto": "Contrato assinado até com a minha irmã"
+   },
+   {
+    "video": "V1",
+    "ini": 3317.3,
+    "texto": "Vamos pra uma pergunta do público"
+   },
+   {
+    "video": "V1",
+    "ini": 3320.4,
+    "texto": "A pergunta é do Beto ele quer saber por onde começar"
+   },
+   {
+    "video": "V1",
+    "ini": 3325.2,
+    "texto": "Beto começa pequeno e anota tudo"
+   },
+   {
+    "video": "V1",
+    "ini": 3550.5,
+    "texto": "Anota tudo no caderno mesmo não precisa de aplicativo"
+   },
+   {
+    "video": "V1",
+    "ini": 3591.6,
+    "texto": "E quem quiser encomendar com você como faz"
+   },
+   {
+    "video": "V1",
+    "ini": 3706.5,
+    "texto": "É só mandar mensagem no onze nove zero zero zero zero cinco seis sete oito"
+   },
+   {
+    "video": "V1",
+    "ini": 3712.8,
+    "texto": "A gente deixa na descrição também"
+   },
+   {
+    "video": "V1",
+    "ini": 3804.7,
+    "texto": "Agora o quadro bate e volta"
+   },
+   {
+    "video": "V1",
+    "ini": 3807.8,
+    "texto": "Doce ou salgado"
+   },
+   {
+    "video": "V1",
+    "ini": 3987.6,
+    "texto": "Doce sempre"
+   },
+   {
+    "video": "V1",
+    "ini": 4033.7,
+    "texto": "Praia ou montanha"
+   },
+   {
+    "video": "V1",
+    "ini": 4035.7,
+    "texto": "Montanha odeio areia"
+   },
+   {
+    "video": "V1",
+    "ini": 4171.1,
+    "texto": "Um livro"
+   },
+   {
+    "video": "V1",
+    "ini": 4239.4,
+    "texto": "Não vou lembrar o nome do livro que vergonha"
+   },
+   {
+    "video": "V1",
+    "ini": 4243.5,
+    "texto": "Um conselho pra Marina de vinte anos"
+   },
+   {
+    "video": "V1",
+    "ini": 4247.0,
+    "texto": "Não tenha medo de cobrar o que vale"
+   },
+   {
+    "video": "V1",
+    "ini": 4472.9,
+    "texto": "Que bonito fiquei arrepiado"
+   },
+   {
+    "video": "V1",
+    "ini": 4512.3,
+    "texto": "Eu quase chorei agora sério"
+   },
+   {
+    "video": "V1",
+    "ini": 4626.1,
+    "texto": "Às sete da noite ainda tem gente na cozinha todo dia"
+   },
+   {
+    "video": "V1",
+    "ini": 4631.0,
+    "texto": "E o próximo passo qual é"
+   },
+   {
+    "video": "V1",
+    "ini": 4722.9,
+    "texto": "Abrir a segunda loja em março"
+   },
+   {
+    "video": "V1",
+    "ini": 4726.0,
+    "texto": "Segunda loja já tem lugar"
+   },
+   {
+    "video": "V1",
+    "ini": 4906.5,
+    "texto": "Já tem lugar mas ainda é segredo"
+   },
+   {
+    "video": "V1",
+    "ini": 4954.4,
+    "texto": "Exclusivo aqui no Conversa de Garagem"
+   },
+   {
+    "video": "V1",
+    "ini": 4957.5,
+    "texto": "O carro da entrega tem a placa XYZ quatro E cinquenta e seis se virem buzinem"
+   },
+   {
+    "video": "V1",
+    "ini": 5097.3,
+    "texto": "Boa pessoal vão buzinar mesmo"
+   },
+   {
+    "video": "V1",
+    "ini": 5166.7,
+    "texto": "Marina muito obrigado pela presença"
+   },
+   {
+    "video": "V1",
+    "ini": 5169.5,
+    "texto": "Eu que agradeço foi incrível"
+   },
+   {
+    "video": "V1",
+    "ini": 5172.2,
+    "texto": "Se inscreve no canal e até a próxima semana"
+   }
+  ],
+  "formato": "horizontal",
+  "cortado": [
+   {
+    "video": "V1",
+    "inicio": 776.4,
+    "fim": 934.4
+   }
+  ],
+  "itens": [
+   {
+    "id": "i1",
+    "faixa": "texto",
+    "tipo": "texto",
+    "video": "V1",
+    "inicio": 6.2,
+    "fim": 8.7,
+    "texto": "MARINA",
+    "estilo": "tarja",
+    "pos": {
+     "modo": "alta"
+    },
+    "tamanho": 100,
+    "cor": null,
+    "animacao": "pop"
+   },
+   {
+    "id": "i2",
+    "faixa": "texto",
+    "tipo": "texto",
+    "video": "V1",
+    "inicio": 1260.4,
+    "fim": 1262.9,
+    "texto": "EXISTE PLANILHA",
+    "estilo": "contorno",
+    "pos": {
+     "modo": "alta"
+    },
+    "tamanho": 100,
+    "cor": null,
+    "animacao": "pop"
+   }
+  ],
+  "musicas": [],
+  "riscos": [
+   {
+    "id": "r1",
+    "video": "V1",
+    "inicio": 2400.8,
+    "fim": 2403.21,
+    "texto": "Né então tipo assim é isso né",
+    "ligado": true
+   }
+  ],
+  "agulha": {
+   "video": "V1",
+   "s": 2785.2
+  },
+  "selecionado": null,
+  "ultimo": "i2",
+  "acervo": "vazio"
+ },
+ "receita": {
+  "canal": "cozinha",
+  "sobre": "Receita de pão em vários vídeos curtos, metade sem fala",
+  "videos": [
+   {
+    "id": "V1",
+    "nome": "01_ingredientes.mp4",
+    "dur": 84.0
+   },
+   {
+    "id": "V2",
+    "nome": "02_batedeira.mp4",
+    "dur": 38.0
+   },
+   {
+    "id": "V3",
+    "nome": "03_massa.mp4",
+    "dur": 66.0
+   },
+   {
+    "id": "V4",
+    "nome": "04_sova.mp4",
+    "dur": 47.0
+   },
+   {
+    "id": "V5",
+    "nome": "05_descanso.mp4",
+    "dur": 62.0
+   },
+   {
+    "id": "V6",
+    "nome": "06_forno.mp4",
+    "dur": 95.0
+   },
+   {
+    "id": "V7",
+    "nome": "07_pronto.mp4",
+    "dur": 70.0
+   },
+   {
+    "id": "V8",
+    "nome": "08_mesa.mp4",
+    "dur": 21.0
+   }
+  ],
+  "falas": [
+   {
+    "video": "V1",
+    "ini": 1.0,
+    "texto": "Oi gente hoje eu vou ensinar um pão caseiro facinho"
+   },
+   {
+    "video": "V1",
+    "ini": 5.5,
+    "texto": "Rende dois pães grandes e custa menos de dez reais"
+   },
+   {
+    "video": "V1",
+    "ini": 14.0,
+    "texto": "Você vai precisar de um quilo de farinha de trigo"
+   },
+   {
+    "video": "V1",
+    "ini": 18.5,
+    "texto": "Dois ovos em temperatura ambiente"
+   },
+   {
+    "video": "V1",
+    "ini": 29.3,
+    "texto": "Duas colheres de açúcar"
+   },
+   {
+    "video": "V1",
+    "ini": 33.7,
+    "texto": "Uma colher de sal"
+   },
+   {
+    "video": "V1",
+    "ini": 36.1,
+    "texto": "Dez gramas de fermento seco"
+   },
+   {
+    "video": "V1",
+    "ini": 44.9,
+    "texto": "E trezentos ml de leite morno"
+   },
+   {
+    "video": "V1",
+    "ini": 51.0,
+    "texto": "O leite morno não pode estar quente tá"
+   },
+   {
+    "video": "V1",
+    "ini": 54.8,
+    "texto": "Se estiver quente mata o fermento"
+   },
+   {
+    "video": "V1",
+    "ini": 57.9,
+    "texto": "Bora começar"
+   },
+   {
+    "video": "V1",
+    "ini": 69.6,
+    "texto": "Primeiro mistura o fermento com o açúcar"
+   },
+   {
+    "video": "V1",
+    "ini": 74.7,
+    "texto": "Espera cinco minutos até espumar"
+   },
+   {
+    "video": "V3",
+    "ini": 1.0,
+    "texto": "Agora joga a farinha aos poucos"
+   },
+   {
+    "video": "V3",
+    "ini": 4.1,
+    "texto": "Mexe com a colher até ficar pesado"
+   },
+   {
+    "video": "V3",
+    "ini": 12.6,
+    "texto": "Quando pesar vai com a mão mesmo"
+   },
+   {
+    "video": "V3",
+    "ini": 16.0,
+    "texto": "Ai caiu farinha no chão que droga"
+   },
+   {
+    "video": "V3",
+    "ini": 29.6,
+    "texto": "Faz parte da cozinha é assim gente"
+   },
+   {
+    "video": "V3",
+    "ini": 35.6,
+    "texto": "Olha o ponto da massa ela desgruda da mão"
+   },
+   {
+    "video": "V3",
+    "ini": 39.7,
+    "texto": "Se grudar coloca mais farinha"
+   },
+   {
+    "video": "V3",
+    "ini": 50.0,
+    "texto": "Agora sova por dez minutos"
+   },
+   {
+    "video": "V3",
+    "ini": 56.5,
+    "texto": "Dez minutos parece muito mas passa rápido"
+   },
+   {
+    "video": "V3",
+    "ini": 60.0,
+    "texto": "Minha avó Lurdes falava que a massa sente o carinho"
+   },
+   {
+    "video": "V5",
+    "ini": 1.0,
+    "texto": "Cobre com um pano e deixa descansar uma hora"
+   },
+   {
+    "video": "V5",
+    "ini": 5.2,
+    "texto": "Olha isso dobrou de tamanho"
+   },
+   {
+    "video": "V5",
+    "ini": 12.7,
+    "texto": "Que coisa mais linda"
+   },
+   {
+    "video": "V5",
+    "ini": 15.1,
+    "texto": "Agora aperta pra tirar o ar"
+   },
+   {
+    "video": "V5",
+    "ini": 27.7,
+    "texto": "Divide a massa em duas partes"
+   },
+   {
+    "video": "V5",
+    "ini": 33.2,
+    "texto": "Modela e coloca na forma untada"
+   },
+   {
+    "video": "V5",
+    "ini": 36.3,
+    "texto": "Liga o forno em cento e oitenta graus"
+   },
+   {
+    "video": "V5",
+    "ini": 47.3,
+    "texto": "O forno tem que estar bem quente antes"
+   },
+   {
+    "video": "V5",
+    "ini": 54.7,
+    "texto": "Pincela a gema por cima"
+   },
+   {
+    "video": "V5",
+    "ini": 57.4,
+    "texto": "Leva pra assar por quarenta minutos"
+   },
+   {
+    "video": "V7",
+    "ini": 1.0,
+    "texto": "Gente do céu olha a cor desse pão"
+   },
+   {
+    "video": "V7",
+    "ini": 4.8,
+    "texto": "Olha isso olha essa casquinha"
+   },
+   {
+    "video": "V7",
+    "ini": 11.1,
+    "texto": "O cheiro tá maravilhoso"
+   },
+   {
+    "video": "V7",
+    "ini": 13.5,
+    "texto": "Vou cortar pra vocês verem por dentro"
+   },
+   {
+    "video": "V7",
+    "ini": 24.0,
+    "texto": "Olha isso que fofinho"
+   },
+   {
+    "video": "V7",
+    "ini": 28.2,
+    "texto": "Passa manteiga ainda quente"
+   },
+   {
+    "video": "V7",
+    "ini": 30.6,
+    "texto": "Hum ficou bom demais"
+   },
+   {
+    "video": "V7",
+    "ini": 38.3,
+    "texto": "Se fizer me marca que eu quero ver"
+   },
+   {
+    "video": "V7",
+    "ini": 44.8,
+    "texto": "Quem quiser encomendar é onze nove zero zero zero zero três três dois dois"
+   },
+   {
+    "video": "V7",
+    "ini": 50.7,
+    "texto": "A entrega é no carrinho de placa QRS sete T oitenta e nove"
+   },
+   {
+    "video": "V7",
+    "ini": 56.2,
+    "texto": "Um beijo e até a próxima receita"
+   }
+  ],
+  "sem_fala": [
+   "V2",
+   "V4",
+   "V6",
+   "V8"
+  ],
+  "itens": [
+   {
+    "id": "i1",
+    "faixa": "texto",
+    "tipo": "texto",
+    "video": "V1",
+    "inicio": 1.0,
+    "fim": 3.5,
+    "texto": "PÃO CASEIRO",
+    "estilo": "contorno",
+    "pos": {
+     "modo": "alta"
+    },
+    "tamanho": 100,
+    "cor": null,
+    "animacao": "pop"
+   },
+   {
+    "id": "i2",
+    "faixa": "efeito",
+    "tipo": "velocidade",
+    "video": "V4",
+    "inicio": 5.0,
+    "fim": 25.0,
+    "velocidade": 2.0
+   },
+   {
+    "id": "i3",
+    "faixa": "midia",
+    "tipo": "midia",
+    "video": "V7",
+    "inicio": 30.6,
+    "fim": 33.6,
+    "origem": "meme",
+    "ref": "tst_pal1",
+    "nome": "Palmas",
+    "midia": "som",
+    "comeco": 0.0,
+    "pos": {
+     "modo": "auto"
+    },
+    "volume_db": 0,
+    "mudo": false,
+    "estado": "pronto"
+   }
+  ],
+  "musicas": [
+   {
+    "id": "m1",
+    "faixa": "yt_tst001",
+    "nome": "Violão calmo",
+    "video": "V1",
+    "inicio": 0.0,
+    "fim": 84.0,
+    "comeco": 0.0,
+    "volume": "baixo",
+    "ajuste": 0,
+    "ligado": true
+   }
+  ],
+  "riscos": [
+   {
+    "id": "r1",
+    "video": "V3",
+    "inicio": 16.0,
+    "fim": 18.41,
+    "texto": "Ai caiu farinha no chão que droga",
+    "ligado": true
+   }
+  ],
+  "agulha": {
+   "video": "V2",
+   "s": 12.0
+  },
+  "selecionado": "i2",
+  "ultimo": "i2",
+  "acervo": "cheio",
+  "pausas": {
+   "jeito": "acelerar",
+   "velocidade": 3.0,
+   "minimo_s": 0.7,
+   "excecoes": []
+  }
+ },
+ "jogos": {
+  "canal": "play",
+  "sobre": "Partida de jogo de tiro com reação",
+  "videos": [
+   {
+    "id": "V1",
+    "nome": "gravacao_partida.mp4",
+    "dur": 1500.0
+   }
+  ],
+  "falas": [
+   {
+    "video": "V1",
+    "ini": 1.0,
+    "texto": "Salve salve galera começando mais uma partida"
+   },
+   {
+    "video": "V1",
+    "ini": 4.4,
+    "texto": "Hoje eu só paro quando ganhar"
+   },
+   {
+    "video": "V1",
+    "ini": 36.9,
+    "texto": "Bora cair na cidade que lá tem loot bom"
+   },
+   {
+    "video": "V1",
+    "ini": 41.0,
+    "texto": "Caí peguei a arma já era"
+   },
+   {
+    "video": "V1",
+    "ini": 102.7,
+    "texto": "Tem um cara na casa azul"
+   },
+   {
+    "video": "V1",
+    "ini": 120.5,
+    "texto": "Olha ele ali olha ele ali"
+   },
+   {
+    "video": "V1",
+    "ini": 123.6,
+    "texto": "Matei o primeiro"
+   },
+   {
+    "video": "V1",
+    "ini": 169.6,
+    "texto": "Boa moleque um a zero"
+   },
+   {
+    "video": "V1",
+    "ini": 194.3,
+    "texto": "Preciso de vida cadê a cura"
+   },
+   {
+    "video": "V1",
+    "ini": 197.4,
+    "texto": "Achei um colete nível três"
+   },
+   {
+    "video": "V1",
+    "ini": 200.1,
+    "texto": "Mano que mira horrível"
+   },
+   {
+    "video": "V1",
+    "ini": 275.8,
+    "texto": "Errei tudo que vergonha"
+   },
+   {
+    "video": "V1",
+    "ini": 290.4,
+    "texto": "Calma calma calma"
+   },
+   {
+    "video": "V1",
+    "ini": 329.1,
+    "texto": "Tem dois caras na ponte"
+   },
+   {
+    "video": "V1",
+    "ini": 331.8,
+    "texto": "Vou jogar granada"
+   },
+   {
+    "video": "V1",
+    "ini": 363.2,
+    "texto": "Toma granada"
+   },
+   {
+    "video": "V1",
+    "ini": 364.9,
+    "texto": "Matei os dois não acredito"
+   },
+   {
+    "video": "V1",
+    "ini": 426.2,
+    "texto": "Dois de uma vez só"
+   },
+   {
+    "video": "V1",
+    "ini": 443.6,
+    "texto": "O chat tá maluco"
+   },
+   {
+    "video": "V1",
+    "ini": 446.0,
+    "texto": "Valeu Tuca pelos cinquenta reais"
+   },
+   {
+    "video": "V1",
+    "ini": 492.7,
+    "texto": "O Tuca mandou cinquenta reais no pix muito obrigado"
+   },
+   {
+    "video": "V1",
+    "ini": 518.8,
+    "texto": "Vou comprar um teclado novo com essa grana"
+   },
+   {
+    "video": "V1",
+    "ini": 522.6,
+    "texto": "O teclado custa trezentos e noventa reais"
+   },
+   {
+    "video": "V1",
+    "ini": 526.1,
+    "texto": "Peraí que o interfone tocou"
+   },
+   {
+    "video": "V1",
+    "ini": 602.1,
+    "texto": "Era a pizza galera quarenta e cinco reais a pizza"
+   },
+   {
+    "video": "V1",
+    "ini": 618.8,
+    "texto": "Voltei o que eu perdi"
+   },
+   {
+    "video": "V1",
+    "ini": 658.2,
+    "texto": "Que lag é esse mano"
+   },
+   {
+    "video": "V1",
+    "ini": 660.9,
+    "texto": "Travou tudo que bosta"
+   },
+   {
+    "video": "V1",
+    "ini": 692.6,
+    "texto": "Internet cai toda vez na melhor parte"
+   },
+   {
+    "video": "V1",
+    "ini": 696.1,
+    "texto": "Voltou voltou bora"
+   },
+   {
+    "video": "V1",
+    "ini": 756.7,
+    "texto": "Faltam dez jogadores"
+   },
+   {
+    "video": "V1",
+    "ini": 773.4,
+    "texto": "Tô escondido no banheiro"
+   },
+   {
+    "video": "V1",
+    "ini": 775.8,
+    "texto": "Ninguém olha no banheiro"
+   },
+   {
+    "video": "V1",
+    "ini": 822.2,
+    "texto": "Ouviu esse passo"
+   },
+   {
+    "video": "V1",
+    "ini": 846.2,
+    "texto": "Tem alguém subindo a escada"
+   },
+   {
+    "video": "V1",
+    "ini": 849.0,
+    "texto": "Ai que susto"
+   },
+   {
+    "video": "V1",
+    "ini": 851.0,
+    "texto": "Quase morri do coração"
+   },
+   {
+    "video": "V1",
+    "ini": 926.7,
+    "texto": "Matei o cara da escada"
+   },
+   {
+    "video": "V1",
+    "ini": 941.6,
+    "texto": "Faltam três"
+   },
+   {
+    "video": "V1",
+    "ini": 980.0,
+    "texto": "Coração tá a mil"
+   },
+   {
+    "video": "V1",
+    "ini": 982.4,
+    "texto": "A zona tá fechando"
+   },
+   {
+    "video": "V1",
+    "ini": 1014.1,
+    "texto": "Corre corre corre"
+   },
+   {
+    "video": "V1",
+    "ini": 1016.1,
+    "texto": "Tô sem bala"
+   },
+   {
+    "video": "V1",
+    "ini": 1076.8,
+    "texto": "Vou na faca mesmo"
+   },
+   {
+    "video": "V1",
+    "ini": 1093.8,
+    "texto": "Na faca não é possível"
+   },
+   {
+    "video": "V1",
+    "ini": 1096.6,
+    "texto": "Matei na faca"
+   },
+   {
+    "video": "V1",
+    "ini": 1142.6,
+    "texto": "Agora é um contra um"
+   },
+   {
+    "video": "V1",
+    "ini": 1167.3,
+    "texto": "Silêncio ninguém fala nada"
+   },
+   {
+    "video": "V1",
+    "ini": 1169.7,
+    "texto": "Cadê ele cadê ele"
+   },
+   {
+    "video": "V1",
+    "ini": 1172.1,
+    "texto": "Achei"
+   },
+   {
+    "video": "V1",
+    "ini": 1246.7,
+    "texto": "Ganhei ganhei ganhei"
+   },
+   {
+    "video": "V1",
+    "ini": 1260.9,
+    "texto": "É campeão porra"
+   },
+   {
+    "video": "V1",
+    "ini": 1299.6,
+    "texto": "Primeira vitória do dia"
+   },
+   {
+    "video": "V1",
+    "ini": 1302.0,
+    "texto": "São onze horas da noite e eu gritando"
+   },
+   {
+    "video": "V1",
+    "ini": 1335.1,
+    "texto": "O vizinho vai me matar"
+   },
+   {
+    "video": "V1",
+    "ini": 1337.9,
+    "texto": "Meu número pra jogar é onze nove zero zero zero zero sete sete oito oito"
+   },
+   {
+    "video": "V1",
+    "ini": 1402.7,
+    "texto": "Brincadeira gente não liga não"
+   },
+   {
+    "video": "V1",
+    "ini": 1420.1,
+    "texto": "No jogo o carro tinha a placa GGG um H vinte e dois que engraçado"
+   },
+   {
+    "video": "V1",
+    "ini": 1426.4,
+    "texto": "Deixa o like se gostou"
+   },
+   {
+    "video": "V1",
+    "ini": 1473.1,
+    "texto": "Até amanhã às oito da noite falou"
+   }
+  ],
+  "formato": "horizontal",
+  "itens": [
+   {
+    "id": "i1",
+    "faixa": "midia",
+    "tipo": "midia",
+    "video": "V1",
+    "inicio": 275.8,
+    "fim": 277.8,
+    "origem": "meme",
+    "ref": "tst_fai1",
+    "nome": "Buzina triste",
+    "midia": "som",
+    "comeco": 0.0,
+    "pos": {
+     "modo": "auto"
+    },
+    "volume_db": 0,
+    "mudo": false,
+    "estado": "pronto"
+   },
+   {
+    "id": "i2",
+    "faixa": "efeito",
+    "tipo": "tremor",
+    "video": "V1",
+    "inicio": 849.0,
+    "fim": 849.8,
+    "intensidade": "media"
+   },
+   {
+    "id": "i3",
+    "faixa": "texto",
+    "tipo": "texto",
+    "video": "V1",
+    "inicio": 1246.7,
+    "fim": 1249.2,
+    "texto": "VITÓRIA",
+    "estilo": "contorno",
+    "pos": {
+     "modo": "alta"
+    },
+    "tamanho": 100,
+    "cor": "#FFD400",
+    "animacao": "pop"
+   },
+   {
+    "id": "i4",
+    "faixa": "efeito",
+    "tipo": "zoom",
+    "video": "V1",
+    "inicio": 1096.6,
+    "fim": 1098.3,
+    "intensidade": "media"
+   }
+  ],
+  "musicas": [],
+  "riscos": [
+   {
+    "id": "r1",
+    "video": "V1",
+    "inicio": 526.1,
+    "fim": 527.81,
+    "texto": "Peraí que o interfone tocou",
+    "ligado": true
+   }
+  ],
+  "agulha": {
+   "video": "V1",
+   "s": 1077.6
+  },
+  "selecionado": null,
+  "ultimo": "i1",
+  "acervo": "cheio"
+ },
+ "vlog": {
+  "canal": "",
+  "sobre": "Viagem de casal para a praia em quatro vídeos",
+  "videos": [
+   {
+    "id": "V1",
+    "nome": "VID_0101.mp4",
+    "dur": 184.0
+   },
+   {
+    "id": "V2",
+    "nome": "VID_0102.mp4",
+    "dur": 236.5
+   },
+   {
+    "id": "V3",
+    "nome": "VID_0103.mp4",
+    "dur": 151.0
+   },
+   {
+    "id": "V4",
+    "nome": "VID_0104.mp4",
+    "dur": 212.0
+   }
+  ],
+  "falas": [
+   {
+    "video": "V1",
+    "ini": 1.0,
+    "texto": "Bom dia Brasil são cinco horas da manhã"
+   },
+   {
+    "video": "V1",
+    "ini": 4.8,
+    "texto": "A gente vai pra praia hoje"
+   },
+   {
+    "video": "V1",
+    "ini": 25.6,
+    "texto": "A mala já tá no carro"
+   },
+   {
+    "video": "V1",
+    "ini": 28.7,
+    "texto": "A Bia esqueceu o protetor de novo"
+   },
+   {
+    "video": "V1",
+    "ini": 67.7,
+    "texto": "De novo Bia toda viagem é isso"
+   },
+   {
+    "video": "V1",
+    "ini": 80.0,
+    "texto": "São quatrocentos quilômetros até lá"
+   },
+   {
+    "video": "V1",
+    "ini": 82.7,
+    "texto": "O pedágio custou vinte e três reais"
+   },
+   {
+    "video": "V1",
+    "ini": 112.8,
+    "texto": "Mais um pedágio não acredito"
+   },
+   {
+    "video": "V1",
+    "ini": 128.9,
+    "texto": "Já foi setenta reais só de pedágio"
+   },
+   {
+    "video": "V1",
+    "ini": 132.3,
+    "texto": "A estrada tá vazia que delícia"
+   },
+   {
+    "video": "V1",
+    "ini": 135.4,
+    "texto": "Olha esse nascer do sol"
+   },
+   {
+    "video": "V2",
+    "ini": 1.0,
+    "texto": "Chegamos na pousada"
+   },
+   {
+    "video": "V2",
+    "ini": 3.0,
+    "texto": "A diária é duzentos e cinquenta reais com café"
+   },
+   {
+    "video": "V2",
+    "ini": 26.8,
+    "texto": "O quarto é pequeno mas é limpinho"
+   },
+   {
+    "video": "V2",
+    "ini": 30.3,
+    "texto": "Olha essa vista gente"
+   },
+   {
+    "video": "V2",
+    "ini": 71.9,
+    "texto": "Dá pra ver o mar da janela"
+   },
+   {
+    "video": "V2",
+    "ini": 85.1,
+    "texto": "A Bia já tá de biquíni"
+   },
+   {
+    "video": "V2",
+    "ini": 88.2,
+    "texto": "Calma que eu nem abri a mala"
+   },
+   {
+    "video": "V2",
+    "ini": 121.1,
+    "texto": "Partiu praia"
+   },
+   {
+    "video": "V2",
+    "ini": 137.5,
+    "texto": "A água tá gelada caramba"
+   },
+   {
+    "video": "V2",
+    "ini": 140.2,
+    "texto": "Entrei de uma vez e gritei"
+   },
+   {
+    "video": "V2",
+    "ini": 143.3,
+    "texto": "Todo mundo na praia olhou"
+   },
+   {
+    "video": "V2",
+    "ini": 195.1,
+    "texto": "Que mico"
+   },
+   {
+    "video": "V2",
+    "ini": 205.0,
+    "texto": "Perdi o chinelo no mar"
+   },
+   {
+    "video": "V2",
+    "ini": 232.3,
+    "texto": "O chinelo era novo merda"
+   },
+   {
+    "video": "V3",
+    "ini": 1.0,
+    "texto": "Hora do almoço uma da tarde"
+   },
+   {
+    "video": "V3",
+    "ini": 4.1,
+    "texto": "O peixe custou noventa reais pra dois"
+   },
+   {
+    "video": "V3",
+    "ini": 28.2,
+    "texto": "Olha o tamanho desse peixe"
+   },
+   {
+    "video": "V3",
+    "ini": 31.0,
+    "texto": "Melhor peixe da minha vida"
+   },
+   {
+    "video": "V3",
+    "ini": 75.1,
+    "texto": "A gaivota roubou a batata da Bia"
+   },
+   {
+    "video": "V3",
+    "ini": 88.9,
+    "texto": "Eu chorei de rir"
+   },
+   {
+    "video": "V3",
+    "ini": 91.3,
+    "texto": "Volta aqui sua ladra"
+   },
+   {
+    "video": "V3",
+    "ini": 124.7,
+    "texto": "A Bia ficou brava mas depois riu"
+   },
+   {
+    "video": "V3",
+    "ini": 143.7,
+    "texto": "Moço traz mais uma batata por favor"
+   },
+   {
+    "video": "V3",
+    "ini": 147.1,
+    "texto": "Sem gaivota dessa vez"
+   },
+   {
+    "video": "V4",
+    "ini": 1.0,
+    "texto": "Último dia já deu saudade"
+   },
+   {
+    "video": "V4",
+    "ini": 3.8,
+    "texto": "Gastamos mil e duzentos reais na viagem toda"
+   },
+   {
+    "video": "V4",
+    "ini": 24.0,
+    "texto": "Mil e duzentos reais pra dois dias achei justo"
+   },
+   {
+    "video": "V4",
+    "ini": 28.1,
+    "texto": "Vou deixar o contato da pousada onze nove zero zero zero zero quatro quatro cinco cinco"
+   },
+   {
+    "video": "V4",
+    "ini": 67.6,
+    "texto": "O carro atolou na areia"
+   },
+   {
+    "video": "V4",
+    "ini": 78.5,
+    "texto": "Um cara de caminhonete placa JKL oito M trinta e quatro ajudou a gente"
+   },
+   {
+    "video": "V4",
+    "ini": 84.4,
+    "texto": "Obrigado moço você salvou o dia"
+   },
+   {
+    "video": "V4",
+    "ini": 112.2,
+    "texto": "Tamo voltando pra casa"
+   },
+   {
+    "video": "V4",
+    "ini": 126.9,
+    "texto": "Quero voltar aqui no fim do ano"
+   },
+   {
+    "video": "V4",
+    "ini": 130.4,
+    "texto": "Eu amo essa vida"
+   },
+   {
+    "video": "V4",
+    "ini": 132.8,
+    "texto": "A Bia dormiu no carro"
+   },
+   {
+    "video": "V4",
+    "ini": 176.6,
+    "texto": "Se gostou da viagem deixa nos comentários"
+   },
+   {
+    "video": "V4",
+    "ini": 186.9,
+    "texto": "Tchau gente até a próxima viagem"
+   }
+  ],
+  "itens": [
+   {
+    "id": "i1",
+    "faixa": "texto",
+    "tipo": "texto",
+    "video": "V2",
+    "inicio": 1.0,
+    "fim": 3.5,
+    "texto": "CHEGAMOS",
+    "estilo": "contorno",
+    "pos": {
+     "modo": "alta"
+    },
+    "tamanho": 100,
+    "cor": null,
+    "animacao": "pop"
+   },
+   {
+    "id": "i2",
+    "faixa": "midia",
+    "tipo": "midia",
+    "video": "V3",
+    "inicio": 88.9,
+    "fim": 92.4,
+    "origem": "meme",
+    "ref": "tst_ris3",
+    "nome": "Gargalhada",
+    "midia": "video",
+    "comeco": 0.0,
+    "pos": {
+     "modo": "auto"
+    },
+    "volume_db": 0,
+    "mudo": false,
+    "estado": "pronto"
+   },
+   {
+    "id": "i3",
+    "faixa": "efeito",
+    "tipo": "zoom",
+    "video": "V3",
+    "inicio": 28.2,
+    "fim": 29.9,
+    "intensidade": "media"
+   }
+  ],
+  "musicas": [
+   {
+    "id": "m1",
+    "faixa": "yt_tst001",
+    "nome": "Verão",
+    "video": "V2",
+    "inicio": 0.0,
+    "fim": 236.5,
+    "comeco": 0.0,
+    "volume": "alto",
+    "ajuste": 0,
+    "ligado": true
+   }
+  ],
+  "riscos": [
+   {
+    "id": "r1",
+    "video": "V1",
+    "inicio": 67.7,
+    "fim": 70.11,
+    "texto": "De novo Bia toda viagem é isso",
+    "ligado": true
+   }
+  ],
+  "agulha": {
+   "video": "V2",
+   "s": 195.4
+  },
+  "selecionado": "i1",
+  "ultimo": "i3",
+  "acervo": "vazio",
+  "pausas": {
+   "jeito": "acelerar",
+   "velocidade": 2.0,
+   "minimo_s": 0.7,
+   "excecoes": []
+  }
+ }
+}
