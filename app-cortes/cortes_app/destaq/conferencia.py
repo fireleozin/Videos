@@ -237,9 +237,12 @@ class Feito:
 
     def _volume(self, op, it, acao, p):
         g = _n(op.get("ganho_db"))
-        self.lado["som"] = _sinal(g, 0)
+        velho = next((_n(x.get("ganho_db")) for x in p.get("volumes") or [] if isinstance(x, dict) and x.get(
+            "video") == op.get("video") and abs(_n(x.get("inicio")) - _n(op.get("inicio"))) < 0.1), 0)
+        self.lado["som"] = _sinal(g, velho if velho > -50 else 0) or _sinal(g, 0)
         self.faz |= {"muta"} if g <= -50 else {"volta", "mantem"} if g == 0 else set()
         self.coisas |= {"som", "volume", "voz", "palavrao", "palavra"}
+        self.palavras |= {"mudo", "muda", "mudos"} if g <= -50 else set()
 
     def _musica(self, op, it, acao, p):
         self.faz |= {"apagar": {"tira"}, "inserir": {"poe"}}.get(acao, {"mantem", "dura"})
@@ -269,6 +272,8 @@ class Feito:
             self.faz |= {"pos", "move"} if ch == "altura" else set()
         if v is False or acao == "apagar" or isinstance(v, dict) and not v.get("prefixo", True):
             self.faz.add("tira")
+        if ch == "fundo" and v:
+            self.palavras |= {"preto", "preta", "escuro"}
         if ch == "caixa_alta":
             self.palavras |= {"caixa", "alta", "maiuscula", "maiusculas", "maiusculo", "minuscula", "minusculas",
                 "minusculo"}
@@ -347,12 +352,17 @@ class Leitura:
                           if j > k else self.t[k])
             k = max(j, k + 1)
         volta.append(self.n)
-        self.quandos = [(volta[s["i"]], volta[s["j"]], s["q"]) for s in A.ler(juntos, ctx)]
+        self.quandos = [(volta[s["i"]], volta[s["j"]], s["q"]) for s in A.ler(juntos, ctx) if not (
+            self.t[volta[s["i"]]].c == "agora" and s["j"] == s["i"] + 1 and not any(f.novo for f in feitos))]
         for i, j, q in self.quandos:
             for k in range(i, j):
                 if not self.papel[k] and not (q["tipo"] == "ponto" and q.get("fraca") and self._conhecida(k)):
                     self.papel[k] = "momento"
         self._motivos()
+        if any(f.nome == "volume.definir" for f in feitos):       # "tira o som e deixa só a música": a música fica
+            for k in range(self.n):
+                if self.c(k) == "musica" and {"so", "deixa", "fica"} & {self.c(x) for x in range(max(0, k - 3), k)}:
+                    self.papel[k] = "fica"
         for k in range(1, self.n - 2):                     # "tira a música e DEIXA A RISADA": é para não mexer nela
             x = k + 1 + (self.c(k + 1) == "so")
             if self.c(k) in ("deixa", "mantem") and self.c(x) in ("o", "a", "os", "as") and x + 1 < self.n and (
@@ -474,7 +484,8 @@ class Leitura:
     def _ordem(self, k: int) -> str:
         """"" = é ordem; senão, por que esse verbo não autoriza nada."""
         antes, t = self.antes(k), self.t[k]
-        depois = [self.c(x) for x in range(k + 1, self.n) if self.t[x].k != "pont"]
+        # "bota NÃO ACREDITO": o "não" é do texto
+        depois = [self.c(x) for x in range(k + 1, self.n) if self.t[x].k != "pont" and self.papel[x] != "texto"]
         if V.ACAO[t.c] == "escrever":                      # "escreve não desiste": o "não" é do texto
             depois = []
         if not _NAO_VALE_SIM.search(antes) and re.search(r"(^| )" + _LIGA_NAO, antes) or depois[:1] in (["nao"],
@@ -698,6 +709,9 @@ def _momentos(le: Leitura, ctx: dict) -> list:
     if novos and not pontos and not any(q["tipo"] in ("todo", "video", "ocorrencia", "desloca") for _i, _j,
             q in le.quandos):
         for f in novos:
+            if f.nome == "volume.definir" and any(x.get("video") == f.video and abs(_n(x.get("inicio")) - f.a) < 0.1
+                                                  for x in ctx["projeto"].get("volumes") or [] if isinstance(x, dict)):
+                continue                                   # "mais alto": no lugar em que ela acabou de mexer
             if not f.todo and not _apontado(ctx, f):
                 out.append(("momento", "Você não disse em que momento", f, ""))
                 break
@@ -774,6 +788,12 @@ def _solta(le: Leitura, k: int) -> bool:
     t, c, F = le.t[k], le.c(k), le.feitos
     if t.k in ("pont", "tempo", "emoji", "arroba", "hex") or c in V.UNID_S | V.UNID_M:
         return True
+    if le.c(k - 1) == "fundo" and t.n in ("preto", "preta", "escuro") and any(
+            f.op.get("chave") == "legenda.fundo" and f.op.get("valor") for f in F):
+        return True                                        # o fundo da legenda é preto
+    if t.k == "pal" and c not in V.ACAO and any(f.nome == "texto.inserir" for f in F) and any(
+            x.k == "pont" and ":" in x.orig for x in le.t[k + 1:]):
+        return True                                        # "coloque o preço na tela: R$ 120": apresenta o texto
     if c in V.CORES or t.n in V.CORES:
         cor = V.CORES.get(c) or V.CORES.get(t.n)
         tirou = any(V.ACAO.get(le.c(x)) == "tirar" for x in (k - 1, k - 2)) and any(f.cores & {V.CORES["branco"]}
@@ -784,6 +804,9 @@ def _solta(le: Leitura, k: int) -> bool:
             "legenda.numeros") for f in F) or (
             t.n != "1" and any(t.n in f.palavras for f in F)):
         return True
+    if t.k in ("num", "grana") and any(re.sub(r"\D", "", t.n) == re.sub(r"\D", "", str((f.op.get("params") or {}).get(
+            "valor") or "-")) for f in F if isinstance(f.op.get("params") or {}, dict)):
+        return True                                        # "contador até 420"
     if t.k in ("num", "grana") or c in _NUMERO and c not in ("um", "uma"):
         return _numero_ok(le, k)
     if t.k == "aspas":
@@ -807,6 +830,9 @@ def _solta(le: Leitura, k: int) -> bool:
             return True
         if prop == "dura" and any(f.item for f in F):
             return any("dura" in f.lado for f in F)
+        if prop == "vel" and any(f.nome == "efeito.inserir" and f.tipo == "zoom" and 0 < (f.b or 0) - (
+                f.a or 0) < 1.2 for f in F):
+            return True                                    # "zoom rápido"
         if prop == "vel":
             return any({"vel", "dura"} & set(f.lado) or {"acelera", "lenta", "repete", "mantem"} & f.faz for f in F)
         return any({"tamanho", "forca", "som", prop} & set(f.lado) or _n(f.op.get("tamanho"), 100) != 100
@@ -948,6 +974,8 @@ def _textos(le: Leitura) -> list:
             cauda.pop()
         if any(re.match("maiuscul|caixa", le.t[k].n) for k in cauda) and str(texto).isupper():
             cauda = []
+        if f.op.get("cor") and all(le.c(k) in V.CORES for k in cauda):
+            cauda = []
         if cauda and le.c(cauda[0]) not in ("com", "na", "no", "bem") and not (
                 le.c(cauda[0]) == "em" and (le.c(cauda[-1]) in V.CORES or len(cauda) == 2)):
             out.append(("texto", f"Ficou de fora do texto: “{le.aspas_de(cauda)}”", f, ""))
@@ -1034,7 +1062,9 @@ def _objetos(le: Leitura) -> list:
         nomeado = bool(coisas & f.coisas) or letra and "letra" in f.coisas or bool(acoes & f.faz) or (
             f.tipo == "midia" and any(w in V.REACAO and _da_midia(le, w, f) for w in ditas))
         pelo_nome = le.nomeia(f.item or {})
-        if coisas and not (coisas & f.coisas) and not letra and not pelo_nome and not acoes & f.faz and not (
+        if f.tipo in O.EFEITOS and any(t.c == "efeitos" for t in le.t):       # "todos os textos e efeitos"
+            nomeado = True
+        elif coisas and not (coisas & f.coisas) and not letra and not pelo_nome and not acoes & f.faz and not (
                 f.tipo == "midia" and nomeado):
             out.append(("objeto", "Não tenho certeza de que era disso que você falava", f, ""))
             continue
@@ -1043,6 +1073,7 @@ def _objetos(le: Leitura) -> list:
                     V.norma(x.get("texto") or "") == V.norma(f.op.get("de") or "-") for x in p.get("itens") or []):
                 out.append(("objeto", "Tem também um texto na tela com essa palavra", f, ""))
             if not nomeado and not pelo_nome and f.novo and f.tipo in O.EFEITOS and not coisas and not (
+                    f.tipo == "continua" and "contin" in le.frase.lower()) and not (
                     f.tipo == "velocidade" and any(_JEITO.get(w) == "vel" for w in ditas) or f.palavras & ditas):
                 out.append(("objeto", "Não ouvi você pedir isso", f, ""))
             continue
@@ -1066,7 +1097,8 @@ def _objetos(le: Leitura) -> list:
             continue                                       # "o texto de 1:20": quem confere é o momento
         elif f.op.get("id") == ult and not sel and (len(irmaos) == 1 or not coisas
                 or {"ultimo", "esse", "essa", "isso", "desse",
-                                                                                 "ele", "ela", "dele"} & ditas or not f.apaga):
+                                                                                 "ele", "ela", "dele"} & ditas
+                                                                                             or not f.apaga):
             continue
         elif V.ORDINAIS.keys() & ditas and irmaos:
             n = next(V.ORDINAIS[w] for w in V.ORDINAIS if w in ditas)
@@ -1146,6 +1178,62 @@ def _sobras(le: Leitura) -> list:
     return out
 
 
+_FAMILIAS = {"texto": "texto", "titulo": "texto", "zoom": "zoom", "tremor": "tremor", "som": "midia", "meme": "midia"}
+_FORA_DO_TEXTO = set("aqui ai la ali mano cara na no nas nos tela video em de com bem e pra mim por favor um uma o a "
+                     "os as texto "
+                     "escrito dizendo assim embaixo cima baixo topo meio canto fundo letra letras cor".split())
+
+
+def _outra_coisa(le: Leitura) -> list:
+    """Contrato 1.1: a coisa que a frase nomeia é a coisa em que a operação mexe? E o texto está inteiro?"""
+    n = " " + " ".join(t.n for t in le.t if t.k != "pont") + " "
+    out = []
+
+    def diz(texto, f):
+        out.append(("sentido", texto, f, ""))
+    for f in le.feitos:
+        op, nome = f.op, f.nome
+        if nome == "musica.apagar" and re.search(r" (deixa|fica|mantem|com) (so|somente|apenas)? ?(a )?musica | so (a "
+                                                 r")?musica ", n):
+            diz("Você disse para deixar a música", f)
+        if nome == "midia.inserir" and op.get("origem") == "emoji" and re.search(r" (fotos?|selfie|retrato) ", n):
+            diz("Você pediu uma foto, e isso é um emoji", f)
+        if nome == "musica.mudar" and "volume" in op and re.search(
+                r" n[oa] (meio|metade|parte|refrao|comeco|final) ", n):
+            diz("O volume da música muda no vídeo todo, não só ali", f)
+        if nome == "musica.mudar" and "inicio" in op and re.search(r" (poe|bota|coloca|quero) ", n) and not re.search(
+                r" (so|somente|apenas) | comec", n):
+            diz("Isso tira a música do resto do vídeo", f)
+        if nome == "efeito.inserir" and f.tipo == "velocidade" and (f.b or 0) - (f.a or 0) < 10 and re.search(
+                r" (acelera\w*|lent\w+|rapid\w+) (\w+ )?(o|esse|este) video ", n) and not re.search(r"\d", n):
+            diz("Você falou do vídeo, e isso pega só um pedaço", f)
+        if nome == "texto.mudar" and (V.norma_frase(str(op.get("texto") or "")) or [""])[
+                0] in V.CORES and len(str(op["texto"]).split()) < 3 and not str(op["texto"]).isupper():
+            diz("Pode ser a cor, e não o texto novo", f)
+        if nome == "texto.inserir" and op.get("texto") and ":" not in le.frase and not any(t.k ==
+                "aspas" for t in le.t) and not V.gritos(le.t):
+            m = re.search(r" (?:escrev\w+|escrito|dizendo) (.+?)(?: (?:aqui|quando .*|na hora .*|em \d.*|no "
+                          r"(?:comeco|inicio|final|"
+                          r"fim)\b.*))? $", n)
+            tem = set(V.norma_frase(str(op["texto"])))
+            dita = {b for a, b in zip(n.split(), n.split()[1:]) if a in ("no", "na") and A.ditas(le.ctx, b)}
+            falta = [w for w in m.group(1).split() if w not in dita and not re.search(r"\d|\$|maiuscul|caixa|alta",
+                        w) and w not in tem and w not in _FORA_DO_TEXTO and not any(
+                w in x for x in (V.CORES, V.GRANDE, V.MAIOR, V.MENOR, V.ACAO, V.MUITO, V.POUCO)) and w[:3] !=
+                        "mai"] if m else []
+            if falta and not re.search(r" (quando|enquanto|na "
+                                       r"hora|nessa|ate|toda|segundos?|minutos?) ", " " + m.group(1) + " "):
+                diz(f"Ficou de fora do texto: “{' '.join(falta)}”", f)
+    tirados = {(f.item or {}).get("tipo") for f in le.feitos if f.nome == "item.apagar"}
+    if tirados and le.exceto() == le.n:
+        citadas = {_FAMILIAS[V.OBJETO[t.c]] for t in le.t if t.n.endswith("s") and V.OBJETO.get(t.c) in _FAMILIAS}
+        efeitos = re.search(r" efeitos ", n) and not tirados & set(O.EFEITOS)
+        ha = {x.get("tipo") for x in le.ctx["projeto"].get("itens") or []}
+        if (citadas - tirados) & ha or efeitos and ha & set(O.EFEITOS):
+            diz("Faltou uma das coisas que você citou", None)
+    return out
+
+
 def duvidas(frase: str, ops: list, ctx: dict) -> list:
     """[(regra, texto, Feito ou None, detalhe)] do que não bate; vazia = pode aplicar."""
     feitos = [Feito(o, ctx) for o in ops]
@@ -1160,7 +1248,7 @@ def duvidas(frase: str, ops: list, ctx: dict) -> list:
             _n(f.op.get("inicio")) < 0.05 for f in feitos):     # "corta tudo MENOS de 1:00 a 1:10" e cortou esse pedaço
         return [("sentido", "Você disse para deixar esse pedaço",
                  next(f for f in feitos if f.nome == "trecho.cortar"), "")]
-    out = _verbos(le) + _textos(le) + (_objetos(le) if fim == le.n else [])
+    out = _outra_coisa(le) + _verbos(le) + _textos(le) + (_objetos(le) if fim == le.n else [])
     for f in feitos:
         for prop, lado in f.lado.items():
             if _sentidos(le, f, prop) == {-lado}:
@@ -1316,7 +1404,9 @@ def _parada(r: dict, ctx: dict) -> dict | None:
 def _ja_dito(d: tuple, resumo: str) -> bool:
     """A pergunta do intérprete já fala disso ("não dá para fazer devagar", "Deixar só de 1:00 a 1:10")?"""
     ditas = re.findall("“(.+?)”", d[1])
-    return not d[1] or d[0] == "momento" and resumo.startswith("deixar so ") or d[0] == "sobra" and bool(ditas) and all(
+    return not d[1] or " ".join(V.norma_frase(d[1])) in resumo or "vale para o vídeo todo" in d[
+                1] and "video todo" in resumo or d[
+                0] == "momento" and resumo.startswith("deixar so ") or d[0] == "sobra" and bool(ditas) and all(
         w[:5] in resumo for x in ditas for w in V.norma_frase(x))
 
 
@@ -1326,10 +1416,14 @@ def _perguntar(r: dict, dv: list, ctx: dict) -> dict:
         dv = [d for d in dv if not _ja_dito(d, resumo)]
         if not dv:
             return r
+    if any(b.get("id") == "mirar" for b in r.get("botoes") or []):      # já avisou que foi no meio da imagem
+        dv = [d for d in dv if d[0] not in ("momento", "sobra")]
+        if not dv:
+            return r
     motivos = list(dict.fromkeys(d[1] for d in dv if d[1]))[:2]
     duvida = " ".join(m + "." for m in motivos)
     if r["tipo"] == "confirmar":                           # já era pergunta: só ganha o que ficou de fora
-        base = re.sub(r"\s*(Posso \w+|Faço assim)\?$", "", str(r.get("resumo") or "")).rstrip("?. ")
+        base = re.sub(r"\s*(Posso \w+|Faço assim|Faço isso)\?$", "", str(r.get("resumo") or "")).rstrip("?. ")
         return {**r, "resumo": f"{base}. {duvida} Faço assim?" if base else r.get("resumo"),
             "botoes": r.get("botoes") or list(BOTOES)}
     apagar = next((d for d in dv if d[0] == "apagar"), None)
@@ -1395,14 +1489,14 @@ def _conferir(frase, resposta, ctx):
 
 # ------------------------------------------------------------------ "Não era isso"
 def alternativas(frase, resposta, ctx) -> list:
-    """Até 3 outras leituras prontas: outro item, outro momento, outro sentido. Vazia se não houver nenhuma honesta."""
+    """Até 3 outras leituras prontas: outro item ou outra vez em que aquilo é dito. Vazia se não houver nenhuma boa."""
     try:
         ctx = A.limpo(ctx)
         if not _boa(resposta) or len(resposta["ops"]) != 1:
             return []
         op = resposta["ops"][0]
         f, saida = Feito(op, ctx), []
-        saida += _outro_item(op, f, ctx) + _outro_sentido(op, f) + _outro_momento(str(frase or ""), op, f, ctx)
+        saida += _outro_item(op, f, ctx) + _outro_momento(str(frase or ""), op, f, ctx)
         out = []
         for o in saida:
             boa, motivo = O.validar(o, ctx["projeto"])
@@ -1428,24 +1522,6 @@ def _outro_item(op: dict, f: Feito, ctx: dict) -> list:
     return [{**op, "id": x["id"]} for x in sorted(irmaos, key=lambda x: perto.get(x["id"], 2))[:2]]
 
 
-def _outro_sentido(op: dict, f: Feito) -> list:
-    it, out = f.item or {}, []
-    if op["op"] == "volume.definir" and _n(op.get("ganho_db")) > -50 and op.get("ganho_db"):
-        out.append({**op, "ganho_db": -op["ganho_db"]})
-    if op["op"] == "musica.mudar" and "volume" in op and "som" in f.lado:
-        k = _NIVEL.get(it.get("volume"), 1) - f.lado["som"]
-        if 0 <= k <= 2:
-            out.append({**op, "volume": ["baixo", "medio", "alto"][k]})
-    for campo, casa, padrao in (("tamanho", "tamanho", 100), ("volume_db", "som", 0)):
-        if campo in op and f.lado.get(casa) and op["op"].endswith(".mudar"):
-            out.append({**op, campo: 2 * _n(it.get(campo), padrao) - op[campo]})
-    if op.get("chave") == "legenda.tamanho" and f.lado:
-        out.append({**op, "valor": 80 if f.lado["tamanho"] > 0 else 120})
-    if op.get("chave") == "legenda.altura" and f.lado:
-        out.append({**op, "valor": 78 if f.lado["altura"] > 0 else 58})
-    return out
-
-
 def _outro_momento(frase: str, op: dict, f: Feito, ctx: dict) -> list:
     if not f.novo or f.a is None or op.get("inteiro") or f.tipo == "musica":
         return []
@@ -1454,8 +1530,6 @@ def _outro_momento(frase: str, op: dict, f: Feito, ctx: dict) -> list:
         a = s["q"].get("ancora") or {}
         if a.get("em") == "fala" and a.get("texto"):
             lugares += [(o["video"], o["inicio"]) for o in A.ditas(ctx, a["texto"])]
-    ag = A.agulha(ctx)
-    lugares += [(ag["video"], ag["s"])] if ag else []
     out = []
     for v, s in lugares:
         if v == f.video and abs(s - f.a) < 1.0:

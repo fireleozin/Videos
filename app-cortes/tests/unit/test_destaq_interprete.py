@@ -894,7 +894,7 @@ motorista | baixa o vídeo do youtube e junta aqui | nao_da
 motorista | escreve a data de hoje | aplicado completar
 motorista | bota o placar da corrida somando os valores | nao_da completar nao_sei
 motorista | faz um gráfico dos ganhos | nao_da
-motorista | gera uma narração com ia explicando | nao_da
+motorista | gera uma narração com ia explicando | info
 motorista | legenda em duas cores, uma pra cada pessoa | nao_da
 motorista | tira o eco e o chiado | nao_da
 motorista | deixa em 60 fps | nao_da
@@ -951,7 +951,7 @@ motorista | tira de 0:20 a 0:28, tá sem graça | aplicado | trecho.cortar @V1:2
 motorista | corta os primeiros 5 segundos | aplicado confirmar | trecho.cortar @V1:0
 motorista | tira os últimos 10 segundos | aplicado confirmar | trecho.cortar
 motorista | faz a música acabar aos pouquinhos | nao_da
-motorista | aumenta a velocidade em curva | nao_da
+motorista | aumenta a velocidade em curva | completar
 motorista | coloca um quadro-chave aqui | nao_da
 motorista | bota fade na entrada | nao_da
 motorista | põe o passageiro com cabeça de cachorro | nao_da nao_achei nao_sei completar protegido
@@ -1233,7 +1233,7 @@ motorista | acelerei demais, volta | controle info nao_achei completar
 motorista | tira o áudio de quando eu falo merda | aplicado confirmar escolher | volume.definir
 motorista | bota um whoosh no caraca mano olha | aplicado escolher baixar nao_achei confirmar
 motorista | quero um lower third com meu nome | completar nao_da nao_sei nao_achei
-motorista | faz um speed ramp em 2:00 | nao_da
+motorista | faz um speed ramp em 2:00 | aplicado | efeito.inserir tipo=velocidade rampa=True
 motorista | legenda estilo hormozi | completar nao_da
 motorista | dá um punch in no freada feia | aplicado confirmar nao_achei completar
 motorista | legenda sem cor | completar aplicado confirmar nao_sei
@@ -1885,7 +1885,7 @@ def test_so_quem_espera_a_pessoa_leva_guardado():
 # ------------------------------------------------------------------ regras decididas
 @pytest.mark.parametrize("frase,perto", [
     ("bota um fade", "transição"), ("faz um crossfade na música", "volume"), ("coloca quadro-chave aqui", "zoom"),
-    ("velocidade em curva", "acelerar"), ("abaixa a música aos poucos", "volume")])
+    ("abaixa a música aos poucos", "volume")])
 def test_nao_faz_e_diz_o_mais_perto(frase, perto):
     r = pedir(frase)
     assert r["tipo"] == "nao_da" and not r["ops"] and perto in r["resumo"]
@@ -2691,7 +2691,7 @@ def test_o_segundo_leitor_da_a_ultima_palavra(monkeypatch, com_conferencia):
 # ------------------------------------------------------------------ contrato 1.0 (§7.1 a 7.3)
 BOTOES = set("""exemplo aplicar nao aqui desfazer refazer limpar_pedidos apagar_projeto gerar ver sugerir publicar ia
 nao_e_placa nao_e_dado palavra riscar pausas texto zoom duplicar voz_alta musica enviar adicionar_video borrar
-exemplos""".split())
+exemplos mirar mover_imagem narracao ouvir_de_novo""".split())
 SO_PELA_MAO = {"dado.ignorar", "placa.ignorar", "video.inserir"}
 
 
@@ -2823,3 +2823,121 @@ def test_muta_o_numero_pergunta_qual(com_conferencia):
 def test_zoom_devagar_diz_que_nao_tem(com_conferencia):
     r = I.interpretar("zoom devagarzinho", CTX["motorista"])
     assert r["tipo"] == "confirmar" and "velocidade só" in r["resumo"] and r["ops"][0]["intensidade"] == "leve"
+
+
+# ------------------------------------------------------------------ contrato 1.1
+def _conversa(ctx, *frases):
+    """Faz o que a tela faz: aplica, desfaz e responde ao cartão aberto. Devolve a última resposta e o contexto."""
+    c, aberto, r = M.montar_ctx(CONTEXTOS[ctx]), None, None
+
+    def aplica(ops, frase, resumo):
+        x = N.registrar(c["projeto"], ops, "chat", frase, resumo)
+        c["projeto"], c["tempo"] = x["projeto"], M.tempo_de(x["projeto"])
+    for f in frases:
+        op = (K.responder_pendencia(aberto, f) or {}).get("opcao") if aberto else None
+        if op:
+            ops = aberto["ops"] if op == "aplicar" else next((o["ops"] for o in aberto["opcoes"] if o["id"] == op), [])
+            if ops:
+                aplica(ops, f, "")
+            aberto = None
+            continue
+        r = I.completar(aberto["guardado"], f, c) if aberto and aberto["guardado"] else I.interpretar(f, c)
+        aberto = r if r["tipo"] in ("confirmar", "escolher", "completar") else None
+        if r["tipo"] == "aplicado":
+            aplica(r["ops"], f, r["resumo"])
+        elif r["tipo"] == "controle" and r["botoes"][0]["id"] == "desfazer":
+            c["projeto"] = N.desfazer(c["projeto"], r["botoes"][0].get("n"))["projeto"]
+    return r, c
+
+
+@pytest.mark.parametrize("ctx, frases, tipo, quer", [
+    ("motorista", ("abaixa a música", "mais"), "aplicado", {"op": "musica.mudar", "ajuste": -25}),
+    ("motorista", ("abaixa a música", "tira ela"), "aplicado", {"op": "musica.apagar"}),
+    ("doce", ("tira a música", "ai, volta a música", "e abaixa ela"), "aplicado", {"op": "musica.mudar",
+                "volume": "baixo"}),
+    ("vlog", ("aumenta a voz de 1:00 a 1:10", "mais alto", "agora abaixa"), "aplicado", {"op": "volume.definir",
+                "ganho_db": 6}),
+    ("vlog", ("aumenta a voz de 1:00 a 1:10", "mais alto", "agora abaixa", "mais"), "aplicado", {"ganho_db": 0}),
+    ("jogos", ("bota uma risada em 1:00", "a primeira", "abaixa ela", "mais"), "aplicado", {"op": "midia.mudar",
+                "volume_db": -8}),
+    ("game", ("bota um som de susto em 1:05", "a segunda", "sobe o volume dele"), "aplicado", {"op": "midia.mudar",
+                "volume_db": 4}),
+    ("jogos", ("legenda maior", "deixa ela verde"), "aplicado", {"chave": "legenda.cor"}),
+    ("jogos", ("legenda maior", "apaga ela"), "confirmar", {"chave": "legenda.ligada", "valor": False}),
+    ("podcast", ("legenda verde", "sobe ela"), "aplicado", {"chave": "legenda.altura", "valor": 58}),
+    ("receita", ("treme em 0:40", "tira ele"), "aplicado", {"op": "item.apagar", "id": "i90"}),
+    ("receita", ("abaixa a música", "zoom em 0:30", "mais forte"), "aplicado", {"op": "efeito.mudar",
+                "intensidade": "forte"}),
+    ("motorista", ("corta de 1:00 a 1:05", "deixa ela mais baixa"), "confirmar", {"id": "i4"}),
+    ("motorista", ("corta de 1:00 a 1:05", "mais"), "completar", None),
+    ("doce", ("acelera de 2:10 a 2:20", "do 2:05 ao 2:50"), "aplicado", {"op": "item.mover", "inicio": 5, "fim": 50}),
+    ("loja", ("Quando eu falar da mais vendida, escreva", "A QUERIDINHA"), "aplicado", {"texto": "A QUERIDINHA",
+                "inicio": 21.4}),
+    ("loja", ("Escreva FRETE GRÁTIS em algum lugar", "quando eu falo todo o brasil"), "aplicado", {"inicio": 50.7}),
+    ("loja", ("tira o zoom", "volta ele", "mais fraco"), "aplicado", {"id": "i2", "intensidade": "leve"})])
+def test_ela_ele_e_mais_sao_do_ultimo_pedido(ctx, frases, tipo, quer, com_conferencia):
+    r, _c = _conversa(ctx, *frases)
+    assert r["tipo"] == tipo, r
+    for c, v in (quer or {}).items():
+        assert r["ops"][0][c] == (pytest.approx(v) if isinstance(v, float) else v), r
+
+
+@pytest.mark.parametrize("texto", ["não era isso", "errado", "não é isso"])
+def test_rotulo_do_botao_fecha_o_cartao(texto):
+    assert K.responder_pendencia({"tipo": "confirmar", "ops": [{"op": "trecho.cortar"}]}, texto) == {"opcao": "nao"}
+
+
+@pytest.mark.parametrize("texto", ["pode aplicar", "faço assim", "faz assim", "aplicar"])
+def test_rotulo_do_botao_aplica(texto):
+    assert K.responder_pendencia({"tipo": "confirmar", "ops": [{"op": "trecho.cortar"}]}, texto) == {"opcao": "aplicar"}
+
+
+@pytest.mark.parametrize("frase, agora", [
+    ("desfaz", True), ("volta", True), ("ctrl z", True), ("cancela isso", True), ("refaz", True), (
+                "n era pra cortar", False),
+    ("não gostei da risada", False)])
+def test_desfazer_dito_com_todas_as_letras_e_na_hora(frase, agora, com_conferencia):
+    r = I.interpretar(frase, CTX["motorista"])
+    assert r["tipo"] == "controle" and r["botoes"][0].get("agora", False) is agora
+
+
+def test_protecao_desligada_nao_diz_que_borra(com_conferencia):
+    ctx = {**CTX["motorista"], "protecoes": {"placa": False, "bipe": False, "dados": True}}
+    r = I.interpretar("a placa tá aparecendo", ctx)
+    assert r["resumo"].startswith("Neste canal o app não borra placa") and r["botoes"][0]["id"] == "borrar"
+    assert "Neste canal" in I.interpretar("bota pi quando eu falo merda", ctx)["resumo"]
+    assert I.interpretar("a placa tá aparecendo", CTX["motorista"])["botoes"][0]["id"] == "borrar"
+
+
+@pytest.mark.parametrize("frase", ["zoom quando eu falar abacaxi", "tira a palavra abacaxi",
+        "congela quando ele cai no chão"])
+def test_video_que_o_app_nao_ouviu(frase, com_conferencia):
+    falas = {v: {"estado": "erro", "ate_s": 0.0, "palavras": []} for v in CTX["motorista"]["falas"]}
+    r = I.interpretar(frase, {**CTX["motorista"], "falas": falas})
+    assert r["tipo"] == "nao_achei" and r["resumo"].startswith("Não consegui ouvir o GH010001.MP4") and r["guardado"]
+    assert [b["id"] for b in r["botoes"]] == ["aqui", "ouvir_de_novo"]
+
+
+# um exemplo para cada linha de `_NAO_FAZ`, na mesma ordem
+_NAO_FAZ_EXEMPLOS = """usa keyframe no texto; bota fade na música; tira o som do vento; bota um gráfico; muda pra 60 fps
+manda no whatsapp; bota um earrape; gira o vídeo; bota negrito; bota capitulos no vídeo; faz um short; tira o eco
+bota uma moldura; tira a marca dagua; cria um avatar; bota um narrador; tela dividida; estabiliza o vídeo
+muda minha roupa; legenda com duas cores"""
+
+
+def test_nao_faco_so_quando_nao_faz():
+    """§7.5: antes de um `nao_da`, a coisa não pode existir nas operações, nos efeitos nem nas animações."""
+    from cortes_app import animacoes
+    exemplos = [x.strip() for x in _NAO_FAZ_EXEMPLOS.replace("\n", ";").split(";")]
+    assert len(exemplos) == len(I._NAO_FAZ)
+    existe = {V.norma(w) for x in [*N.EFEITOS.values(), *animacoes.CATALOGO] for w in x["nome"].split() if len(
+                w) > 3} | {
+        "contador", "rampa", "narrar", "narracao"} - {"parada"}
+    for (exp, _resposta), frase in zip(I._NAO_FAZ, exemplos):
+        s = " " + " ".join(V.norma_frase(frase)) + " "
+        assert exp.search(s), frase
+        assert not any(exp.search(f" bota {w} aqui ") for w in existe - {"moldura"}), frase
+    assert I.interpretar("poe um contador ate 420", CTX["motorista"])["ops"][0]["params"] == {"valor": "420"}
+    assert I.interpretar("quero narrar essa parte", CTX["motorista"])["botoes"][0]["id"] == "narracao"
+    assert I.interpretar("acelera em rampa de 1:00 a 1:20", CTX["motorista"])["ops"][0]["rampa"] is True
+    assert "Começar igual ao último" in I.interpretar("usa o mesmo estilo do último vídeo", CTX["motorista"])["resumo"]

@@ -109,6 +109,13 @@ def responder_pendencia(resposta: dict, texto: str, ctx: dict | None = None) -> 
         o.get("ops") or [], list) else []} for o in resposta["opcoes"]]
     texto = _GESTO.sub(lambda m: " sim " if m.group()[0] in "👍👌✅" else " nao ", texto)
     ws, tipo = palavras(texto), resposta.get("tipo")
+    if re.fullmatch(r"(nao (era|eh|e|foi|quero) (bem )?(isso|esse|essa|assim)( nao)?|errado|ta errado|nada a ver|"
+                    r"nao era isso que eu (queria|pedi))", " ".join(ws)) and tipo in (
+            "confirmar", "escolher", "baixar"):
+        return {"opcao": "nao"}
+    if tipo == "confirmar" and re.fullmatch(r"(sim )?(pode )?(aplicar|aplica|faco assim|faz assim|faz isso|faca isso|"
+                                            r"pode fazer|assim mesmo|pode ser)", " ".join(ws)):
+        return {"opcao": "aplicar"}
     if not ws or "?" in texto:
         return None
     if all(w in _NAO | _ENFEITE for w in ws) and (ws[0] in _NAO or ws[:2] == ["melhor", "nao"] or set(ws) & (
@@ -227,6 +234,9 @@ RISO, DE_NADA, OI, NADA_ABERTO = (
     "Oi! O que você quer mudar no vídeo?", "Certo. Não tem nenhuma pergunta esperando resposta. O que você quer mudar?")
 
 
+_OBRIGADO = {"obrigado", "obrigada", "obg", "valeu", "vlw", "brigado", "brigada", "agradecido", "agradecida"}
+
+
 def papo(frase: str) -> str:
     """"kkkk", "obrigada, viu", "oi": resposta curta. "" = não é só conversa."""
     ws = [w for w in palavras(frase) if w not in ("viu", "mano", "ai", "tudo", "bem", "muito", "cara", "moco",
@@ -236,10 +246,11 @@ def papo(frase: str) -> str:
     todas = palavras(frase)
     if not todas:
         return ""
+    if todas[0] in _OBRIGADO and len(todas) < 8 and not any(w in V.ACAO and w not in ("ficou", "ta") for w in todas):
+        return DE_NADA                                     # "brigada, ficou lindo"
     if re.fullmatch(r"(k{2,}|(ha|he|hi|hue|rs)+h?|rsrs|lol|kk+)", todas[0]) and len(todas) < 3:
         return RISO
-    if ws and all(w in ("obrigado", "obrigada", "obg", "valeu", "vlw", "brigado", "brigada", "agradecido", "agradecida")
-                  for w in ws):
+    if ws and all(w in _OBRIGADO for w in ws):
         return DE_NADA
     if all(w in ("oi", "ola", "opa", "eae", "eai", "salve") for w in ws) and (ws or todas[0] in ("bom", "boa")):
         return OI

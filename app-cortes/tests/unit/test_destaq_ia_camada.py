@@ -1166,3 +1166,11 @@ def test_teto_do_mes_nao_para_o_lote(servidor, monkeypatch):
     r = pipeline._escolher_com_reserva("lote", dados, lambda: chama(cfg, origem="lote"), lambda: ["sem ia"])
     assert r == ["sem ia"] and dados["avaliador"] == "heuristica" and not servidor.pedidos
     assert "limite de gasto do mês" in dados["aviso"] and "modo sem IA" in dados["aviso"]
+
+
+def test_meu_arroba_num_lugar_nao_e_contato():
+    """"coloca meu arroba no fim" é pedido de edição; "no arroba fulano" é contato de alguém."""
+    for t in ("coloca meu arroba no fim", "bota meu arroba embaixo", "meu arroba maior", "o arroba sempre em cima"):
+        assert filtro.Filtro().esconder(t) == t
+    for t in ("me segue no arroba fulano", "arroba joao ponto silva", "arroba bem ponto feito"):
+        assert "DADO1" in filtro.Filtro().esconder(t) and filtro.vaza(t)

@@ -1948,5 +1948,551 @@
    "minimo_s": 0.7,
    "excecoes": []
   }
+ },
+ "entrega": {
+  "canal": "",
+  "sobre": "Motorista conta o dia",
+  "videos": [
+   {
+    "id": "V1",
+    "nome": "GH020011.MP4",
+    "dur": 240.0
+   },
+   {
+    "id": "V2",
+    "nome": "20261220_2.mp4",
+    "dur": 120.0
+   }
+  ],
+  "falas": [
+   {
+    "video": "V1",
+    "ini": 1,
+    "texto": "Fala meu povo mais um sábado na pista"
+   },
+   {
+    "video": "V1",
+    "ini": 8,
+    "texto": "Hoje eu quero bater quinhentos reais"
+   },
+   {
+    "video": "V1",
+    "ini": 20,
+    "texto": "Primeira corrida foi uma senhora muito simpática"
+   },
+   {
+    "video": "V1",
+    "ini": 40,
+    "texto": "Ela me deu vinte reais de gorjeta"
+   },
+   {
+    "video": "V1",
+    "ini": 62,
+    "texto": "Rapaz esse sinal não abre nunca"
+   },
+   {
+    "video": "V1",
+    "ini": 80,
+    "texto": "Olha a chuva que tá chegando"
+   },
+   {
+    "video": "V1",
+    "ini": 100,
+    "texto": "Furou o pneu do carro não acredito"
+   },
+   {
+    "video": "V1",
+    "ini": 130,
+    "texto": "O borracheiro cobrou quarenta reais"
+   },
+   {
+    "video": "V1",
+    "ini": 160,
+    "texto": "Voltei pra pista bora recuperar"
+   },
+   {
+    "video": "V1",
+    "ini": 200,
+    "texto": "Um cliente esqueceu a carteira aqui"
+   },
+   {
+    "video": "V2",
+    "ini": 2,
+    "texto": "Já são onze da noite"
+   },
+   {
+    "video": "V2",
+    "ini": 20,
+    "texto": "Somando tudo deu quinhentos e dez reais"
+   },
+   {
+    "video": "V2",
+    "ini": 40,
+    "texto": "Bati a meta galera"
+   },
+   {
+    "video": "V2",
+    "ini": 70,
+    "texto": "Tô morrendo de fome vou comer um lanche"
+   },
+   {
+    "video": "V2",
+    "ini": 100,
+    "texto": "Até segunda se Deus quiser"
+   }
+  ],
+  "itens": [
+   {
+    "id": "i1",
+    "faixa": "texto",
+    "tipo": "texto",
+    "video": "V1",
+    "inicio": 1.0,
+    "fim": 3.5,
+    "texto": "SÁBADO",
+    "estilo": "contorno",
+    "pos": {
+     "modo": "alta"
+    },
+    "tamanho": 100,
+    "cor": null,
+    "animacao": "pop"
+   },
+   {
+    "id": "i2",
+    "faixa": "efeito",
+    "tipo": "zoom",
+    "video": "V1",
+    "inicio": 100.0,
+    "fim": 101.7,
+    "intensidade": "media",
+    "fica": false
+   },
+   {
+    "id": "i3",
+    "faixa": "midia",
+    "tipo": "midia",
+    "video": "V2",
+    "inicio": 40.0,
+    "fim": 43.0,
+    "origem": "meme",
+    "ref": "tst_vit1",
+    "nome": "Torcida",
+    "midia": "som",
+    "comeco": 0.0,
+    "pos": {
+     "modo": "auto"
+    },
+    "volume_db": 0,
+    "mudo": false,
+    "estado": "pronto"
+   }
+  ],
+  "musicas": [
+   {
+    "id": "m1",
+    "faixa": "yt_p3",
+    "nome": "Beat calmo",
+    "video": "V1",
+    "inicio": 0.0,
+    "fim": 240.0,
+    "comeco": 0.0,
+    "volume": "medio",
+    "ajuste": 0,
+    "ligado": true
+   }
+  ],
+  "agulha": {
+   "video": "V1",
+   "s": 63.0
+  },
+  "selecionado": null,
+  "ultimo": null,
+  "acervo": "cheio"
+ },
+ "doce": {
+  "canal": "",
+  "sobre": "Dona de casa faz brigadeiro",
+  "videos": [
+   {
+    "id": "V1",
+    "nome": "a1.mp4",
+    "dur": 120.0
+   },
+   {
+    "id": "V2",
+    "nome": "a2.mp4",
+    "dur": 90.0
+   },
+   {
+    "id": "V3",
+    "nome": "a3.mp4",
+    "dur": 60.0
+   }
+  ],
+  "sem_fala": [
+   "V2"
+  ],
+  "falas": [
+   {
+    "video": "V1",
+    "ini": 1,
+    "texto": "Oi amigas hoje é brigadeiro de colher"
+   },
+   {
+    "video": "V1",
+    "ini": 10,
+    "texto": "Precisa de uma lata de leite condensado"
+   },
+   {
+    "video": "V1",
+    "ini": 20,
+    "texto": "Três colheres de chocolate em pó"
+   },
+   {
+    "video": "V1",
+    "ini": 30,
+    "texto": "Uma colher de manteiga"
+   },
+   {
+    "video": "V1",
+    "ini": 45,
+    "texto": "Mexe sem parar senão gruda"
+   },
+   {
+    "video": "V1",
+    "ini": 60,
+    "texto": "Ui queimei o dedo"
+   },
+   {
+    "video": "V1",
+    "ini": 80,
+    "texto": "Fogo baixo sempre gente"
+   },
+   {
+    "video": "V1",
+    "ini": 100,
+    "texto": "Quando soltar do fundo tá pronto"
+   },
+   {
+    "video": "V3",
+    "ini": 2,
+    "texto": "Agora é só colocar no potinho"
+   },
+   {
+    "video": "V3",
+    "ini": 15,
+    "texto": "Olha que cremoso"
+   },
+   {
+    "video": "V3",
+    "ini": 30,
+    "texto": "Vendo cada potinho por oito reais"
+   },
+   {
+    "video": "V3",
+    "ini": 45,
+    "texto": "Um beijo e até amanhã"
+   }
+  ],
+  "itens": [
+   {
+    "id": "i1",
+    "faixa": "texto",
+    "tipo": "texto",
+    "video": "V1",
+    "inicio": 1.0,
+    "fim": 3.5,
+    "texto": "BRIGADEIRO",
+    "estilo": "contorno",
+    "pos": {
+     "modo": "alta"
+    },
+    "tamanho": 100,
+    "cor": null,
+    "animacao": "pop"
+   },
+   {
+    "id": "i2",
+    "faixa": "midia",
+    "tipo": "midia",
+    "video": "V3",
+    "inicio": 15.0,
+    "fim": 18.0,
+    "origem": "meme",
+    "ref": "tst_pal1",
+    "nome": "Palmas",
+    "midia": "som",
+    "comeco": 0.0,
+    "pos": {
+     "modo": "auto"
+    },
+    "volume_db": 0,
+    "mudo": false,
+    "estado": "pronto"
+   }
+  ],
+  "musicas": [
+   {
+    "id": "m1",
+    "faixa": "yt_p3",
+    "nome": "Violão",
+    "video": "V1",
+    "inicio": 0.0,
+    "fim": 120.0,
+    "comeco": 0.0,
+    "volume": "medio",
+    "ajuste": 0,
+    "ligado": true
+   }
+  ],
+  "agulha": {
+   "video": "V2",
+   "s": 30.0
+  },
+  "selecionado": null,
+  "ultimo": null,
+  "acervo": "cheio"
+ },
+ "game": {
+  "canal": "",
+  "sobre": "Adolescente joga corrida",
+  "formato": "horizontal",
+  "videos": [
+   {
+    "id": "V1",
+    "nome": "clip.mp4",
+    "dur": 300.0
+   }
+  ],
+  "falas": [
+   {
+    "video": "V1",
+    "ini": 1,
+    "texto": "E aí rapaziada hoje é corrida ranqueada"
+   },
+   {
+    "video": "V1",
+    "ini": 15,
+    "texto": "Larguei mal demais"
+   },
+   {
+    "video": "V1",
+    "ini": 40,
+    "texto": "Ultrapassei três de uma vez"
+   },
+   {
+    "video": "V1",
+    "ini": 65,
+    "texto": "Sai da frente mano"
+   },
+   {
+    "video": "V1",
+    "ini": 90,
+    "texto": "Bati no muro que ódio"
+   },
+   {
+    "video": "V1",
+    "ini": 120,
+    "texto": "Meu controle descarregou velho"
+   },
+   {
+    "video": "V1",
+    "ini": 150,
+    "texto": "Voltei em último lugar"
+   },
+   {
+    "video": "V1",
+    "ini": 190,
+    "texto": "Olha essa curva perfeita"
+   },
+   {
+    "video": "V1",
+    "ini": 230,
+    "texto": "Última volta coração na boca"
+   },
+   {
+    "video": "V1",
+    "ini": 262,
+    "texto": "Ganhei ganhei não acredito"
+   },
+   {
+    "video": "V1",
+    "ini": 285,
+    "texto": "Se inscreve aí tmj"
+   }
+  ],
+  "itens": [
+   {
+    "id": "i1",
+    "faixa": "texto",
+    "tipo": "texto",
+    "video": "V1",
+    "inicio": 262.0,
+    "fim": 264.5,
+    "texto": "CAMPEÃO",
+    "estilo": "contorno",
+    "pos": {
+     "modo": "alta"
+    },
+    "tamanho": 100,
+    "cor": null,
+    "animacao": "pop"
+   },
+   {
+    "id": "i2",
+    "faixa": "midia",
+    "tipo": "midia",
+    "video": "V1",
+    "inicio": 90.0,
+    "fim": 92.0,
+    "origem": "meme",
+    "ref": "tst_fai1",
+    "nome": "Buzina triste",
+    "midia": "som",
+    "comeco": 0.0,
+    "pos": {
+     "modo": "auto"
+    },
+    "volume_db": 0,
+    "mudo": false,
+    "estado": "pronto"
+   }
+  ],
+  "musicas": [],
+  "agulha": {
+   "video": "V1",
+   "s": 191.0
+  },
+  "selecionado": null,
+  "ultimo": null,
+  "acervo": "cheio"
+ },
+ "loja": {
+  "canal": "",
+  "sobre": "Empresária mostra a loja de roupas",
+  "videos": [
+   {
+    "id": "V1",
+    "nome": "loja1.mov",
+    "dur": 180.0
+   },
+   {
+    "id": "V2",
+    "nome": "loja2.mov",
+    "dur": 150.0
+   }
+  ],
+  "falas": [
+   {
+    "video": "V1",
+    "ini": 1,
+    "texto": "Olá sejam bem-vindas à nossa loja"
+   },
+   {
+    "video": "V1",
+    "ini": 12,
+    "texto": "Chegou a coleção de verão"
+   },
+   {
+    "video": "V1",
+    "ini": 30,
+    "texto": "Esse vestido custa cento e vinte reais"
+   },
+   {
+    "video": "V1",
+    "ini": 50,
+    "texto": "Temos do P ao GG"
+   },
+   {
+    "video": "V1",
+    "ini": 70,
+    "texto": "Desculpa o barulho é a obra do vizinho"
+   },
+   {
+    "video": "V1",
+    "ini": 95,
+    "texto": "O tecido é linho puro"
+   },
+   {
+    "video": "V1",
+    "ini": 130,
+    "texto": "Parcelamos em três vezes"
+   },
+   {
+    "video": "V2",
+    "ini": 2,
+    "texto": "Agora as bolsas"
+   },
+   {
+    "video": "V2",
+    "ini": 20,
+    "texto": "Essa aqui é a mais vendida"
+   },
+   {
+    "video": "V2",
+    "ini": 50,
+    "texto": "Entregamos para todo o Brasil"
+   },
+   {
+    "video": "V2",
+    "ini": 80,
+    "texto": "Abrimos de segunda a sexta às nove horas"
+   },
+   {
+    "video": "V2",
+    "ini": 120,
+    "texto": "Obrigada pela visita voltem sempre"
+   }
+  ],
+  "itens": [
+   {
+    "id": "i1",
+    "faixa": "texto",
+    "tipo": "texto",
+    "video": "V1",
+    "inicio": 12.0,
+    "fim": 14.5,
+    "texto": "COLEÇÃO VERÃO",
+    "estilo": "contorno",
+    "pos": {
+     "modo": "alta"
+    },
+    "tamanho": 100,
+    "cor": null,
+    "animacao": "pop"
+   },
+   {
+    "id": "i2",
+    "faixa": "efeito",
+    "tipo": "zoom",
+    "video": "V2",
+    "inicio": 20.0,
+    "fim": 21.7,
+    "intensidade": "media",
+    "fica": false
+   }
+  ],
+  "musicas": [
+   {
+    "id": "m1",
+    "faixa": "yt_p3",
+    "nome": "Bossa",
+    "video": "V1",
+    "inicio": 0.0,
+    "fim": 180.0,
+    "comeco": 0.0,
+    "volume": "medio",
+    "ajuste": 0,
+    "ligado": true
+   }
+  ],
+  "agulha": {
+   "video": "V1",
+   "s": 31.0
+  },
+  "selecionado": null,
+  "ultimo": null,
+  "acervo": "cheio"
  }
 }

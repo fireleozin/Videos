@@ -87,7 +87,8 @@ _PERFIL = re.compile(r"\b(?:insta|instagram|perfil)\s+(?:dele|dela|dele e|meu)?\
                      r"(?:\s+(?:ponto|underline)\s+[a-z0-9]{2,30}){1,3}(?:\s+oficial)?)")
 _LIGA = r"(?:\s+(?:ponto|underline|underscore|traco|hifen|anderlaine)\s+[a-z0-9]{1,30}|\.[a-z]{2,10})"
 _ARROBA = re.compile(rf"(?<!\w)(?:[a-z0-9._-]{{1,40}}{_LIGA}{{0,4}}\s+)?arroba[.,]?\s+(?!d[aeo]s?\b|por\b|custa|e\b|"
-                     rf"esta\b|ta\b)[a-z0-9_-]{{2,40}}{_LIGA}{{0,4}}")
+                     rf"esta\b|ta\b|(?:n[oa]s?|em|embaixo|aqui|ali|la|pra|para|bem|sempre|quando|tambem|mais|maior|menor|"
+                     rf"grande|pequeno)\b(?!\s+(?:ponto|underline)\b))[a-z0-9_-]{{2,40}}{_LIGA}{{0,4}}")
 _PONTO_COM = re.compile(r"(?<!\w)(?!(?:no|ao|do|um|o|esse|este|outro|meu|cada|ponto|de|num|naquele|nesse|neste|seu|e|"
                         r"a|os|bota|coloca|poe)\s)([a-z0-9-]{2,40}(?:\s+ponto\s+[a-z0-9-]{2,30})?)\s+ponto\s+(?:com|"
                         r"net|org|shop|br|bet)(?:\s+ponto\s+br)?(?!\w)(?!\s+(?:ele|ela|eles|elas|o|a|os|as|um|uma|"

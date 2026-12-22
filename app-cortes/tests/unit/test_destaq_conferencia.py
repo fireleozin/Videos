@@ -581,8 +581,6 @@ def test_rapido():
 @pytest.mark.parametrize("x,tem", [
     (("m", "apaga o texto", AP("i4")), "DIA 12"),                                          # outro item
     (("j", "zoom quando eu falo matei", E("zoom", "V1", 123.6)), "6:04"),                  # outra vez em que falou
-    (("m", "legenda", L("tamanho", 120)), "menor"),                                        # outro sentido
-    (("m", "bota um zoom", E("zoom", "V1", 10.0)), "4:45"),                                # onde o vídeo está
 ])
 def test_alternativas(x, tem):
     frase, r, ctx = montar(*x)
@@ -590,6 +588,32 @@ def test_alternativas(x, tem):
     assert 1 <= len(alt) <= 3 and any(tem in a["resumo"] for a in alt)
     for a in alt:
         assert a["tipo"] == "confirmar" and a["ops"] != r["ops"] and not O.executar(ctx["projeto"], a["ops"], "chat")["recusadas"]
+
+
+@pytest.mark.parametrize("x", [("m", "legenda", L("tamanho", 120)), ("m", "bota um zoom", E("zoom", "V1", 10.0))])
+def test_alternativa_nao_e_o_contrario_nem_a_mesma_coisa_na_agulha(x):
+    assert C.alternativas(*montar(*x)) == []
+
+
+FOTO = [{"op": "midia.inserir", "video": "V1", "inicio": 285.9, "fim": 287.4, "origem": "emoji", "ref": "carro",
+         "midia": "imagem", "nome": "carro"}]
+
+
+@pytest.mark.parametrize("frase, ops", [
+    ("tira o som do video e deixa so a musica", [{"op": "musica.apagar", "id": "m1"}]),
+    ("bota a foto do meu carro aqui", FOTO), ("coloca o valor de cada corrida na tela", T("o valor", "V1", 81.9)),
+    ("abaixa a música no meio do vídeo", [{"op": "musica.mudar", "id": "m1", "volume": "baixo"}]),
+    ("acelera esse vídeo aqui", E("velocidade", "V1", 285.9, velocidade=2.0)),
+    ("escreve corta essa agora aqui", T("corta essa", "V1", 285.9)), ("escreve agora vai aqui", T("vai", "V1", 285.9)),
+    ("põe um textinho aqui escrito olha isso", T("olha", "V1", 285.9)),
+    ("escreve minha primeira vez aqui", T("minha", "V1", 285.9)),
+    ("apaga todos os textos e efeitos", AP("i1", "i4")), ("muda o META BATIDA pra rosa", MT("i4", texto="rosa")),
+    ("tira esse posto da legenda", L("ligada", False)), ("zoom em todo valor", E("zoom", "V1", 285.9)),
+    ("o texto ta muito em cima", T("ta muito", "V1", 285.9)),
+    ("deixa minha voz mais alta que a música", [{"op": "musica.mudar", "id": "m1", "volume": "alto"}])])
+def test_contrato_1_1_segura_a_coisa_trocada_e_o_texto_cortado(frase, ops):
+    x, r, ctx = montar("m", frase, ops)
+    assert C.conferir(x, r, ctx)["tipo"] == "confirmar"
 
 
 def test_sem_alternativa_honesta_fica_vazio():

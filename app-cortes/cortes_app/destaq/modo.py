@@ -94,6 +94,8 @@ def proteger(toks: list, frase: str, ler, descascar) -> list:
             break
     sub = toks[a:b]
     spans = [(s["i"], s["j"]) for s in ler(sub) if s["i"] and _explicito(sub, s)]
+    if len(spans) > 1:                                     # "corta essa AGORA aqui": o momento é só o último
+        spans = [x for x in spans if sub[x[0]].c != "agora" or x == spans[-1]]
     y = len(sub)
     if dois_pontos:                                        # só sai do fim o momento dito com todas as letras
         while spans and spans[-1][1] == y:
