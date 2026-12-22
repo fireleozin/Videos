@@ -512,6 +512,74 @@ def test_sugestao_guarda_o_motivo_e_o_grupo():
     assert not {"motivo", "grupo"} & set(copia)
 
 
+def test_refazer_corte_e_mudanca_de_ordem_no_mesmo_pedido():
+    """Achado no sorteio (semente 1375): o pedaço cortado voltava num lugar que só existe depois de mudar a ordem."""
+    p = faz(proj(), {"op": "trecho.mover", "trecho": "t3", "antes_de": "t1"}, {"op": "trecho.mover", "trecho": "t2", "antes_de": "t1"},
+            {"op": "trecho.aparar", "trecho": "t2", "inicio": 0, "fim": 40})
+    assert [t["id"] for t in p["trechos"]] == ["t3", "t2", "t1"]
+    d = ops.registrar(p, [cortar("V3", 10, 11), {"op": "trecho.aparar", "trecho": "t2", "inicio": 50, "fim": 55},
+                          {"op": "trecho.mover", "trecho": "t2", "antes_de": None}])["projeto"]
+    volta = ops.desfazer(d)["projeto"]
+    assert volta["trechos"] == p["trechos"]
+    assert ops.refazer(volta)["projeto"]["trechos"] == d["trechos"]
+
+
+def _item(p, i="i1"):
+    return {k: v for k, v in ops.item(p, i).items() if k in ("video", "inicio", "fim")}
+
+
+def test_desfazer_mudanca_de_lugar_antiga_volta_o_lugar_inteiro():
+    """Achado no sorteio (sementes 1358 e 5015): voltava só o começo e o vídeo, e o item acabava antes de começar."""
+    v = {"op": "efeito.inserir", "tipo": "velocidade", "velocidade": 0.5}
+    p = faz(proj(), {**v, "video": "V1", "inicio": 97, "fim": 120})
+    p = ops.registrar(p, [{"op": "item.mover", "id": "i1", "video": "V2", "inicio": 23, "fim": 32}])["projeto"]
+    n = p["pedidos"][-1]["n"]
+    p = ops.registrar(p, [{**v, "video": "V2", "inicio": 29, "fim": 35}])["projeto"]        # aparou o i1 em 29
+    assert _item(p) == {"video": "V2", "inicio": 23, "fim": 29}
+    d = ops.desfazer(p, n)["projeto"]
+    assert _item(d) == {"video": "V1", "inicio": 97, "fim": 120}
+    assert _item(ops.refazer(d, n)["projeto"]) == {"video": "V2", "inicio": 23, "fim": 29}
+
+
+def test_desfazer_mudanca_de_lugar_nao_puxa_o_que_outro_pedido_levou_embora():
+    p = faz(proj(), texto("A", "V1", 10))
+    p = ops.registrar(p, [{"op": "item.mover", "id": "i1", "inicio": 50, "fim": 55}])["projeto"]
+    n = p["pedidos"][-1]["n"]
+    p = faz(p, {"op": "item.mover", "id": "i1", "video": "V2", "inicio": 5, "fim": 9})
+    assert _item(ops.desfazer(p, n)["projeto"]) == {"video": "V2", "inicio": 5, "fim": 9}
+
+
+def test_desfazer_uma_ponta_que_ficaria_sem_sentido_deixa_como_esta():
+    p = faz(proj(), {"op": "texto.inserir", "texto": "A", "video": "V1", "inicio": 20, "fim": 30})
+    p = ops.registrar(p, [{"op": "item.mover", "id": "i1", "inicio": 10, "fim": 30}])["projeto"]      # puxou o começo
+    n = p["pedidos"][-1]["n"]
+    p = faz(p, {"op": "item.mover", "id": "i1", "inicio": 10, "fim": 15})                              # puxou o fim
+    assert _item(ops.desfazer(p, n)["projeto"]) == {"video": "V1", "inicio": 10, "fim": 15}            # 20 a 15 não existe
+
+
+def test_reenvio_do_mesmo_desfazer_e_refazer_nao_faz_de_novo():
+    """A resposta se perdeu e a tela mandou de novo: um toque continua valendo um desfazer só."""
+    p = ops.registrar(proj(), [texto("A", "V1", 10)])["projeto"]
+    p = ops.registrar(p, [texto("B", "V1", 20)])["projeto"]
+    d = ops.desfazer(p, uid="u1")
+    outra = ops.desfazer(d["projeto"], uid="u1")
+    assert len(d["projeto"]["itens"]) == 1 and outra["projeto"] == d["projeto"] and outra["pedido"] == d["pedido"]
+    assert ops.repetido(d["projeto"], "u1") == d["pedido"]["n"] and ops.repetido(d["projeto"], "x") is None and ops.repetido(p, "") is None
+    d2 = ops.desfazer(d["projeto"], uid="u2")["projeto"]
+    assert d2["itens"] == []
+    assert ops.desfazer(d2, uid="u1")["projeto"] == d2                          # nem quando já não há o que desfazer
+    r = ops.refazer(d2, uid="u3")["projeto"]
+    assert len(r["itens"]) == 1 and ops.refazer(r, uid="u3")["projeto"] == r
+    assert ops.refazer(d2)["projeto"]["itens"] and ops.desfazer(p)["projeto"]["uids"] == p["uids"]       # sem uid, como antes
+
+
+def test_projeto_lembra_mil_envios_e_esquece_os_mais_velhos():
+    p = ops.registrar(proj(), [texto("A", "V1", 10)])["projeto"]
+    p["uids"] = {f"v{k}": 1 for k in range(ops.MAX_UIDS)}
+    p = ops.desfazer(p, uid="novo")["projeto"]
+    assert len(p["uids"]) == ops.MAX_UIDS and ops.repetido(p, "novo") == 1 and ops.repetido(p, "v0") is None and ops.repetido(p, "v1") == 1
+
+
 # ------------------------------------------------------------------------------------------------ pedidos que esperam
 PERGUNTA = {"tipo": "escolher", "pergunta": "\"Grana\" aparece 2 vezes. Em qual?", "opcoes": [{"id": "a", "rotulo": "0:12"}]}
 ESPERA = {"tipo": "esperando", "resumo": "Faço assim que ouvir o vídeo 2.", "guardado": {"frase": "quando eu falar grana põe um pop"}}
@@ -642,8 +710,9 @@ def _confere(p):
         ids = [o["id"] for o in ops._lista(p, nome)]
         assert len(ids) == len(set(ids)), nome
         for o in ops._lista(p, nome):
-            if "inicio" in o and "video_fim" not in o:
-                assert o["fim"] > o["inicio"], (nome, o)
+            if "inicio" in o:
+                assert 0 <= o["inicio"] < ops._dur(p, o["video"]) and o["fim"] <= ops._dur(p, o.get("video_fim") or o["video"]) + ops._PERTO, (nome, o)
+                assert "video_fim" in o or o["fim"] > o["inicio"], (nome, o)
     copias = {t["video"] for t in p["trechos"] if t.get("copia")}
     for o in p["itens"]:
         if o["tipo"] != "transicao":
@@ -787,6 +856,21 @@ def test_acaso_nada_se_perde_sem_ninguem_ter_pedido(semente):
             tirados = [[a, b] for y in p["pedidos"] if y["ligado"] for vid, cop, s, a, b in y.get("cob", []) if s < 0 and (vid, cop) == (v["id"], 0)]
             perdido = [f for f in ops._menos([[0.0, v["dur"]]], _mostra(p, v["id"]) + tirados) if f[1] - f[0] >= ops.MIN_PEDACO]
             assert not perdido, (x["n"], v["id"], perdido)
+
+
+def test_reenvio_de_resposta_de_cartao_nao_faz_de_novo():
+    p = ops.pendurar(proj(), PERGUNTA, uid="c1")["projeto"]
+    p = ops.trocar_pendencia(p, "p1", {"tipo": "confirmar", "pergunta": "Posso?"}, uid="r1")
+    assert ops.trocar_pendencia(p, "p1", {"tipo": "outra"}, uid="r1") == p                       # a segunda não troca de novo
+    a = ops.atender(p, "p1", [texto("A", "V1", 10)], uid="r2")
+    assert a["pedido"]["n"] == 1 and ops.repetido(a["projeto"], "r2") == 1
+    b = ops.atender(a["projeto"], "p1", [texto("A", "V1", 10)], uid="r2")
+    assert b["projeto"] == a["projeto"] and b["pedido"] == a["pedido"] and len(b["projeto"]["itens"]) == 1
+    with pytest.raises(ops.Recusa):
+        ops.atender(a["projeto"], "p1", [texto("B", "V1", 20)], uid="r3")                       # outro toque: já foi respondido
+    p = ops.pendurar(a["projeto"], PERGUNTA, uid="c2")["projeto"]
+    d = ops.dispensar(p, p["pendencias"][0]["id"], uid="r4")
+    assert not d["pendencias"] and ops.dispensar(d, "p2", uid="r4") == d
 
 
 def test_modulo_e_python_puro():
