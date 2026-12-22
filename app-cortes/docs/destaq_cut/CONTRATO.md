@@ -1103,7 +1103,7 @@ Entra só quando o intérprete não entende **e** a pessoa vê o preço e toca e
 
 ```python
 # cortes_app/destaq/ia.py  (chat)
-montar(proj, pedido, agulha=None, alcance="", *, falas, tempo, selecionado, etiquetas, nomes) -> Envio    # "perto" (24 falas) ou "video"
+montar(proj, pedido, agulha=None, alcance="", *, falas, tempo, selecionado, etiquetas, nomes, ultimo, conversa) -> Envio    # ultimo, conversa: 1.1; "perto" (24 falas) ou "video"
 estimar(cfg, envio) -> dict                          # sem rede: {usd, usd_max, modelo, vai_sair, falas, aviso, custo, pode}; na rota, §9
 pedir(cfg, envio, cancelar=None) -> ia.Resposta      # levanta ErroIA ou SemIA
 validar(resp, envio, proj, buscar_acervo=None) -> Resultado        responder(resultado, envio) -> resposta do chat (§7)
@@ -1112,6 +1112,9 @@ validar(resp, envio, proj, buscar_acervo=None) -> Resultado        responder(res
 
 - **O que sai:** `{"pedido","tempos","agulha":"F14","regras","etiquetas","itens","falas":{"F13":"o cara do posto…"}}`. Telefone, endereço, placa e nome conhecido viram
   `DADO1`. Nunca saem caminho, nome de arquivo, canal, imagem nem som. "Ver o que vai" mostra `envio`, o texto exato.
+- **A conversa vai junto (1.1).** `ultimo` = `ctx["ultimo"]`; `conversa` = `[{"frase","resumo"}]` do que foi dito **depois** do último pedido e não virou pedido, inclusive a frase que o chat não entendeu. Com os 3 últimos
+  pedidos (frase, resumo e lugar), é o que dá sentido a "mais", "ali também" e "tira o som também". Passa pelo mesmo filtro de dado pessoal. N‑C guarda e manda nos dois lugares: `/ia/estimar` e `/ia`.
+- **Ordem dos vídeos (1.1, decidido):** a IA não muda a ordem. Devolve `controle` ou `info` com um botão que traz a frase pronta ("põe o vídeo 2 antes do vídeo 1"), e quem faz é o chat.
 - **O que volta** (`ESQUEMA`, fixo): `{"ops":[{"op","quando":{"em","frase","palavras","tempo"},"ate":{…},"todas","alvo","texto","de","opcao","etiqueta",
   "do_pedido"}],"pergunta","nao_deu","resumo"}`. A IA cita a frase (`F13`) e as palavras; **nunca escreve segundos**: quem acha o tempo é o app. São as 18 ações de
   `ACOES`; ordem dos pedaços, formato, desfazer, gerar e proteções ficam de fora.
