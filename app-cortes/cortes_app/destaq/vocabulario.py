@@ -15,6 +15,11 @@ def norma(t) -> str:
     return re.sub(r"[^a-z0-9$@#%]", "", "".join(c for c in t if not unicodedata.combining(c)))
 
 
+def norma_sp(t) -> str:
+    """Como `norma`, com os espaços."""
+    return " ".join(norma_frase(t))
+
+
 def norma_frase(t) -> list:
     return [norma(w) for w in str(t or "").split()]
 
@@ -37,7 +42,7 @@ _REGULARES = {
     "riscar": "riscar",
     "deixar": "deixar mudar trocar alterar modificar ajustar transformar virar ficar configurar arrumar passar pintar",
     "corrigir": "consertar",
-    "aumentar": "aumentar levantar ampliar esticar alongar reforcar",
+    "aumentar": "aumentar levantar ampliar esticar alongar prolongar reforcar",
     "diminuir": "abaixar baixar encurtar atenuar",
     "devolver": "voltar restaurar recuperar retornar resgatar",
     "acelerar": "acelerar apressar avancar",
@@ -67,7 +72,7 @@ _IRREGULARES = {
            "aparece aparecer apareca surge surgir entra entrar boto coloco poen",
     "escrever": "escreve escrever escreva escrevesse escrevo",
     "tirar": "suprime suprimir suprima remove remover remova exclui excluir exclua some sumir suma",
-    "deixar": "faz fazer faca converte converter converta",
+    "deixar": "prefiro prefiria faz fazer faca converte converter converta",
     "corrigir": "corrige corrigir corrija",
     "aumentar": "sobe subir suba cresce crescer cresca estende estender estenda",
     "diminuir": "diminui diminuir diminua reduz reduzir reduza encolhe encolher encolha desce descer desca",
@@ -207,7 +212,7 @@ ORDINAIS = {"primeiro": 1, "primeira": 1, "1o": 1, "1a": 1, "segundo": 2, "segun
 
 # palavras de ligação e enfeite: sozinhas não pedem nada
 ENCHE = set("""
-ai la entao tipo mano vei velho parca brother bro ne blz beleza ok okay porfavor favor gentileza obrigado obrigada
+der puder ai la entao tipo mano vei velho parca brother bro ne blz beleza ok okay porfavor favor gentileza obrigado obrigada
 valeu vlw ta tah so assim ei oi ola po pow poxa rapaz moco chefe amigo parceiro bicho tambem ja mesmo logo uai opa aff
 hein sabe entendeu certo tranquilo kk rs daquele daquela aquele aquela aquilo um uma uns umas o a os as eu me mim meu
 minha meus minhas voce gente de do da dos das no na nos nas em num numa pra pro para pras pros com e que quero queria
@@ -240,7 +245,7 @@ ABREV = {w: c for c, l in _ABREV.items() for w in l.split()}
 
 # palavras comuns que NÃO são erro de digitação de um comando (senão "conta" viraria "corta")
 COMUNS = set("""
-repente gostar gostaria gostava gostou miuda miudo miudas miudos miudinha miudinho prefiro prefere preferia preferir
+tapa tapas afasta afastar afaste colada colado comentario comentarios comentou repente gostar gostaria gostava gostou miuda miudo miudas miudos miudinha miudinho prefiro prefere preferia preferir
 enxergo enxerga enxergar custa custaria caras cadeira cadeiras quintal fogao morte mortes morto morta pobre pobres mole
 soube lendo parando seguindo lavar lavando lavou cinto cintos mirar mirando brinco brincos prego pregos ferro ferros
 conta contas porta portas certa certo torta carta curta curto corda corre correr corrida corridas corro carro carros
@@ -409,8 +414,8 @@ def corrigir(w: str, nao_mexer=frozenset()) -> str:
     for t in (re.sub(r"(.)\1+", r"\1", w), re.sub(r"(.)\1{2,}", r"\1\1", w)):      # "legendaaa", "zoooom"
         if t in CONHECIDAS or t in ABREV:
             return ABREV.get(t, t)
-    raiz = re.sub(r"(z?inh[oa]s?|z?ao|z?ona)$", "", w)     # "zoomzão", "textinho", "efeitinho"
-    raiz = next((r for r in (raiz, raiz + "o", raiz + "a") if r in OBJETO), "") if raiz != w and len(raiz) > 2 else ""
+    raiz = re.sub(r"(z?inh[oa]s?|z?ao|z?ona)$", "", w)     # "zoomzão", "textinho", "palminha"
+    raiz = next((r for r in (raiz, raiz + "o", raiz + "a", raiz + "as") if r in OBJETO or r in REACAO), "") if raiz != w and len(raiz) > 2 else ""
     if raiz:
         return raiz
     if len(w) > 18:

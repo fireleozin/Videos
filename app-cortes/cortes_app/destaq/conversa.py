@@ -1,0 +1,234 @@
+"""Conversa em volta dos pedidos do chat: resposta falada a um cartão aberto, qual pedido desfazer e perguntas do app.
+
+Nada aqui mexe no vídeo: só diz qual opção ou qual pedido a pessoa apontou. Python puro."""
+from __future__ import annotations
+
+import re
+
+from . import vocabulario as V
+
+NUMEROS = {"um": 1, "uma": 1, "dois": 2, "duas": 2, "tres": 3, "quatro": 4, "cinco": 5, "seis": 6, "sete": 7, "oito": 8,
+           "nove": 9, "dez": 10}
+_SIM = set("sim s ss pode isso ok okay okey manda beleza blz bora vai claro confirma confirmo confirmar confirmado "
+           "fechou "
+           "certo certeza positivo quero faz fazer perfeito exato aplica aplicar aceito aceita uhum aham simbora "
+           "demorou "
+           "joia show bele isto".split())
+_NAO = set("nao n nn nenhum nenhuma cancela cancelar esquece deixa nada negativo nops".split())
+_ENFEITE = set("por favor pfv pf mano mn cara vei ai entao viu ta to la com ser mesmo ver sim o a e eh esse essa ja "
+               "agora "
+               "isso obrigado obrigada valeu moco querido querida ne tudo bem pra mim que assim quieto melhor quero "
+               "mais "
+               "precisa la ha essa eu tambem".split())
+_FRACO = {"isso", "quero", "certo", "vai", "faz", "ta"}
+
+# verbo da resposta -> operações que ele confirma ("pode cortar" num cartão de corte)
+_VERBO_DA_OP = {
+    "cortar": ("trecho.cortar", "fala.riscar", "pausas."), "tirar": ("apagar", "trecho.cortar", "fala.riscar",
+                                                                     "legenda."),
+    "por": ("inserir",), "escrever": ("texto.inserir",), "deixar": ("mudar", "definir"),
+                "acelerar": ("efeito.", "pausas."),
+    "riscar": ("fala.riscar",), "devolver": ("devolver",), "mutar": ("volume.",)}
+
+
+def palavras(texto) -> list:
+    return [w for w in (V.norma(x) for x in re.sub(r"[,.;!?…]+", " ", str(texto or "")).split()) if w]
+
+
+def _tempo(texto: str) -> float | None:
+    m = re.search(r"(?<!\d)(?:(\d+):)?(\d{1,2}):(\d{2})(?!\d)", texto)
+    if m:
+        return int(m.group(1) or 0) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+    return None
+
+
+def _do_verbo(w: str, ops: list) -> bool:
+    return any(c in str(o.get("op")) for c in _VERBO_DA_OP.get(V.ACAO.get(w, ""), ()) for o in ops)
+
+
+def _palavras_da_opcao(o: dict) -> set:
+    tudo = " ".join(str(o.get(c) or "") for c in ("rotulo", "antes", "achado", "depois"))
+    for x in o.get("ops") or []:
+        tudo += " " + " ".join(str(x.get(c) or "") for c in ("nome", "texto", "estilo", "jeito"))
+    return set(palavras(tudo))
+
+
+def _qual_opcao(ws: list, texto: str, resposta: dict) -> str | None:
+    ops = [o for o in resposta.get("opcoes") or [] if isinstance(o, dict) and o.get("id")]
+    if not ops:
+        return None
+    ids, n = [o["id"] for o in ops], len(ops)
+    frase = " ".join(ws)
+    igual = [o["id"] for o in ops if palavras(o.get("rotulo")) == palavras(texto)]
+    if len(igual) == 1:
+        return igual[0]
+    todas = re.fullmatch(r"(em |nas |as |os |nos )*(todas?|todos|tudo|ambas|ambos)( "
+                         r"elas| eles)?", frase) or n in (2, 3) and \
+        re.fullmatch(r"(em |nas |as |os |nos )*(duas|dois|tres)", frase) and NUMEROS[ws[-1]] == n
+    if todas:
+        return "todas" if resposta.get("todas") else None
+    t = _tempo(texto)
+    if t is not None:
+        perto = [o["id"] for o in ops if isinstance(o.get("final"), (int, float)) and abs(o["final"] - t) < 1.01]
+        return perto[0] if len(perto) == 1 else None
+    if frase in ("qualquer uma", "qualquer um", "tanto faz"):
+        return ids[0]
+    lig = {"o", "a", "os", "as", "do", "da", "de", "opcao", "numero", "na", "no", "ser", "foi", "que", "tem", "fala",
+           "aquele", "aquela", "um", "uma", "vez", "essa", "esse", "em", "com", "pra", "eh"} | _ENFEITE
+    cont = [w for w in ws if w not in lig and w not in _SIM and not _do_verbo(w,
+                                                                      [x for o in ops for x in o.get("ops") or []])]
+    if n == 3 and cont == ["meio"]:
+        return ids[1]
+    if len(cont) == 1 or not cont and len(ws) == 1:
+        w = cont[0] if cont else ws[0]
+        if ws[0] in ("as", "os") and w in NUMEROS:         # "as duas" de três: qual das duas não entra?
+            return None
+        k = V.ORDINAIS.get(w) or (int(w) if w.isdigit() else NUMEROS.get(w))
+        if k:
+            return ids[k - 1 if k > 0 else k] if abs(k) <= n else None
+    if not cont:
+        return None
+    casam = [o["id"] for o in ops if all(w in _palavras_da_opcao(o) for w in cont)]
+    return casam[0] if len(casam) == 1 else None
+
+
+def responder_pendencia(resposta: dict, texto: str, ctx: dict | None = None) -> dict | None:
+    """O que a pessoa respondeu a um cartão aberto: {"opcao": "aplicar" | "nao" | "todas" | "o1"…}. None = não é
+    resposta a este cartão (pedido novo, ou não dá para ter certeza). "pode?" pergunta, não confirma."""
+    if not isinstance(resposta, dict) or not isinstance(texto, str) or len(texto) > 200:
+        return None
+    ws, tipo = palavras(texto), resposta.get("tipo")
+    if not ws or "?" in texto:
+        return None
+    if all(w in _NAO | _ENFEITE for w in ws) and (ws[0] in _NAO or ws[:2] == ["melhor", "nao"] or set(ws) & (
+            _NAO - {"nada", "deixa"}) or ws[-1] == "deixa"):
+        return {"opcao": "nao"}
+    contido = ws[1:] if ws[0] in ("nao", "n") else ws      # "não, o segundo": o que vale é o segundo
+    if tipo == "escolher" or tipo == "baixar" and len(resposta.get("opcoes") or []) > 1:
+        op = _qual_opcao(contido, texto, resposta)
+        return {"opcao": op} if op else None
+    if tipo in ("confirmar", "baixar") and contido is ws:
+        ops = list(resposta.get("ops") or []) + [x for o in resposta.get("opcoes") or [] if isinstance(o, dict)
+                                                 for x in o.get("ops") or []]
+        verbos = [w for w in ws if w in V.ACAO and w not in _SIM and _do_verbo(w, ops)]
+        resto = [w for w in ws if w not in _SIM and w not in _ENFEITE and w not in verbos]
+        diz = [w for w in ws if w in _SIM and not (w == "isso" and verbos)] + [w for w in ws[1:2] if ws[0] == "ta" and (
+            w == "bom")]
+        resto = [w for w in resto if w != "bom" or not diz]
+        if not resto and (diz and len(ws) < 6 or verbos and len(ws) == 1):
+            return {"opcao": "aplicar" if tipo == "confirmar" or not resposta.get("opcoes") else resposta[
+                "opcoes"][0].get("id")}
+    return None
+
+
+# ------------------------------------------------------------------ qual pedido desfazer
+_DO_NOME = {"corte": ("trecho.cortar", "fala.riscar", "trecho.aparar"), "musica": ("musica.",),
+            "legenda": ("legenda.", "regra.definir"), "pausa": ("pausa",), "volume": ("volume.",),
+            "som": ("volume.", "midia."),
+            "formato": ("formato.",), "texto": ("texto.",), "titulo": ("texto.",), "meme": ("midia.",),
+            "emoji": ("midia.",),
+            "imagem": ("midia.",), "dinheiro": ("regra.definir",)}
+_DO_EFEITO = {"zoom", "tremor", "congelar", "replay", "transicao", "raiva", "velocidade", "lento", "continua"}
+
+
+def valendo(proj: dict) -> list:
+    """Pedidos que estão no vídeo agora, do mais velho para o mais novo."""
+    return [p for p in proj.get("pedidos") or [] if isinstance(p, dict) and p.get("n") is not None
+            and p.get("estado", "aplicado") == "aplicado" and p.get("ligado", True)]
+
+
+def _fala_de(ped: dict, objs: list, soltas: list, itens: dict) -> bool:
+    ops = [o for o in ped.get("ops") or [] if isinstance(o, dict)]
+    escrito = set(palavras(f"{ped.get('resumo') or ''} {ped.get('frase') or ''}"))
+    for o in objs:
+        if o in _DO_EFEITO:
+            alvo = "velocidade" if o == "lento" else o
+            if not any(x.get("tipo") == alvo or itens.get(x.get("id")) == alvo for x in ops) and not any(
+                    V.OBJETO.get(w) == o for w in escrito):
+                return False
+        elif not any(str(x.get("op")).startswith(c) for x in ops for c in _DO_NOME.get(o, ())) and not any(
+                V.OBJETO.get(w) == o for w in escrito):
+            return False
+    return all(w in escrito or any(V.REACAO.get(w) and V.REACAO.get(w) == V.REACAO.get(x) for x in escrito)
+               for w in soltas)
+
+
+def achar_pedido(proj: dict, objs: list, soltas: list, so_apagou: bool = False) -> dict | None:
+    """O pedido mais novo que fala daquilo ("desfaz o corte", "não gostei da palminha")."""
+    itens = {x.get("id"): x.get("tipo") for x in proj.get("itens") or [] if isinstance(x, dict)}
+    for ped in reversed(valendo(proj)):
+        if so_apagou and not any(str(o.get("op")) in ("item.apagar", "musica.apagar", "trecho.cortar", "fala.riscar")
+                                 for o in ped.get("ops") or []):
+            continue
+        if _fala_de(ped, objs, soltas, itens):
+            return ped
+    return None
+
+
+def quantos(frase: str) -> int:
+    """"os dois últimos", "as duas", "os últimos 3 pedidos" -> 2, 2, 3; 0 = não disse."""
+    m = re.search(r" (?:(?:os|as) )?(?:ultim[oa]s )?(\d{1,2}|duas|dois|tres|quatro|cinco|seis|sete|oito|nove|dez)"
+                  r"(?: ultim[oa]s| pedidos| coisas| vezes| mudancas)? $", " " + frase.strip() + " ")
+    return (NUMEROS.get(m.group(1)) or int(m.group(1))) if m else 0
+
+
+# ------------------------------------------------------------------ perguntas sobre o app e conversa
+_SOBRE = [(re.compile(a), b) for a, b in (
+    (r" (quanto custa|e pago|eh pago|de graca|paga|pagar|custa) ",
+     "Conversar aqui é de graça e não usa IA. Só quando você pede para a IA é que pode ter custo, e o app "
+     "avisa antes."),
+    (r" (quanto tempo|demora|falta quanto|quanto falta) ",
+     "Depende do tamanho do vídeo e do seu PC. O andamento aparece na tela enquanto o vídeo é gerado."),
+    (r" (salvou|salva|salvo|salvar|perder|perdi) ", "Tudo o que você faz fica salvo sozinho neste PC."),
+    (r" (ta|esta|ficou|ja) (\w+ )?pronto ", "O vídeo só fica pronto depois de gerar. Quando quiser, diga \"gera o "
+                                            "vídeo\"."),
+    (r" (robo|humano|pessoa de verdade|quem (eh|e) voce|seu nome) ",
+     "Sou o chat do app: entendo pedidos de edição, sem inteligência artificial. Diga o que você quer mudar."),
+    (r" (ouvindo|escutando|ta ai|ta vivo) ", "Estou aqui. O que você quer mudar no vídeo?"),
+    (r" (apaga|apagar|estraga|mexe) (o |no )?(meu )?(video )?original ",
+     "Os seus vídeos originais nunca são mexidos. Tudo dá para desfazer."),
+    (r" (celular|whats\w*) .*(video|mandar|passar|colocar) | (passar|mandar|trazer) .* celular ",
+     "Use o botão de trazer vídeo do celular, na lista de vídeos."))]
+_PERGUNTA_DO_APP = re.compile(r"\?|^ (quanto|onde|como|voce|vc|ce|sera|isso|qual|ja|o video|ta) ")
+
+
+def pergunta_mesmo(frase: str) -> bool:
+    """Começa perguntando do app ("quanto custa…", "você salvou…"), mesmo que tenha um verbo de comando no meio."""
+    return bool(re.match(r"(mas |e |ei )?(quanto|onde|voce|vc|ce) ", " ".join(palavras(frase)) + " "))
+
+
+def sobre_o_app(frase: str) -> str:
+    """Resposta para "quanto custa?", "já tá pronto?", "você salvou?"; "" = não é pergunta sobre o app."""
+    f = " " + " ".join(palavras(frase)) + " "
+    if not (_PERGUNTA_DO_APP.search(f) or "?" in frase):
+        return ""
+    return next((r for x, r in _SOBRE if x.search(f)), "")
+
+
+RISO, DE_NADA, OI, NADA_ABERTO = (
+    "Haha! O que mais você quer mudar?", "De nada! Se quiser mudar mais alguma coisa, é só pedir.",
+    "Oi! O que você quer mudar no vídeo?", "Certo. Não tem nenhuma pergunta esperando resposta. O que você quer mudar?")
+
+
+def papo(frase: str) -> str:
+    """"kkkk", "obrigada, viu", "oi": resposta curta. "" = não é só conversa."""
+    ws = [w for w in palavras(frase) if w not in ("viu", "mano", "ai", "tudo", "bem", "muito", "cara", "moco",
+                                                  "querido",
+                                                 "demais", "de", "a", "o", "bom", "boa", "dia", "tarde", "noite",
+                                                  "voce")]
+    todas = palavras(frase)
+    if not todas:
+        return ""
+    if re.fullmatch(r"(k{2,}|(ha|he|hi|hue|rs)+h?|rsrs|lol|kk+)", todas[0]) and len(todas) < 3:
+        return RISO
+    if ws and all(w in ("obrigado", "obrigada", "obg", "valeu", "vlw", "brigado", "brigada", "agradecido", "agradecida")
+                  for w in ws):
+        return DE_NADA
+    if all(w in ("oi", "ola", "opa", "eae", "eai", "salve") for w in ws) and (ws or todas[0] in ("bom", "boa")):
+        return OI
+    if len(todas) <= 3 and all(w in _SIM | _NAO | _ENFEITE | {"todas", "todos"} or w in V.ORDINAIS for w in todas) and (
+            set(todas) & (_SIM | _NAO | {"todas", "todos"} | set(V.ORDINAIS)) - {"deixa", "faz", "vai", "manda",
+                                                                      "cancela",
+                                                                               "cancelar", "isso", "nada"}):
+        return NADA_ABERTO
+    return ""

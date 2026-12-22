@@ -18,6 +18,11 @@ _ESCRITA = {"escrito", "escrita", "dizendo", "escrevendo"}
 _NOME_TEXTO = {"texto", "titulo", "frase", "letreiro", "mensagem", "dizeres", "escrita", "textinho"}
 
 
+_APARENCIA = {"em", "com", "bem", "letra", "letras", "grande", "grandes", "pequeno", "pequena", "pequenas", "gigante",
+              "enorme",
+              "cor", "maiuscula", "maiusculo", "no", "topo", "meio", "canto", "embaixo", "centro", "de", "negrito"}
+
+
 def _acao(t) -> str:
     return V.ACAO.get(t.c, "") if t.k == "pal" else ""
 
@@ -48,13 +53,20 @@ def inicio_do_texto(toks: list) -> tuple | None:
         antes = toks[:i]
         if t.k == "pont" and ":" in t.orig and i + 1 not in grito:
             pede = any(_acao(x) == "escrever" or x.c in _NOME_TEXTO | _ESCRITA for x in antes) or [
-                x.c for x in antes] in (["legenda"], ["a", "legenda"])
+                x.c for x in antes] in (["legenda"], ["a", "legenda"]) or any(_acao(x) == "por"
+                                                                      for x in antes) and not any(
+                x.c in V.OBJETO for x in antes)
             if pede and not any(_acao(x) in ("tirar", "cortar", "deixar") for x in antes):
                 return i + 1, True
     for i, t in enumerate(toks[:-1]):
         if i in grito:
             return None
         antes, prox = {_acao(x) for x in toks[:i]}, toks[i + 1]
+        pula = i + 1
+        while pula < len(toks) - 1 and pula not in grito and (toks[pula].c in _APARENCIA or toks[pula].c in V.CORES):
+            pula += 1                                      # "escreve em letra grande tira o pé"
+        if _acao(t) == "escrever" and pula > i + 1 and _acao(toks[pula]):
+            return pula, False
         cola = t.c in _ESCRITA or t.c in ("frase", "mensagem") and i and toks[i - 1].c in ("a", "uma") and (
             {"por", "escrever"} & antes) or _acao(t) == "escrever"
         if cola and not {"tirar", "cortar", "deixar", "corrigir"} & antes and i + 1 not in grito and (
@@ -113,7 +125,10 @@ _JAMAIS = {("jeito", "nenhum"), ("maneira", "nenhuma"), ("forma", "alguma"), ("f
 
 
 _JEITO_DE_FALAR = (("me", "faz", "um", "favor"), ("faz", "um", "favor"), ("faz", "favor"), ("se", "liga"),
-                   ("olha", "so"), ("presta", "atencao"), ("quer", "dizer"), ("pensando", "bem"))
+                   ("olha", "so"), ("presta", "atencao"), ("quer", "dizer"), ("pensando", "bem"),
+                   ("deixa", "eu", "te", "falar"), ("deixa", "eu", "falar"), ("deixa", "eu", "te", "explicar"),
+                   ("deixa", "eu", "explicar"), ("deixa", "eu", "ver"), ("vou", "te", "falar"), ("o", "seguinte"),
+                   ("eh", "o", "seguinte"), ("e", "o", "seguinte"), ("fala", "serio"))
 _REJEITA = {"gostei", "gosto", "curti", "curto", "gostando", "curtindo", "aguento", "suporto", "gostou"}
 
 
@@ -124,6 +139,19 @@ def _limpar(toks: list) -> list:
     def c(k):
         return toks[k].n if 0 <= k < n and toks[k].k == "pal" and toks[k].orig[-1:].islower() else ""
     while i < n:
+        if c(i) == "aqui" and c(i - 1) in ("vendo", "olhando", "assistindo", "pensando"):
+            i += 1
+            continue
+        if i == 0 and c(0) in ("agora", "entao", "ai", "dai", "olha", "bom") and n > 2 and (_acao(toks[1]) or c(1) in (
+                "eu", "quero", "vamos", "nao", "pode")) or c(i) == "na" and c(i + 1) == "verdade":
+            i += 1 + (c(i) == "na")                        # "agora acelera…": é começo de conversa, não é "aqui"
+            i += i < n and toks[i].k == "pont"
+            continue
+        if (i == 0 or i == 1 and c(0) in ("ai", "ah", "eh", "ih", "opa")) and c(i) in ("nao",
+                "n") and i + 2 < n and toks[i + 1].k == "pont" and toks[i + 1].c in (",", ".") and (
+                _acao(toks[i + 2]) or c(i + 2) in ("sem", "o", "a", "em", "quero")):
+            i += 2                                         # "não, volta o som": responde ao que veio antes
+            continue
         idioma = next((x for x in _JEITO_DE_FALAR if tuple(c(i + j) for j in range(len(x))) == x), None)
         if idioma:
             i += len(idioma)
@@ -135,6 +163,17 @@ def _limpar(toks: list) -> list:
             i += 2 + (c(i + 1) in ("to", "estou"))
             i += c(i) in ("mais", "muito")
         else:
+            if c(i) in ("e", "nao") and c(i + (c(i) == "e")) == "nao" and out:
+                k = i + 1 + (c(i) == "e")                  # "vermelho e não amarelo", "embaixo, não em cima"
+                k += c(k) in ("o", "a", "em", "no", "na", "de")
+                if k < n - 1 and toks[k + 1].k == "pont" and c(i) == "nao" and (toks[k].c in V.CORES
+                                                                      or toks[k].c in V.GRANDE
+                                                                               or toks[k].c in V.LUGAR_TELA):
+                    i = k + 2                              # "embaixo, não em cima, o texto X"
+                    out = out[:-1] if out[-1].k == "pont" else out
+                    continue
+                if k == n - 1 and (toks[k].c in V.CORES or toks[k].c in V.GRANDE or toks[k].c in V.LUGAR_TELA):
+                    break
             v = next((k for k in range(i + 1, min(n, i + 5)) if _acao(toks[k])), 0) if c(i) == "nao" else 0
             if v and c(i + 1) in ("e", "eh") and v + 1 < n and toks[v + 1].k == "pont" and c(v + 2) in ("e", "eh",
                                                                       "mas"):
@@ -235,13 +274,32 @@ _SE_EDUCADO = re.compile(r"(^| )(ve|veja|olha|confere) se |(^| )se (der|puder|po
                          r"for|conseguir|achar|tiver como|eu falar) ")
 _DUV = re.compile(
     r"(^| )(sera|talvez|quem sabe|de repente|acho que|acho melhor|to pensando|tava pensando|estava pensando|pensei|"
-    r"pensando|nao sei|e se|era pra|"
+    r"pensando|nao sei|e se|era pra|vale a pena|que tal|(voce|ce|vc) acha|na duvida|fosse voce|"
     r"(falou|falaram|disse|disseram|pediu|pediram|mandou|mandaram|sugeriu) (pra|para|que)|pra ver) ")
+_SERIA = re.compile(r"(^| )(seria|ficaria|fica) (\w+ )?(bom|legal|melhor|interessante|massa|ruim)( |$)")
 # "pode…?", "consegue…?", "dá pra…?": ordem disfarçada de pergunta
-_EDUCADO = re.compile(r"(^| )(posso|podemos|podia|daria pra|da pra|tem como|consegue|conseguiria|poderia) ")
+_EDUCADO = re.compile(r"(^| )(pode|podem|posso|podemos|podia|daria pra|da pra|tem como|consegue|conseguiria|poderia) ")
 _CENA_DEPOIS = re.compile(r"^(eu |a gente )?(mandar|pedir|quiser|precisar|disser|terminar|acabar tudo)( |$)|"
                           r"(ficar|tiver|estiver) pront[oa]")
 _DEPOIS = re.compile(r"^(depois|amanha|mais tarde|outra hora|ja ja|semana que vem) (eu|a gente|nois) ")
+
+
+def sem_a_condicao(toks: list, frase: str) -> str:
+    """"se eu não gostar, tira a música" -> "tira a música"; "" se o "se" não abre a frase."""
+    if not toks or toks[0].c not in ("se", "caso") and not (toks[0].c in ("e", "mas", "ai") and toks[1:2]
+                                                            and toks[1].c == "se"):
+        return ""
+    k = next((k for k, t in enumerate(toks) if k > 1 and (_acao(t) or t.k == "pal" and t.c in V.PASSADO
+                                                          and t.n.endswith("ava"))
+              and not _antes_nao(toks, k) and toks[k - 1].c not in ("eu", "gente")), None)
+    if k is None:
+        return ""
+    a = next((j for j in range(k - 1, 1, -1) if toks[j].k == "pont"), None)
+    resto = frase[toks[a + 1 if a else k].ini:]
+    if not _acao(toks[k]):                                 # "se eu fosse você tirava a música"
+        inf = next((w for w, x in V.ACAO.items() if x == V.PASSADO[toks[k].c] and w[:3] == toks[k].c[:3]), "")
+        resto = inf + frase[toks[k].fim:]
+    return resto if resto.strip() != frase.strip() else ""
 
 
 def cena_depois(spans: list) -> dict | None:
@@ -285,10 +343,11 @@ def classificar(toks: list, spans: list) -> str:
             jeitos.append(PERGUNTA)
         elif _DEPOIS.match(antes):
             jeitos.append(DEPOIS)
-        elif _DUV.search(antes) and not (_EDUCADO.search(antes) and re.search(r"(^| )sera que ", antes)):
+        elif (_DUV.search(antes) or _SERIA.search(s)) and not (_EDUCADO.search(antes)
+                                                               and re.search(r"(^| )sera que ", antes)):
             jeitos.append(DUVIDA)
-        elif not (espera or cond) and (_EDUCADO.search(antes) or fim == "?"):
-            jeitos.append(EDUCADO)                         # inclusive "será que dá pra botar um zoom?"
+        elif not (espera or cond) and _EDUCADO.search(antes):
+            jeitos.append(EDUCADO)                         # inclusive "será que dá pra botar um zoom?"; "?" sozinho não
         else:
             jeitos.append(CONDICAO if espera or cond else ORDEM)
     for x in (CONDICAO, DUVIDA, EDUCADO):

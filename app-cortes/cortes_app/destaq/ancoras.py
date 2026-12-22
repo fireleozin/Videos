@@ -7,6 +7,8 @@ convertido para a origem com `ctx["tempo"]`) ou da agulha. Ninguém escreve segu
 Ocorrência da fala = ordem em que ela aparece no vídeo final; o que foi cortado ou riscado não conta."""
 from __future__ import annotations
 
+import math
+
 from .. import busca_fala, numeros
 from . import vocabulario as V
 
@@ -336,11 +338,80 @@ def _ponto(ctx: dict, video: str, s: float, final: float | None = None) -> dict:
             "depois": ""}
 
 
+def _num(x) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
+
+def _filtra(lista, vale) -> list:
+    """A própria lista quando está toda certa (o índice da fala é guardado por ela); senão, só o que presta."""
+    if not isinstance(lista, list):
+        return []
+    return lista if all(vale(x) for x in lista) else [x for x in lista if vale(x)]
+
+
+def _palavra_boa(w) -> bool:
+    return isinstance(w, (list, tuple)) and len(w) >= 3 and _num(w[0]) and _num(w[1]) and isinstance(w[2], str)
+
+
+def limpo(ctx) -> dict:
+    """O contexto sem dado de tipo errado (projeto pela metade, palavra sem tempo, item vazio): nada disso derruba."""
+    ctx = ctx if isinstance(ctx, dict) else {}
+    p = ctx.get("projeto") if isinstance(ctx.get("projeto"), dict) else {}
+    videos = _filtra(p.get("videos"), lambda v: isinstance(v, dict) and isinstance(v.get("id"), str)
+                     and _num(v.get("dur")))
+    ids = {v["id"] for v in videos}
+
+    def pedaco(x):
+        return isinstance(x, dict) and isinstance(x.get("video"),
+            str) and x["video"] in ids and _num(x.get("inicio")) and _num(x.get("fim"))
+    novo = {**p, "videos": videos, "trechos": _filtra(p.get("trechos"), lambda x: pedaco(x)
+                                                      and isinstance(x.get("id"), str)),
+            "itens": _filtra(p.get("itens"), lambda x: pedaco(x) and isinstance(x.get("id"), str) and isinstance(
+                x.get("tipo"), str))}
+    for c in ("musicas", "riscos", "volumes", "desfoques", "placas_ignoradas", "regras"):
+        if c in p:
+            novo[c] = _filtra(p[c], lambda x: isinstance(x, dict) and isinstance(x.get("id"), str) and (
+                c != "riscos" or pedaco(x)))
+    novo["pedidos"] = _filtra(p.get("pedidos"), lambda x: isinstance(x, dict) and _num(x.get("n")) and all(
+        isinstance(x.get(c) or [], list) and all(isinstance(o, dict) for o in x.get(c) or []) for c in ("ops",
+                                                                      "inversas")))
+    for c, listas in (("pausas", ("excecoes",)), ("legenda", ("trocas", "esconder"))):
+        x = p.get(c) if isinstance(p.get(c), dict) else {}
+        if c in p:
+            novo[c] = {**x, **{k: _filtra(x[k], lambda y: isinstance(y, dict) and isinstance(y.get("id"), str))
+                               for k in listas if k in x}}
+    if "prox" in p:
+        novo["prox"] = {k: v for k, v in p["prox"].items() if _num(v)} if isinstance(p["prox"], dict) else {}
+    tempo = ctx.get("tempo")
+    if not (isinstance(tempo, dict) and isinstance(tempo.get("montagem"), list) and all(
+            isinstance(x, dict) for x in tempo["montagem"])):
+        tempo = None
+    falas = {}
+    for v, f in (ctx.get("falas") if isinstance(ctx.get("falas"), dict) else {}).items():
+        if isinstance(f, dict):
+            falas[v] = {**f, "palavras": _filtra(f.get("palavras"), _palavra_boa)}
+    ag = ctx.get("agulha")
+    ag = {c: x for c, x in ag.items() if c == "video" or _num(x)} if isinstance(ag, dict) else {}
+    busca, ia = ctx.get("buscar_acervo"), ctx.get("ia")
+    return {**ctx, "projeto": novo, "falas": falas, "agulha": ag or None, "buscar_acervo": busca if callable(busca)
+            else None,
+            "tempo": tempo,
+            "ia": ia if isinstance(ia, dict) else {},
+            **{c: ctx.get(c) if isinstance(ctx.get(c), str) else None for c in ("selecionado", "ultimo")}}
+
+
 def resolver(ancora: dict, ctx: dict) -> list:
     """[{"video","inicio","fim","final","antes","achado","depois"}] em segundos de origem; vazia = não achou.
 
     Ponto (tempo, agulha, começo, fim) devolve `fim == inicio`. Fala sem `ocorrencia` devolve todas; `-1` é a última."""
-    em = (ancora or {}).get("em")
+    if not isinstance(ancora, dict) or not isinstance((ctx or {}).get("projeto"), dict):
+        return []
+    em = ancora.get("em")
+    if em == "tempo" and not _num(ancora.get("t")) or em == "origem" and not _num(ancora.get("s")
+                                                                      or 0.0) or em == "fala" and (
+            not isinstance(ancora.get("texto"), str) or ancora.get("ocorrencia") not in (None, "todas") and not _num(
+                ancora["ocorrencia"])):
+        return []
     if em == "fala":
         achou = ditas(ctx, str(ancora.get("texto") or ""), ancora.get("video"))
         n = ancora.get("ocorrencia")
@@ -429,6 +500,8 @@ class Leitor:
             if r2 and r2[0] < 60 and self.c(r2[1]) not in V.UNID_M and self.c(j) != "a":
                 return s + r2[0], r2[1] + (self.c(r2[1]) in V.UNID_S), "mss"
             return s, j, "min"
+        if self.c(i) == "meio" and self.c(i + 1) in V.UNID_S:
+            return 0.5, i + 2, "seg"
         if self.c(i) == "meio" and self.c(i + 1) in V.UNID_M:
             return 30.0, i + 2, "min"
         if self.c(i) == "meia" and self.c(i + 1) == "hora":
@@ -452,6 +525,8 @@ class Leitor:
         txt = self.c(i)
         if self.k(i) == "num" and len(txt) >= 4 and txt[-3] in ".," and int(txt[-2:]) < 60:         # "1.23"
             return int(float(txt[:-3])) * 60.0 + int(txt[-2:]), j, "mss"
+        if self.c(j) == "e" and self.c(j + 1) in ("meio", "meia") and self.c(j + 2) not in V.UNID_M | V.UNID_S:
+            return v + 0.5, j + 2, ""                      # "do minuto dois ao dois e meio"
         r2 = self.num(j + 1) if self.c(j) == "e" else self.num(j) if self.k(j) == "num" and self.k(i) == "num" else None
         if r2 and v < 60 and 0 < r2[0] < 60 and v == int(v) and (self.c(j) == "e" or r2[0] >= 10):   # "2 e 10", "2 10"
             return v * 60 + r2[0], r2[1] + (self.c(r2[1]) in V.UNID_S), "mss"
@@ -764,7 +839,7 @@ class Leitor:
                                                     else "fim"},
                             "ate": None, "lado": lado}, j + 2
         k = j
-        if self.c(k) in ("por", "durante", "uns", "umas", "em", "com", "de", "nos", "pelos") and j == i:
+        if self.c(k) in ("por", "durante", "uns", "umas", "em", "com", "de", "nos") and j == i:
             k += 1 + (self.c(k + 1) in ("uns", "umas", "mais", "so"))
         if self.c(k) in ("tipo", "cerca"):
             k += 1 + (self.c(k + 1) == "de")
@@ -772,6 +847,8 @@ class Leitor:
         if r0 and self.c(r0[1]) in ("primeiros", "ultimos", "proximos") and self.c(r0[1] + 1) in V.UNID_S | V.UNID_M:
             s = r0[0] * (60 if self.c(r0[1] + 1) in V.UNID_M else 1)
             return self._pedaco_de({"primeiros": "ini", "ultimos": "fim"}.get(self.c(r0[1]), "daqui"), s), r0[1] + 2
+        if self.c(i) == "pelos" or self.c(i) == "la" and self.c(i + 1) == "pelos":
+            k = i + 1 + (self.c(i) == "la")                # "lá pelos 2 minutos"
         r = self.tempo(k)
         if not r or r[2] == "mss" and self.k(k) == "tempo" and self.c(r[1]) not in ("antes", "depois"):
             return None
@@ -793,7 +870,12 @@ class Leitor:
             a = self.ponto(j + 2 + (self.c(j + 2) in ("de", "do", "da")))
             if a:
                 return {"tipo": "ponto", "ancora": a[0], "dura": s}, a[1]
-        ponto = self.c(i) in ("aos", "nos", "no", "em", "com") and self.c(j) != "de" or self.c(k) in ("minuto",
+        if self.c(i) == "com" and self.c(j) == "de" and self.c(j + 1) == "video" and any(
+                V.ACAO.get(t.c) in ("por", "escrever", "aproximar", "tremer", "congelar") for t in self.t):
+            # "com 3 minutos de vídeo escreve X"
+            return {"tipo": "ponto", "ancora": {"em": "tempo", "t": s}}, j + 2
+        ponto = self.c(i) in ("aos", "nos", "no", "em", "com", "pelos",
+                              "la") and self.c(j) != "de" or self.c(k) in ("minuto",
                                                                       "segundo")
         if ponto and not (self.c(i) == "com" and self.c(j) in ("de", "")):
             return {"tipo": "ponto", "ancora": {"em": "tempo", "t": s}}, j
@@ -943,7 +1025,9 @@ class Leitor:
         # sem dizer quem: "quando tira o cinto", "quando corta a fila"
         else:
             return k + 1 if self.c(k) in V.ACAO and self.k(k + 1) == "pal" and not self._alvo_do_app(k) else k
-        while self.c(b) in ("me", "nao", "se", "ta", "so", "vai", "te", "ja", "nos", "lhe"):
+        while self.c(b) in ("me", "nao", "se", "ta", "so", "vai", "te", "ja", "nos", "lhe", "fui", "vou", "foi", "ia",
+                            "tava",
+                            "comeco", "tento", "quero", "consigo", "to"):
             b += 1
         return b + 1 if self.c(b) in V.ACAO else k
 
