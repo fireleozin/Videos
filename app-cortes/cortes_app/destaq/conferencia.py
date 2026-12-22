@@ -300,20 +300,24 @@ class Feito:
 
 
 # ------------------------------------------------------------------ a frase, palavra por palavra
-_LIGA_NAO = (r"(nao|nunca|jamais|nem|sem)( (me|se|e|eh|era|pra|para|precisa|precisava|pode|podia|quero|queria|quer|vai|vou|"
-             r"deixa|deixe|ia|pensa|pense|em|mais|ainda|devia|deve|tem|que|de|voce|eu|e pra|vamos|inventa|inventar|quis|mandei|pedi))* $")
+_LIGA_NAO = (r"(nao|nunca|jamais|nem|sem)( (me|se|e|eh|era|pra|para|precisa|precisava|pode|podia|quero|queria|quer|"
+             r"vai|vou|"
+             r"deixa|deixe|ia|pensa|pense|em|mais|ainda|devia|deve|tem|que|de|"
+             r"voce|eu|e pra|vamos|inventa|inventar|quis|mandei|pedi))* $")
 _NAO_VALE_SIM = re.compile(r"(nao|nunca) (esquece|esqueca|esquecer|deixa|deixe|para|custa) (de )?$|"
                             r"(nao da|nao consigo)[^.]*$")
 _EDUCADA = re.compile(r"(se|caso) (der|puder|possivel|for possivel|conseguir|tiver como|quiser)|"
                       r"(sera|sei|ve|veja|olha) (que|se) "
                       r"(voce |ce |eu |a gente )?(da|dava|pode|podia|poderia|consegue|conseguiria|tem como|rola)")
 _HIPOTESE = re.compile(r"(^| )(e se|sera|talvez|quem sabe|de repente|imagina|pensando|pensei|cogitando|queria saber|"
-                       r"acho que (eu )?(vou|ia)|duvida|(sei|decidi|decidir|resolvi) se|vale a pena|que tal|(voce|ce|vcs|tu) acha|o que acha|"
+                       r"acho que (eu )?(vou|ia)|duvida|(sei|decidi|decidir|resolvi) se|vale a pena|que tal|"
+                       r"(voce|ce|vcs|tu) acha|o que acha|"
                        r"ia|quase|devo|(se|caso) (eu|a gente|ficar|nao|ele|ela|precisar|fosse|essa|esse|o|a|for)) ")
 _FUTURO = re.compile(r"(^| )((depois|daqui a pouco|mais pra frente|logo mais|um dia|no futuro|qualquer dia)( \w+)? "
                      r"(eu|a gente|nois|nos|vou|vamos)|amanha|mais tarde|outra hora|outro dia|semana que vem) ")
 _PERGUNTA = re.compile(r"^((mas|e|ai|entao|oi|ei|mano|cara|ah) )*(como (que |eh que )?(eu|a gente|voce|se|faz|faco|ta|"
-                       r"funciona|tira|corta|bota)|por ?que|quem|quant[oa]s?|onde fica|qual|pra que serve|o que acontece|cade) ")
+                       r"funciona|tira|corta|bota)|por ?que|quem|quant[oa]s?|onde fica|qual|"
+                       r"pra que serve|o que acontece|cade) ")
 _OPINIAO = re.compile(r"(^| )((voce|ce|tu) (acha|gosta|gostou|curtiu)|o que (voce )?acha|vale a pena|"
                       r"ta (bom|boa|legal) assim|ficou (bom|boa|legal) (ne|ou nao))( |$)")
 _SEM = re.compile(r"(^| )(sem|chega de|fora|nada de|nao (quero|queria|precisa|preciso)( mais)?( de)?|para com|"
@@ -367,16 +371,29 @@ class Leitura:
         return any(len(w) > 1 and w not in V.ENCHE and w in ditas for w in _palavras(item.get("texto"),
             item.get("nome")))
 
+    def exceto(self) -> int:
+        """Onde começa o "menos o…", "mas deixa…"; o fim da frase se não tem."""
+        return next((k for k in range(1, self.n - 1) if self.papel[k] == "fica" or (
+            self.c(k) in ("menos", "exceto") or self.c(k) in ("fora", "tirando") and {"tudo", "todos", "todas"} & {
+                t.c for t in self.t[:k]})
+            and self.c(k + 1) in V.ARTIGO
+                  or self.c(k) == "mas" and (self.c(k + 1) in ("deixa", "mantem") or self.c(k + 1) == "nao")), self.n)
+
     def poupado(self, item: dict) -> bool:
         """"apaga tudo MENOS o meta batida", "tira os textos MAS DEIXA o dia 12": esse item é para ficar."""
-        k = next((k for k in range(1, self.n - 1) if self.papel[k] == "fica" or self.c(k) in ("menos", "exceto")
-            and self.c(k + 1) in V.ARTIGO
-                  or self.c(k) == "mas" and (self.c(k + 1) in ("deixa", "mantem") or self.c(k + 1) == "nao")), None)
-        tipo = "som" if item.get("midia") == "som" else str(item.get("tipo"))
-        if k is not None and any(self.coisa(x) == tipo for x in range(k, self.n)):
+        def tipo(x):
+            return "som" if x.get("midia") == "som" else str(x.get("tipo"))
+
+        def nome(x):
+            return _palavras(x.get("texto"), x.get("nome")) - V.ENCHE
+        k = self.exceto()
+        cauda = {t.n for t in self.t[k:]}
+        ditos = [x for x in self.ctx["projeto"].get("itens") or [] if nome(x) and nome(x) <= cauda]
+        if item in ditos or nome(item) & (cauda - {w for x in ditos for w in nome(x)}):
             return True
-        return k is not None and any(w in {t.n for t in self.t[k:]} for w in _palavras(item.get("texto"),
-            item.get("nome")) - V.ENCHE)
+        # "menos o texto meta batida" poupa só ele, e a "batida" do nome não é a música
+        return tipo(item) not in {tipo(x) for x in ditos} and any(
+            self.coisa(x) == tipo(item) for x in range(k, self.n) if not any(self.t[x].n in nome(y) for y in ditos))
 
     def coisa(self, k: int) -> str:
         """Coisa que a palavra nomeia. "cara, bota…" é chamado, não rosto; "a frase X" pode ser a fala."""
@@ -771,7 +788,7 @@ def _solta(le: Leitura, k: int) -> bool:
         return _numero_ok(le, k)
     if t.k == "aspas":
         return False
-    if t.n in ("minuscula", "minusculas", "maiuscula", "maiusculas") or c in ("caixa",):
+    if re.match("(maiuscul|minuscul)[oa]s?$", t.n) or c == "caixa" or t.n == "alta" and le.c(k - 1) == "caixa":
         return any(t.n in f.palavras or "tamanho" in f.lado or str(f.op.get("texto") or "").isupper() for f in F)
     if c in _JEITO and c in V.OBJETO and _explica(le, c):
         return True
@@ -889,7 +906,7 @@ def _textos(le: Leitura) -> list:
         if len(cru) == 1 and cru[0].k == "aspas":
             continue
         ini = cru[0].ini
-        if ini and le.frase[ini - 1] in "+#$":
+        if ini and le.frase[ini - 1] in "+#$" and not str(texto).startswith(le.frase[ini - 1]):
             out.append(("texto", f"Faltou o “{le.frase[ini - 1]}” no texto", f, ""))
         if grito and set(grito) & set(range(i, j)):
             bloco = [k for k in grito if k >= i - 6]
@@ -904,7 +921,8 @@ def _textos(le: Leitura) -> list:
         if _tem_conversa(le, f, cru, j):
             out.append(("texto", "Pode ter entrado conversa no meio do texto", f, ""))
         a = i - 1                                          # o que ficou grudado antes e depois do texto
-        while a >= 0 and not le.papel[a] and le.t[a].k == "pal" and le.c(a) not in V.ACAO and le.c(a) not in V.OBJETO and le.c(
+        while a >= 0 and not le.papel[a] and le.t[a].k == "pal" and le.c(a) not in V.ACAO and (
+                le.c(a) not in V.OBJETO) and le.c(
                 a) not in ("escrito", "escrita", "dizendo", "assim", "aqui", "ai", "tela", "que", "pra", "por",
                     "para", "um", "uma", "cima",
                            "baixo", "embaixo", "grande", "topo", "eh",
@@ -928,6 +946,8 @@ def _textos(le: Leitura) -> list:
         cauda = list(range(j, b))
         while cauda and (le.c(cauda[-1]) in _ENFEITE or le.c(cauda[-1]) in V.OBJETO or le.c(cauda[-1]) in _JEITO):
             cauda.pop()
+        if any(re.match("maiuscul|caixa", le.t[k].n) for k in cauda) and str(texto).isupper():
+            cauda = []
         if cauda and le.c(cauda[0]) not in ("com", "na", "no", "bem") and not (
                 le.c(cauda[0]) == "em" and (le.c(cauda[-1]) in V.CORES or len(cauda) == 2)):
             out.append(("texto", f"Ficou de fora do texto: “{le.aspas_de(cauda)}”", f, ""))
@@ -1000,7 +1020,8 @@ def _objetos(le: Leitura) -> list:
     out, p = [], le.ctx["projeto"]
     ditas = {t.c for k, t in enumerate(le.t) if le.papel[k] != "texto" and t.k == "pal"} | {
         w for k, t in enumerate(le.t) if le.papel[k] == "texto" for w in _palavras(t.orig)}
-    coisas = {le.coisa(k) for k, t in enumerate(le.t) if le.coisa(k) and le.papel[k] not in ("texto", "motivo",
+    coisas = {le.coisa(k) for k, t in enumerate(le.t[:le.exceto()]) if le.coisa(k) and le.papel[k] not in (
+        "texto", "motivo",
         "fica")} - {
         "video", "projeto", "cor", "volume", "efeito", "corte", "imagem", "palavra", "hora", "numero"}
     letra = bool({"letra", "letras", "letrinha", "letrinhas"} & ditas) and "legenda" not in ditas
@@ -1075,7 +1096,7 @@ def _quantos(le: Leitura) -> list:
         do_tipo = [f for f in le.feitos if o in f.coisas and f.item]
         ha = [x for x in le.ctx["projeto"].get("itens") or [] if do_tipo
             and x.get("tipo") == do_tipo[0].item.get("tipo") and (
-            x.get("tipo") != "midia" or x.get("midia") == do_tipo[0].item.get("midia"))]
+            x.get("tipo") != "midia" or x.get("midia") == do_tipo[0].item.get("midia")) and not le.poupado(x)]
         feitos = len({f.op.get("id") for f in do_tipo})
         if do_tipo and feitos < (min(n, len(ha)) or len(ha)):
             return [("quantidade", f"São {len(ha)}, e só peguei {feitos}", None, "")]
@@ -1129,7 +1150,17 @@ def duvidas(frase: str, ops: list, ctx: dict) -> list:
     """[(regra, texto, Feito ou None, detalhe)] do que não bate; vazia = pode aplicar."""
     feitos = [Feito(o, ctx) for o in ops]
     le = Leitura(frase, feitos, ctx)
-    out = _verbos(le) + _textos(le) + _objetos(le)
+    fim = le.exceto() if all(f.apaga for f in feitos) else le.n
+    for k in range(fim, le.n):                             # "… menos o zoom": já foi conferido em `poupado`
+        le.papel[k] = "fica"
+    fica = re.search(r" (menos|exceto|(tudo|todo) (fora|tirando)|(deixa|deixar|fica) so|so (deixa|fica)) "
+                     r"(d[eao]|quando|entre|a parte) ",
+                     " " + " ".join(t.c for t in le.t) + " ")
+    if fica and any(f.nome == "trecho.cortar" for f in feitos) and not any(
+            _n(f.op.get("inicio")) < 0.05 for f in feitos):     # "corta tudo MENOS de 1:00 a 1:10" e cortou esse pedaço
+        return [("sentido", "Você disse para deixar esse pedaço",
+                 next(f for f in feitos if f.nome == "trecho.cortar"), "")]
+    out = _verbos(le) + _textos(le) + (_objetos(le) if fim == le.n else [])
     for f in feitos:
         for prop, lado in f.lado.items():
             if _sentidos(le, f, prop) == {-lado}:
@@ -1282,7 +1313,19 @@ def _parada(r: dict, ctx: dict) -> dict | None:
             "resumo": f"Já está assim, então não mudei nada ({_lista(r['ops'], ctx)}).{limite}"}
 
 
+def _ja_dito(d: tuple, resumo: str) -> bool:
+    """A pergunta do intérprete já fala disso ("não dá para fazer devagar", "Deixar só de 1:00 a 1:10")?"""
+    ditas = re.findall("“(.+?)”", d[1])
+    return not d[1] or d[0] == "momento" and resumo.startswith("deixar so ") or d[0] == "sobra" and bool(ditas) and all(
+        w[:5] in resumo for x in ditas for w in V.norma_frase(x))
+
+
 def _perguntar(r: dict, dv: list, ctx: dict) -> dict:
+    if r["tipo"] == "confirmar":
+        resumo = " ".join(V.norma_frase(r.get("resumo") or ""))
+        dv = [d for d in dv if not _ja_dito(d, resumo)]
+        if not dv:
+            return r
     motivos = list(dict.fromkeys(d[1] for d in dv if d[1]))[:2]
     duvida = " ".join(m + "." for m in motivos)
     if r["tipo"] == "confirmar":                           # já era pergunta: só ganha o que ficou de fora

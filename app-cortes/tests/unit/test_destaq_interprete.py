@@ -13,6 +13,7 @@ import destaq_medidor as M  # noqa: E402
 
 from cortes_app.destaq import ancoras as A  # noqa: E402
 from cortes_app.destaq import resposta as K  # noqa: E402
+from cortes_app.destaq import conferencia as C  # noqa: E402
 from cortes_app.destaq import interprete as I  # noqa: E402
 from cortes_app.destaq import ops as N  # noqa: E402
 from cortes_app.destaq import vocabulario as V  # noqa: E402
@@ -153,7 +154,7 @@ jogos | bota FIM DE JOGO na última vez que eu falar matei | aplicado | texto.in
 jogos | quando aparecer tem um cara na casa azul bota suspense | aplicado confirmar | midia.inserir @V1:102.7
 jogos | errei tudo que vergonha: zoom nisso | aplicado confirmar completar varios
 jogos | põe BOOOOM na tela no toma granada | aplicado | texto.inserir texto=BOOOOM @V1:363.2
-jogos | tira o som quando eu falo meu número | confirmar escolher aplicado
+jogos | tira o som quando eu falo meu número | completar
 jogos | tira o pedaço do lag | confirmar escolher completar
 jogos | na parte da escada coloca suspense | escolher aplicado
 jogos | legenda bem grande e no meio | aplicado | regra.definir chave=legenda.tamanho
@@ -916,7 +917,7 @@ motorista | volta a legenda pra cor branca | aplicado | regra.definir chave=lege
 motorista | a legenda tá no meio da minha cara, desce ela | aplicado | regra.definir chave=legenda.altura
 motorista | o destaque da palavra em vermelho | aplicado | regra.definir chave=legenda.cor_destaque
 motorista | bota legenda com 80 por cento do tamanho | aplicado | regra.definir valor=80
-motorista | aproxima devagar quando eu falar cansado demais | aplicado | efeito.inserir tipo=zoom
+motorista | aproxima devagar quando eu falar cansado demais | confirmar | efeito.inserir tipo=zoom
 motorista | deixa mais lento quando eu falar patrão | aplicado | efeito.inserir tipo=velocidade
 motorista | a parte de 1:00 a 1:30 tá muito parada, acelera | aplicado | efeito.inserir tipo=velocidade @V1:60
 motorista | de 2:30 a 2:40 tá chato, tira | aplicado | trecho.cortar @V1:150
@@ -2748,3 +2749,77 @@ def test_sempre_leva_a_regra():
 def test_na_duvida_pergunta(frase, tipo):
     r = pedir(frase)
     assert r["tipo"] == tipo and not aplicadas(r)
+
+
+# ------------------------------------------------------------------ última leva antes do crítico, com os dois leitores
+def _ops(frase, ctx="motorista"):
+    r = I.interpretar(frase, CTX[ctx])
+    return r["tipo"], [{k: v for k, v in o.items() if k not in ("video", "inicio", "fim", "frase", "ancora", "estilo")}
+                       for o in r["ops"]]
+
+
+def _texto(txt, **k):
+    return "aplicado", [{"op": "texto.inserir", "texto": txt, **k}]
+
+
+def _apaga(*ids):
+    return [{"op": "musica.apagar" if i[0] == "m" else "item.apagar", "id": i} for i in ids]
+
+
+@pytest.mark.parametrize("frase, ctx, quer", [
+    ("escreve +1 aqui", "motorista", _texto("+1")),
+    ("escreve bora trabalhar e deixa amarelo", "motorista", _texto("bora trabalhar", cor="#FFD400")),
+    ("escreve bora trabalhar em caixa alta", "motorista", _texto("BORA TRABALHAR")),
+    ("escreve que dia foi esse quando eu falar gorjeta e deixa amarelo", "motorista",
+     _texto("que dia foi esse", cor="#FFD400")),
+    ("apaga tudo menos o meta batida", "motorista", ("confirmar", _apaga("i1", "i2", "i3", "m1"))),
+    ("apaga tudo menos a música", "motorista", ("confirmar", _apaga("i1", "i2", "i3", "i4"))),
+    ("tira os textos e deixa só o zoom", "motorista", ("aplicado", _apaga("i1", "i4"))),
+    ("tira os textos menos o meta batida", "motorista", ("aplicado", _apaga("i1"))),
+    ("tira os efeitos menos o zoom", "jogos", ("aplicado", _apaga("i2"))),
+    ("joga fora o meta batida", "motorista", ("aplicado", _apaga("i4"))),
+    ("tira os textos menos o do final", "motorista", ("completar", [])),
+    ("tira a cor da legenda", "motorista",
+     ("aplicado", [{"op": "regra.definir", "chave": "legenda.cor", "valor": "#FFFFFF"}])),
+    ("bota o dinheiro em azul e sem r$", "motorista",
+     ("aplicado", [{"op": "regra.definir", "chave": "legenda.dinheiro",
+                    "valor": {"cor": "#3FA9FF", "prefixo": False}}])),
+    ("os dois textos maiores", "motorista",
+     ("aplicado", [{"op": "texto.mudar", "id": i, "tamanho": 120} for i in ("i1", "i4")])),
+    ("treme bastante", "motorista",
+     ("aplicado", [{"op": "efeito.inserir", "tipo": "tremor", "intensidade": "forte"}]))])
+def test_ultima_leva(frase, ctx, quer, com_conferencia):
+    assert _ops(frase, ctx) == quer
+
+
+def test_quanto_tempo_a_mais_e_quanto_mover(com_conferencia):
+    i4 = next(x for x in CTX["motorista"]["projeto"]["itens"] if x["id"] == "i4")
+    o = I.interpretar("deixa o meta batida por mais 2 segundos", CTX["motorista"])["ops"][0]
+    assert o["inicio"] == i4["inicio"] and o["fim"] == pytest.approx(i4["fim"] + 2)
+    i1 = next(x for x in CTX["jogos"]["projeto"]["itens"] if x["id"] == "i1")
+    for frase, anda in (("adianta a buzina em dois segundos", -2), ("atrasa a buzina em 2 segundos", 2)):
+        r = I.interpretar(frase, CTX["jogos"])
+        assert r["tipo"] == "aplicado" and r["ops"][0]["inicio"] == pytest.approx(i1["inicio"] + anda), frase
+
+
+@pytest.mark.parametrize("frase", ["corta tudo menos de 1:00 a 1:10", "apaga o vídeo todo menos de 1:00 a 1:10",
+                                   "tira tudo e deixa só de 1:00 a 1:10"])
+def test_o_pedaco_que_fica_nunca_e_cortado(frase, com_conferencia):
+    r = I.interpretar(frase, CTX["motorista"])
+    assert r["tipo"] == "confirmar" and r["resumo"].startswith("Deixar só de 1:00 a 1:10")
+    assert not any(o["video"] == "V1" and o["inicio"] < 70 and o["fim"] > 60 for o in r["ops"])
+    errada = I.interpretar("corta de 1:00 a 1:10", CTX["motorista"])       # e a conferência segura quem errar isso
+    assert C.conferir(frase, errada, CTX["motorista"])["tipo"] == "confirmar"
+
+
+def test_muta_o_numero_pergunta_qual(com_conferencia):
+    ctx = CTX["motorista"]
+    r = I.interpretar("muta quando falo o número", ctx)
+    assert r["tipo"] == "completar" and "Qual número" in r["pergunta"] and r["botoes"][0]["id"] == "aqui"
+    assert I.completar(r["guardado"], "cinquenta", ctx)["tipo"] == "escolher"
+    assert I.completar(r["guardado"], "aqui", ctx)["ops"][0]["op"] == "volume.definir"
+
+
+def test_zoom_devagar_diz_que_nao_tem(com_conferencia):
+    r = I.interpretar("zoom devagarzinho", CTX["motorista"])
+    assert r["tipo"] == "confirmar" and "velocidade só" in r["resumo"] and r["ops"][0]["intensidade"] == "leve"

@@ -232,6 +232,7 @@ class Pedido:
             self.ponto["ancora"] = {**self.ponto["ancora"], "ocorrencia": oc}
         if self.ponto and self.desloca and not self.ponto.get("desloca"):
             self.ponto["desloca"] = self.desloca
+        self.varios = False                                # "os dois textos": mais de um item, e não o vídeo todo
         self.sempre = bool(re.search(r" (sempre|todavez|todas? (as )?vez(es)?|todos? (os )?(meus )?videos|daqui pra "
                                      r"frente|"
                                      r"de agora em diante|a partir de agora|padrao) ", self.tudo))
@@ -1060,12 +1061,6 @@ def _ultimo_foi_legenda(ctx: dict) -> bool:
 def _controle(p: Pedido) -> dict | None:
     livre = not (p.fortes() - {"video", "projeto", "corte"})
     poucas = len([w for w in p.w if w not in V.ENCHE])
-    if p.tira and re.search(r" (tudo|todos|todas|toda|todo) (\w+ "
-                            r"){0,2}(menos|exceto|fora|tirando) ", p.tudo) and not p.faixas and (
-            p.fortes() - {"corte", "video"}):
-        return R("completar", pergunta="O que eu tiro? Diga uma coisa de cada vez: os textos, os efeitos, os sons ou "
-                                       "a música.",
-                 guardado="tira …")
     r = _de_novo(p) or _ao_normal(p)
     if r:
         return r
@@ -1295,6 +1290,9 @@ def _dinheiro(p: Pedido) -> dict | None:
     atual = _regra_atual(p.ctx, "legenda.dinheiro")
     atual = atual if isinstance(atual, dict) else {}
     pref, extenso = bool(atual.get("prefixo", True)), p.re(r" extenso ")
+    if re.search(r" (sem|tira|tirar) (o |os )?(r\$|cifrao|prefixo) ", p.tudo):
+        return _definir(p, [("legenda.dinheiro", {"cor": cor or atual.get("cor") or VERDE, "prefixo": False})],
+                        "O dinheiro aparece sem o R$ na frente" + (f", {_cor_da(cor)}." if cor else "."))
     chave = "legenda.dinheiro"
     if p.tira and cifrao and not cor:
         return _definir(p, [(chave, {"cor": atual.get("cor") or VERDE, "prefixo": False})],
@@ -1388,7 +1386,8 @@ def _legenda(p: Pedido) -> dict | None:
                      "mutar") or p.re(r" sem (a |as |essa |nenhuma "
                                       r")?(legenda|legendas|letra|letras) | desligad[ao] ") or herdada and p.tira
     pedaco = p.faixas or p.isso or p.ponto or p.video
-    aparencia = p.cor() or _tamanho(p) or caixa or vez or p.tem("fundo") or p.re(r" (sombra|contorno|tarja|borda|"
+    aparencia = p.cor() or p.tem("cor") or _tamanho(p) or caixa or vez or p.tem("fundo") or p.re(
+        r" (sombra|contorno|tarja|borda|"
                                                                       r"caixa(?! alta| baixa)) ") or _vertical(p)
     if (esconde or p.acao("devolver", "por", "mostrar", "deixar")) and pedaco and not aparencia:
         return _esconder_legenda(p, esconde)
@@ -1437,7 +1436,7 @@ def _aparencia_legenda(p: Pedido, destaque: bool, vez: bool, caixa: bool) -> dic
         if m:                    # "amarela com fundo preto": preto é do fundo
             outras = [w for w in re.sub(re.escape(m.group(0)), " ", p.S).split() if w in V.CORES]
             cor = V.CORES[outras[0]] if outras else None
-    if cor:
+    if cor or p.tira and p.tem("cor"):                     # "tira a cor": volta ao branco
         cor = "#FFFFFF" if p.tira else cor
         regras.append(("legenda.cor_destaque" if destaque else "legenda.cor", cor))
         dito.append("com destaque " + V.NOME_COR.get(cor, "de outra cor") if destaque else _cor_da(cor))
@@ -1737,10 +1736,13 @@ _FRENTE = [re.compile(r"^(?:" + x + r")(?= |$)") for x in (
                                                            "(bem )?(" + _TAM + ")",
     r"(no|num|la no) (canto|cantinho|topo|meio|centro|rodape)( (da tela|direito|esquerdo|de cima|de baixo))*")]
 _ATRAS = [re.compile(r"(?:^| )(?:" + x + r")$") for x in (
+    r"(e|,) (deixa|deixar|faz|fica|poe|bota) ((ele|ela|tudo|isso|em|de|na|no|a|o|cor|letra|letras|bem) )*("
+    + _COR + "|" + _TAM + r"|maiuscul\w+|caixa alta|negrito)( (claro|escuro|forte))?",
     r"(na|em|pela|da|no) (tela|video|imagem)( toda)?", _LUGAR,
                                                           r"((com|em|de|na|bem|letras?|cor|a|todo|toda|"
                                                           r"escrito) )*(" + _COR + r")( (claro|escuro|forte))?",
     r"((com|em|de|bem|muito|letras?|fonte|na|a|texto) )*(" + _TAM + r"|maiusculas?|minusculas?|caixa alta|negrito)",
+    r"((tudo|todo|toda|escrito|letras?|com|em|tudo em) )*(maiuscul\w+|caixa alta)",
     r"(com|sem|e|em) (\w+ )?(fundo|tarja|contorno|sombra|animacao|destaque)( (" + _COR + r"))?",
                                                           r"(piscando|pulando|tremendo|animado)",
                                                           r"(e|em|com|bem|de|na|que|pra)")]
@@ -1827,7 +1829,10 @@ def _conteudo_texto(p: Pedido, de: int) -> tuple:
     if b <= a:
         return "", set()
     m = re.match(r"\s?[!?…]+", p.bruta[t[de + b - 1].fim:])
-    return p.bruta[t[de + a].ini:t[de + b - 1].fim + (m.end() if m else 0)].strip().strip(",;:"), set(range(de + a,
+    ini = t[de + a].ini
+    if re.match(r"[+-]\d", p.bruta[ini - 1:ini + 1]) and p.bruta[ini - 2:ini - 1] in ("", " "):
+        ini -= 1                                           # "+1"
+    return p.bruta[ini:t[de + b - 1].fim + (m.end() if m else 0)].strip().strip(",;:"), set(range(de + a,
                                                                       de + b))
 
 
@@ -1979,6 +1984,8 @@ def _texto(p: Pedido) -> dict | None:
         return R("completar", pergunta="Esse texto passou de 160 letras e não cabe na tela. Como fica mais curto?",
                  guardado=comeca + p.so_quando())
     fora = _sem_usados(p, usados)
+    if fora.re(r" (maiuscul\w+|caixa alta) "):
+        txt = txt.upper()
     cor, pos, tam, tarja = fora.cor(), _pos(fora), _tamanho(fora), fora.re(r" (tarja|fundo) ")
     campos = {"texto": txt, "estilo": "tarja" if tarja else "dinheiro" if re.match(r"\s*R\$", txt, re.I)
               and cor in (None, VERDE) else "contorno"}
@@ -2095,8 +2102,8 @@ def _escolher_item(p: Pedido, cand: list) -> list:
              # "apaga os textos"
              and p.t[k - 2].c in ("os", "as", "esses", "essas")) for k, t in enumerate(p.t) if k)
     if varios:
-        p.todo = p.todo or not (p.video or p.faixas or p.ponto)
-        if p.todo:
+        p.varios = p.todo or not (p.video or p.faixas or p.ponto)
+        if p.varios:
             return cand
     n = _ordinal(p)
     if n:                                                  # "o primeiro texto", "o último zoom": na ordem do vídeo
@@ -2123,7 +2130,7 @@ def _escolher_item(p: Pedido, cand: list) -> list:
                                      a, b, _p in onde):
                 perto.append(x)
         if len(perto) > 1 and varios:                      # "todos os textos do vídeo 1"
-            p.todo = True
+            p.varios = True
         if perto or p.tira and not p.isso:                 # disse onde e não tem ali: quem chama pergunta
             return perto
     x = next((x for q in (("selecionado", "ultimo") if p.isso else ("ultimo", "selecionado")) for x in cand
@@ -2178,9 +2185,64 @@ def _tirar_item(p: Pedido) -> dict | None:
                      f"{_final_item(ctx, x)}. Tirar esse?",
                      ops=[{"op": "item.apagar", "id": x["id"]}], ir_para={"video": x["video"], "s": x["inicio"]})
         return _qual(p, cand, lambda y: [{"op": "item.apagar", "id": y["id"]}], "Não achei esse. Qual eu tiro?")
-    if len(sel) > 1 and not (p.todo or p.re(r" (todos|todas|tudo) ")):
+    if len(sel) > 1 and not (p.todo or p.varios or p.re(r" (todos|todas|tudo) ")):
         return _qual(p, sel, lambda x: [{"op": "item.apagar", "id": x["id"]}], "Qual eu tiro?")
     return _apagar(p, sel)
+
+
+_MENOS = re.compile(r" (menos|exceto|fora|tirando|salvo|(e )?(deixa|deixar|deixando|fica|ficar) (so|somente|apenas)|"
+                    r"(e )?so (deixa|deixar|fica)) ")
+
+
+def _tirar_menos(frase: str, toks: list, ctx: dict) -> dict | None:
+    """"apaga tudo menos o meta batida", "tira os textos e deixa só o zoom": o que fica nunca entra na lista."""
+    cs = [(t.c or ".").replace(" ", "") for t in toks]
+    m = _MENOS.search(" " + " ".join(cs) + " ")
+    if not m or m.end() > len(" ".join(cs)):
+        return None
+    k = len((" " + " ".join(cs))[:m.start()].split())
+    j = k + len(m.group(0).split())
+    if not 0 < k < j < len(toks) or any(t.k in ("num", "tempo") for t in toks[j:j + 1]):
+        return None                                        # "menos 2 segundos"
+    esq = Pedido(*_ler(frase[:toks[k].ini].strip(" ,"), ctx), ctx, frase[:toks[k].ini].strip(" ,"))
+    dire = frase[toks[j].ini:]
+    muitos = {"tudo", "todos", "todas", "todo", "toda", "resto", "os", "as"} & set(cs[:k])
+    tudo = bool({"tudo", "todo", "toda", "resto"} & set(cs[:k])) and not esq.fortes() - {"video", "corte"}
+    marcado = bool(esq.faixas or esq.ponto or esq.isso)
+    if not esq.tira or not (muitos or marcado and "fora" not in m.group(0)):       # "joga fora o zoom" é só tirar
+        return None
+    if marcado:
+        return R("completar", pergunta="O que eu tiro? Diga de que tempo até que tempo, ou o nome do que sai.",
+                 guardado="tira …")
+    if (Pedido(*_ler(dire, ctx), ctx, dire).tem_quando) and (tudo or not esq.fortes() - {"video", "corte"}):
+        # "corta tudo menos de 1:00 a 1:10": fica só esse pedaço. Nunca corta o que era para ficar
+        r = _so_o_pedaco(_montar("deixa só " + dire, ctx)[0])
+        return r or R("completar", pergunta="O que fica no vídeo? Diga de que tempo até que tempo.",
+                      guardado="deixa só …")
+    cand = list(ctx["projeto"].get("itens") or []) if tudo else _candidatos(esq)[0]
+    if not cand:
+        return None
+    fica, resto_fica = set(), set()
+    for pedaco in re.split(r",| e ", dire):
+        q = Pedido(*_ler(pedaco.strip(), ctx), ctx, pedaco.strip())
+        achou = set() if q.tem_quando else {x["id"] for x in _candidatos(q)[0]}
+        fica |= achou
+        resto_fica |= set(q.objs) & {"musica", "legenda", "voz", "video"}
+        if not achou and not set(q.objs) & {"musica", "legenda", "voz", "video"} and (
+                tudo or q.tem_quando or not q.objs):
+            return R("completar", guardado="tira …", pergunta=f"Não achei {_q(pedaco.strip())} para deixar. O que eu "
+                     "tiro? Diga uma coisa de cada vez: os textos, os efeitos, os sons ou a música.")
+    sai = [x for x in cand if x["id"] not in fica]
+    ms = [x for x in ctx["projeto"].get("musicas") or [] if x.get("id")] if tudo and "musica" not in resto_fica else []
+    if not sai and not ms:
+        return R("info", "Não tem mais nada para tirar além disso. Não mexi em nada.")
+    if not tudo:
+        return _apagar(esq, sai)
+    nomes = [_nome_item(x) for x in sai] + ["a música"] * bool(ms)
+    lista = ", ".join(nomes[:-1]) + " e " + nomes[-1] if len(nomes) > 1 else nomes[0]
+    return R("confirmar", f"Tirar {lista}? Fica {dire.strip(' .!?')}. O vídeo e a legenda não mudam.",
+             ops=[{"op": "item.apagar", "id": x["id"]} for x in sai] + [{"op": "musica.apagar", "id": x["id"]}
+                                                                         for x in ms])
 
 
 def _apagar(p: Pedido, itens: list) -> dict:
@@ -2292,7 +2354,8 @@ def _mudar_um(p: Pedido, x: dict) -> tuple:
         if f:
             return [{"op": "item.mover", "id": x["id"], "video": x["video"], "inicio": float(x["inicio"]),
                      "fim": f["fim"]}], "fica até o fim da frase"
-    if p.dura and p.re(r" (mais|menos) | (pouco|pouca) tempo ") or p.dura and p.acao("aumentar", "diminuir"):
+    if p.dura and (p.re(r" (mais|menos) | (pouco|pouca) tempo ") or " por mais " in p.tudo) or (
+            p.dura and p.acao("aumentar", "diminuir")):
         dur = max(0.3, dur0 + p.dura * (-1 if p.re(r" menos ") or p.acao("diminuir") else 1))
     else:
         dur = 0.0
@@ -2484,7 +2547,7 @@ def _mudar_item(p: Pedido) -> dict | None:
                  opcoes=_amostras(lambda c: [{"op": "texto.mudar", "id": x["id"], "cor": c}]))
     if so_mais:
         return _mais(p, x)
-    if len(alvo) > 1 and not (p.todo or p.re(r" (todos|todas) ")):
+    if len(alvo) > 1 and not (p.todo or p.varios or p.re(r" (todos|todas) ")):
         return _qual(p, alvo, lambda y: _mudar(p, y)[0], "Qual deles?") if _mudar(p, x)[0] else None
     feitos = [_mudar(p, y) for y in alvo]
     ops = [o for f, _d in feitos for o in f]
@@ -2573,6 +2636,13 @@ def _efeito(p: Pedido) -> dict | None:
         return r if r and r["ops"] else R("nao_da", "Só faço zoom para perto. Se já houver um zoom, posso tirar.")
     if tipo in ("zoom", "tremor", "raiva") and _intensidade(p):
         campos["intensidade"] = _intensidade(p)
+    elif tipo in ("zoom", "tremor", "raiva") and re.search(
+            r" (bastante|muito|demais|pra valer|pra caramba|pra caraca) "
+            r"(?!(devagar|rapid|curt|long|lent|pouc|suav|lev))", p.S):
+        campos["intensidade"] = "forte"
+    calmo = tipo == "zoom" and p.re(r" (devagar\w*|lento|lenta|lentinho|lentamente|aos poucos) ")
+    if calmo:
+        campos["intensidade"] = "leve"
     if tipo == "congelar" and p.re(r" sem (perder|comer) "):
         campos["acrescenta"] = True
     if tipo == "replay":
@@ -2606,6 +2676,9 @@ def _efeito(p: Pedido) -> dict | None:
     lim = 0.0 if fica or tipo == "zoom" and p.faixas else float(N.EFEITOS[tipo]["max"])
     r = _colocar(p, fazer, NOME[tipo] + (" que fica" if fica else ""), dur, "fim" if tipo == "continua"
                     else "agulha", faixa_max=lim)
+    if calmo and r["tipo"] == "aplicado":
+        r["tipo"], r["resumo"] = "confirmar", "O zoom tem uma velocidade só, não dá para fazer devagar. Ponho um " \
+            f"{r['resumo'][:1].lower()}{r['resumo'][1:].rstrip('.').replace('oom', 'oom suave', 1)}?"
     if r["tipo"] == "aplicado" and tipo == "zoom" and p.ponto and p.ponto.get("nome") and (
             p.em() == "fala" and not re.search(r" (hora|momento|quando|parte) ", p.tudo)):
         # "zoom no painel": pode ser a coisa na tela, e não a hora em que ela é falada
@@ -3008,6 +3081,14 @@ def _volume(p: Pedido) -> dict | None:
     def fazer(o):
         o = o if o["fim"] - o["inicio"] > 0.01 else {**o, **A.janela(ctx, o["video"], o["inicio"], p.dura or 3.0)}
         return [{"op": "volume.definir", "video": o["video"], "inicio": o["inicio"], "fim": o["fim"], "ganho_db": db}]
+    tipo_dito = mudo and not any(t.k == "aspas" for t in p.t) and re.search(
+        r" (o|a|os|as|meu|minha|seu|esse|essa) "
+        r"(numero|telefone|endereco|preco|valor|nome|cpf|placa|senha)\b", " " + " ".join(
+            t.n for t in p.t if t.k == "pal") + " ") if p.em() in ("fala", "cena") else None
+    if tipo_dito:                                          # "muta quando falo o número": não é a palavra "número"
+        x = {"numero": "número", "endereco": "endereço", "preco": "preço"}.get(tipo_dito.group(2), tipo_dito.group(2))
+        return R("completar", pergunta=f"Qual {x}? Escreva como foi falado, ou pare ali e diga \"aqui\".",
+                 guardado="tira o som quando eu falar …", botoes=[_bt("aqui", "Usar onde o vídeo está parado")])
     if p.em() == "agulha" and not (p.faixas or p.dura):
         p.ponto, p.isso = None, p.isso or {"tipo": "isso"}
     if p.ponto and not p.faixas:
@@ -4254,6 +4335,11 @@ def _pergunta(p: Pedido, jeito: str) -> dict | None:
              + " Tudo o que você pede dá para desfazer.")
 
 
+_EM_TANTO = re.compile(r"(?i)\b((?:adiant|atras[ae]|antecip|aument|diminu|encurt|estic|along|empurr|pux)\w*\b[^,.;]*?) "
+                       r"(em|por|uns|umas) ((?:\d+|um|uma|dois|duas|tr[eê]s|quatro|cinco|seis|sete|oito|nove|dez|meio)"
+                       r"(?: segundos?| seg| s)\b)")
+
+
 def _interpretar(frase: str, ctx: dict, jeito: str = "") -> dict:
     if re.fullmatch(r"(?i)(n|nao|não|ai não|ah "
                     r"não)\s*[,.]+\s*(tira|apaga|remove|cancela|desfaz)(\s+(isso|ele|ela|essa?|a[ií]))*[.!]*", frase):
@@ -4261,6 +4347,7 @@ def _interpretar(frase: str, ctx: dict, jeito: str = "") -> dict:
     if re.fullmatch(r"(?i)(ok|sim|isso|t[aá]|pode|beleza)( ser)?[\s,]+(mas|s[oó] que) (mais|menos)[.!]*", frase):
         return R("completar", pergunta="O que eu mudo? Por exemplo: \"zoom mais fraco\" ou \"música mais baixa\".",
                  guardado="…")
+    frase = _EM_TANTO.sub(r"\1 \3", frase)                 # "adianta a buzina em dois segundos": é quanto, não onde
     curta = _RABO.sub("", frase)
     if curta != frase and any(t.c in V.ACAO or t.c in V.OBJETO for t in V.pedacos(curta, A.palavras_ditas(ctx))):
         frase = curta
@@ -4296,6 +4383,9 @@ def _interpretar(frase: str, ctx: dict, jeito: str = "") -> dict:
                  falou):
         return R("nao_da", "A música fica com um volume só do começo ao fim. Posso deixar ela toda mais alta ou mais "
                            "baixa.")
+    r = _tirar_menos(frase, toks, ctx)
+    if r:
+        return _guardar(_travar(r, ctx, jeito), frase, ctx)
     peds = _montar(frase, ctx)
     if len(peds[0].frase) < len(frase.strip(" .,!?")):    # foi dividida; mas pode ser um pedido só
         todo = Pedido(toks, [], ctx, frase)
@@ -4441,6 +4531,9 @@ def _continuar(guardado: dict, resposta: str, ctx: dict) -> dict:
     if r:
         return r
     lugar = _lugar(resposta, ctx)
+    if frase.endswith("eu falar …") and lugar != "aqui" and not re.search(
+            r"(?i)\d|minuto|segundo|come[cç]o|fim|final", limpa):       # "Qual número?" "quarenta e cinco"
+        return _inteira(frase.replace("…", f'"{limpa}"'), antes)
     if lugar:
         outra = _trocar_lugar(frase, lugar, ctx)
         if outra:                                          # "aqui" é onde o vídeo está AGORA
