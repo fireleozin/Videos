@@ -2390,6 +2390,7 @@ def trocar_pendencia(proj: dict, pid: str, resposta: dict, uid: str = "") -> dic
     x = _pendencia(novo, pid)
     _lembrar(novo, uid, x["n"])
     x["resposta"] = copy.deepcopy(resposta)
+    x.pop("so_botao", None)                 # pergunta nova: a primeira fala depois dela vale como resposta
     k = next((k for k, p in enumerate(novo["pedidos"]) if p["n"] == x["n"]), None)
     if k is not None:
         novo["pedidos"][k] = {**novo["pedidos"][k], "estado": _espera(resposta),
@@ -2433,6 +2434,17 @@ def atender(proj: dict, pid: str, ops: list, resumo: str = "", quando: str = "",
         novo["pedidos"][k] = ped
     _podar(novo)
     return {"projeto": novo, "pedido": ped, "recusadas": r["recusadas"], "avisos": r["avisos"]}
+
+
+def so_botao(proj: dict) -> dict | None:
+    """A pessoa disse outra coisa depois das perguntas abertas: daqui em diante elas só se respondem pelos botões do cartão. Um "ok"
+    dito mais tarde não confirma uma dúvida que ela já tinha deixado para trás. -> projeto, ou None se não havia pergunta."""
+    abertas = [x["id"] for x in proj.get("pendencias") or [] if (x.get("resposta") or {}).get("tipo") != "esperando" and not x.get("so_botao")]
+    if not abertas:
+        return None
+    novo = copiar(proj)
+    novo["pendencias"] = [{**x, "so_botao": True} if x["id"] in abertas else x for x in novo["pendencias"]]
+    return novo
 
 
 def dispensar(proj: dict, pid: str, uid: str = "") -> dict:
