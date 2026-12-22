@@ -669,7 +669,7 @@ async () => {        // responder-de-novo: "Deixei como estava." reabre a mesma 
 }),
 async () => {        // desfeito-icone: "Desfeito" não leva o certo verde
   const p = await t.editor({ rota: LIMPO }); await pedir(p, 'escreve UM aqui'); await ver('desfeito-icone: feito, certo verde', conversa(p).locator('[data-cartao] > svg.text-sucesso')); await botao(p, 'Desfazer').click(); await ver('desfeito-icone: desfeito, a seta cinza', conversa(p).locator('[data-cartao] > svg[class*="undo"].text-texto3')); t.conferir('desfeito-icone: sem certo verde', !(await conversa(p).locator('[data-cartao] > svg.text-sucesso').count()))
-  await botao(p, 'Refazer').click(); await ver('desfeito-icone: refeito, o certo volta', conversa(p).locator('[data-cartao] > svg.text-sucesso')); await p.context().close()
+  await p.waitForTimeout(600); await botao(p, 'Refazer').click(); await ver('desfeito-icone: refeito, o certo volta', conversa(p).locator('[data-cartao] > svg.text-sucesso')); await p.context().close()
 },
 async () => {        // teclado-desce: no celular, mandar tira o foco do campo; no PC, o foco fica
   const p = await t.editor({ rota: LIMPO, largura: 390, altura: 844, dedo: true }); await campo(p).tap(); await p.setViewportSize({ width: 390, height: 500 }); await p.waitForTimeout(250); await campo(p).fill('corta de 0:10 a 0:40'); await campo(p).press('Enter'); t.conferir('teclado-desce: o campo solta o foco', await campo(p).evaluate((e) => e !== document.activeElement)); await p.waitForTimeout(500)
