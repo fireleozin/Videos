@@ -1310,8 +1310,11 @@ def _cor_da(hexa: str) -> str:
     return n[:-1] + "a" if n.endswith("o") and n != "ciano" else n
 
 
+_CORES_OPCAO = [*V.AMOSTRAS[:4], *(x for x in [("Branco", "#FFFFFF")] if x not in V.AMOSTRAS[:4])]
+
+
 def _amostras(fazer) -> list:
-    return [{"id": f"o{n}", "rotulo": nome, "cor": c, "ops": fazer(c)} for n, (nome, c) in enumerate(V.AMOSTRAS[:4], 1)]
+    return [{"id": f"o{n}", "rotulo": nome, "cor": c, "ops": fazer(c)} for n, (nome, c) in enumerate(_CORES_OPCAO, 1)]
 
 
 _OUTRA_COR = r" (outra|muda\w*|troca\w*|mudar|trocar|troque|mude|qual) (a |de |essa )?cor |cor diferente"
@@ -2198,7 +2201,7 @@ def _sem_usados(p: Pedido, usados: set) -> Pedido:
 
 
 def _arroba(p: Pedido) -> dict | None:
-    k = next((k for k in p.ks if p.t[k].k == "arroba"), None)
+    k = next((k for k in p.ks if p.t[k].k == "arroba" and len(p.t[k].orig) > 1), None)
     txt = p.t[k].orig if k is not None and len(p.t[k].orig) > 1 else ""
     if p.tira or p.acao("publicar"):
         return None
@@ -2206,7 +2209,8 @@ def _arroba(p: Pedido) -> dict | None:
     from ..config import arroba_provisoria                 # quem já usava o app pode ter o provisório gravado
     if len(V.norma(txt)) < 2 or arroba_provisoria(txt):
         return R("completar", pergunta="Este canal ainda não tem @. Preencha nas Configurações do canal, ou me diga "
-                                       "agora: qual é o seu @?", guardado="escreve … " + ("no canto " if p.re(r" cant")
+                                       "agora: qual é o seu @?", guardado="escreve meu @ … " + ("no canto " if p.re(
+                                                   r" cant")
                                                                       else "") + p.so_quando())
     campos = {"texto": "@" + txt.lstrip("@"), "estilo": "contorno", **({"pos": _pos(p)} if _pos(p) else {}),
               **({"cor": p.cor()} if p.cor() else {})}
@@ -3225,13 +3229,13 @@ def _nivel(m: dict, d: int, p: Pedido) -> dict:
 
 def _musica_no_pedaco(p: Pedido, ms: list) -> dict:
     """"música só no fim", "música de 1:10 a 2:00": muda onde a música toca."""
-    ctx, tot = p.ctx, A.total(p.ctx)
+    ctx, tot, do_video = p.ctx, A.total(p.ctx), None
     if p.faixas:
         est, a, b = _intervalo(p.faixas[0], ctx)
         if a is None:
             return _sem_momento(est, p)
     elif p.video:
-        est, a, b, _ped = _onde(p)[0]
+        est, a, b, do_video = _onde(p)[0]
     else:
         est, occ = _momentos(p.ponto, ctx)
         if not occ:
@@ -3239,7 +3243,7 @@ def _musica_no_pedaco(p: Pedido, ms: list) -> dict:
         a, b = {"inicio": (0.0, min(20.0, tot)), "fim": (max(0.0, tot - 20.0), tot)}.get(p.em()) or (occ[0]["final"],
                                                                       tot)
         est = "ok" if est == "ok" and p.em() in ("tempo", "fala") else "duvida"
-    ped = A.faixa(ctx, a, b)
+    ped = do_video or A.faixa(ctx, a, b)
     if not ped:
         return _sem_momento("fora", p)
     x, u = ped[0], ped[-1]
@@ -5147,6 +5151,113 @@ def _ninguem_sabe(dita: str, lida: str, r: dict, ctx: dict) -> dict:
     return {**r, "partes": partes} if partes else conferencia.so_cartao(r, ctx)
 
 
+_DA_COISA = r"(cor|tamanho|letra|fundo|altura|fonte|estilo|lugar|posi[cç][aã]o|volume|velocidade|dura[cç][aã]o)"
+
+
+def _pronome(frase: str) -> "re.Match | None":
+    """"tira ela", "deixa só ele no começo", "a cor dela": o pronome é a coisa. "a parte que ela fala" não é.
+    Vale só quando a frase não diz antes, com nome, de que coisa fala."""
+    for m in re.finditer(r"(?i)\b(d?)(el[ea]s?)\b", frase):
+        antes = V.norma_frase(re.sub(r"(?i)\b(s[oó]|mais|com|tamb[eé]m|j[aá]|bem)\s*$", "", frase[:m.start()].rstrip()))
+        if frase[:m.start()].count('"') % 2 or any(V.OBJETO.get(w, "") not in (
+                "", "cor", "fundo", "volume", "velocidade", "corte", "video")
+                                                   for w in antes):
+            continue
+        if m.group(1) and re.search(r"(?i)\b" + _DA_COISA + r" $", frase[:m.start()]):
+            return m
+        if not m.group(1) and (not antes or set(antes) <= {"e", "agora", "nao", "quero"} or antes[-1] in V.ACAO
+                or antes[
+                -1] in ("quero", "some")) and not re.match(
+                        r"(?i) (fal|diz|diss|dig|cont|grit|ri\b|cai|cheg|aparec|t[aá] )", frase[
+                    m.end():]):
+            return m
+    return None
+
+
+def _familia(ctx: dict) -> tuple:
+    """De que coisa foi o último pedido: ("musica", None), ("legenda", None), ("som", None), ("corte", None),
+    ("item", item) ou ("", None)."""
+    peds = sorted((x for x in ctx["projeto"].get("pedidos") or [] if x.get("ops")), key=lambda x: x["n"])
+    ops = peds[-1]["ops"] if peds else []
+    nomes = {"musica" if str(o.get("op")).startswith("musica.") else "legenda" if str(o.get("chave") or o.get(
+        "op")).startswith("legenda.") else "som" if o.get("op") == "volume.definir" else "corte" if o.get("op") in (
+            "trecho.cortar", "fala.riscar") else "item" for o in ops}
+    if len(nomes) != 1:
+        return "", None
+    nome, alvo = next(iter(nomes)), _ultimo_alvo(ctx)
+    if nome != "item":
+        return nome, None
+    x = A.item(ctx, alvo[1]) if alvo and alvo[0] == "item" else None
+    return ("item", x) if x else ("", None)
+
+
+def _da_coisa(frase: str, ctx: dict) -> str:
+    """Logo depois de mexer na música ou na legenda, "ela" é a música ou a legenda: diz por extenso."""
+    # "tira o som do segundo vídeo", "e a legenda dele também": o mesmo que o pedido de antes fez
+    m = re.match(r"(?i)(?:e |agora )*((?:o|a|os|as) \w+(?: na tela)? (?:del[ea]|d[eo]ss[ea]|d[oa] .+?)) "
+            "tamb[eé]m[.!]*$", frase)
+    ult = K.valendo(ctx["projeto"])
+    if m and ult and ult[-1].get("ops") and all(_apaga_algo(o) or float(o.get("ganho_db") or 0) <= -50 for o in ult[
+                -1]["ops"]):
+        return f"tira {m.group(1)}"
+    m, nome = _pronome(frase), {"musica": "a música", "legenda": "a legenda"}.get(_familia(ctx)[0])
+    return f"{frase[:m.start()]}{m.group(1)}{nome}{frase[m.end():]}" if m and nome else frase
+
+
+def _so_na_coisa(dita: str, r: dict, ctx: dict) -> dict:
+    """"Ela" só mexe na coisa do último pedido. Cortar o vídeo e apagar duas coisas nunca nascem de "ela"."""
+    m = _pronome(dita)
+    ops = [o for x in r["partes"] or [r] for o in x["ops"] + [y for z in x["opcoes"] for y in z["ops"]]]
+    if not m or not ops:
+        return r
+    nome, x = _familia(ctx)
+    serve = {"musica": ("musica.", "item.ligar"), "legenda": ("legenda.",), "som": ("volume.",), "corte": (
+                "trecho.devolver",)}
+
+    def dela(o):
+        op = str(o.get("chave") or o.get("op"))
+        if nome == "item":
+            return o.get("id") == x["id"] or op.endswith(".inserir") and (o.get("tipo") or op.split(".")[0]) == x[
+                        "tipo"]
+        return not nome or op.startswith(serve[nome])
+    apaga = [o for o in ops if str(o.get("op")).endswith(".apagar")] if any(y["ops"] for y in r["partes"] or [
+                r]) else []
+    if nome == "legenda" and r["tipo"] == "aplicado" and any(o.get("chave") == "legenda.ligada" and not o.get(
+            "valor") for o in ops):                        # "apaga ela": a legenda do vídeo todo
+        return {**r, "tipo": "confirmar", "resumo": _virar_pergunta(r["resumo"])}
+    if not nome and any(isinstance(y, dict) for y in ctx["projeto"].get("pendencias") or []):
+        # o pedido de antes ainda espera resposta: "ele" pode ser aquele
+        r = _so_propor(r, ctx)
+    if all(map(dela, ops)) and len(apaga) < 2 and not any(o.get("op") in ("trecho.cortar", "fala.riscar") for o in ops):
+        return r
+    coisa = {"musica": "da música", "legenda": "da legenda", "som": "do som", "corte": "do corte"}.get(nome) or (
+        "d" + _nome_item(x) if x and re.match(r"[oa] ", _nome_item(x)) else "")
+    return R("completar", pergunta=f"Você fala {coisa}? Diga o que eu faço, com o nome da coisa." if coisa else
+             f"Não sei de que coisa é {_q(m.group(0))}. Diga o nome: a música, a legenda, o texto…", guardado={
+                 "frase": "…", **{c: ctx.get(c) for c in ("agulha", "selecionado", "ultimo")}})
+
+
+def _deixa_o_que_tirou(frase: str, ctx: dict) -> dict | None:
+    """"tira a legenda", "não, deixa a legenda": era para ficar. Desfaz o pedido que tirou."""
+    m = re.match(r"(?i)(?:n[aã]o|ah|opa|pera|calma|ops)(?: n[aã]o)?[, ]+(?:deixa|mant[eé]m|volta|quero) (?:s[oó] "
+            ")?(?:o|a|os|as) "
+                 r"(\w+)(?: mesmo| a[ií]| l[aá]| sim| como (?:tava|estava)| do jeito que (?:tava|estava))*[.!]*$",
+                             frase)
+    ult = K.valendo(ctx["projeto"])
+    if not m or not ult or not ult[-1].get("ops"):
+        return None
+    obj, ops = V.OBJETO.get(V.norma(m.group(1)), ""), ult[-1]["ops"]
+    tirou = {"musica" if o["op"] == "musica.apagar" else "legenda" if o["op"] == "legenda.esconder" and o.get(
+                "ligado", True) or o.get(
+        "chave") == "legenda.ligada" and not o.get("valor") else "som" if o["op"] == "volume.definir" and float(o.get(
+            "ganho_db") or 0) <= -50 else "" for o in ops}
+    if tirou != {obj} or not obj:
+        return None
+    return R("controle", f"Desfaço este pedido: {_q(str(ult[-1].get('resumo') or ult[-1].get('frase') or '').rstrip(
+                '.'))}.",
+             botoes=[{**_bt("desfazer", "Desfazer"), "n": ult[-1]["n"], "agora": True}])
+
+
 def _mais_tempo(frase: str, ctx: dict) -> dict | None:
     """"deixa por mais tempo na tela": o item que acabou de entrar dura mais."""
     m = re.match(r"(?i)(?:e |agora )?(?:deixa |fica |quero |mant[eé]m |aparece |segura )?(?:por |com |durar )?"
@@ -5182,7 +5293,7 @@ def _ate_onde(frase: str, ctx: dict) -> dict | None:
 
 
 def _de_outro_jeito(frase: str, ctx: dict) -> str:
-    frase = _dele(_do_ultimo(_fala_citada(frase), ctx), ctx)
+    frase = _dele(_do_ultimo(_da_coisa(_fala_citada(frase), ctx), ctx), ctx)
     # "bota palmas junto": no mesmo lugar do pedido de antes
     frase = re.sub(r"(?i)^((?:bot|coloc|p[oõ]e|toc|solt)\w* .+?)(?: ali| a[ií])? junt[oa](?: tamb[eé]m)?$",
                 r"\1 ali", frase)
@@ -5414,6 +5525,16 @@ def _sob_medida(frase: str, ctx: dict) -> dict | None:
     if m and 0 < int(m.group(1)) <= len(ordem) and len(ordem) > 1 and ctx["projeto"].get("musicas"):
         v = ordem[int(m.group(1)) - 1]
         ini = A.para_final(ctx, v, min(float(t["inicio"]) for t in ctx["projeto"]["trechos"] if t["video"] == v))
+        onde = [(m2, ordem.index(m2["video"]), len(ordem) - 1 if m2.get("inteiro") else ordem.index(m2.get(
+                "video_fim") or m2[
+            "video"])) for m2 in ctx["projeto"]["musicas"] if m2.get("video") in ordem and (
+                m2.get("video_fim") or m2["video"]) in ordem and m2.get("ligado", True)]
+        tocam = [x for x in onde if x[1] <= ordem.index(v) <= x[2]]
+        if onde and not tocam:
+            return R("info", f"No vídeo {ordem.index(v) + 1} já não toca música. Não mudei nada.")
+        if len(tocam) == 1 and tocam[0][1] == tocam[0][2]:
+            return R("confirmar", f"Tirar a música do vídeo {ordem.index(v) + 1}?", ops=[
+                {"op": "musica.apagar", "id": tocam[0][0]["id"]}])
         if v not in (ordem[0], ordem[-1]):
             return R("nao_da", "A música toca seguida, não dá para calar só no vídeo do meio. Posso deixar ela mais "
                     "baixa.")
@@ -5701,6 +5822,17 @@ def _contador(frase: str, n: str, ctx: dict) -> dict | None:
                     f"Contador até R$ {valor}", 2.4)
 
 
+def _da_pergunta(frase: str, ctx: dict) -> str:
+    """"Qual cor?" (da legenda) aberta, "deixa rosa mesmo": a cor é da legenda, não de um texto."""
+    abertas = [x for x in ctx["projeto"].get("pendencias") or [] if isinstance(x, dict) and isinstance(x.get(
+                "resposta"), dict)]
+    ops = [o for x in (abertas[-1]["resposta"].get("opcoes") or [] if abertas else []) for o in x.get("ops") or []]
+    m = re.match(r"(?i)(?:deixa|bota|p[oõ]e|coloca|quero|pode ser|usa)?\s*(?:de |em |a |o )?(" + _COR + r")"
+                 r"(?: mesmo| ent[aã]o| a[ií])*[.!]*$", frase)
+    return f"deixa a legenda {m.group(1)}" if m and ops and all(str(o.get("chave")).startswith(
+                "legenda.cor") for o in ops) else frase
+
+
 def _interpretar(frase: str, ctx: dict, jeito: str = "") -> dict:
     if re.fullmatch(r"(?i)(n|nao|não|ai não|ah não)\s*[,.]+\s*(tira|apaga|remove)\s+(ele|ela|ess[ea]).*", frase) and (
             A.item(ctx, ctx.get("ultimo"))) and not _acabou_de_entrar(ctx):
@@ -5712,6 +5844,10 @@ def _interpretar(frase: str, ctx: dict, jeito: str = "") -> dict:
     if re.fullmatch(r"(?i)(ok|sim|isso|t[aá]|pode|beleza)( ser)?[\s,]+(mas|s[oó] que) (mais|menos)[.!]*", frase):
         return R("completar", pergunta="O que eu mudo? Por exemplo: \"zoom mais fraco\" ou \"música mais baixa\".",
                  guardado="…")
+    r = _deixa_o_que_tirou(frase, ctx)
+    if r:
+        return r
+    frase = _da_pergunta(frase, ctx)
     frase = _EM_TANTO.sub(r"\1 \3", frase)                 # "adianta a buzina em dois segundos": é quanto, não onde
     frase = _de_outro_jeito(frase, ctx)
     if K.larga(frase) and "guardado" not in ctx and not V.norma(frase).startswith(("cancela", "pode")):
@@ -5834,8 +5970,8 @@ def _guardar(r: dict, frase: str, ctx: dict) -> dict:
 
 _DESISTE = re.compile(r"(n[aã]?o?|deixa|esquece|cancelar?|nada|nenhum[ao]?|para|n[aã]o quero|"
                       r"n[aã]o precisa)( pra l[aá]| quieto| assim| isso| a[ií]| mais| mano| n[aã]o)*")
-_NAO_SABE = re.compile(r"(eu )?(n[aã]o sei|sei l[aá]|pera[ií]?|espera( a[ií])?|calma|tanto faz|qualquer "
-                       r"(um|coisa)|sim|ok|t[aá]|pode|isso a[ií])( mano)?")
+_NAO_SABE = re.compile(r"(eu )?(n[aã]o sei|pera[ií]?|espera( a[ií])?|calma|"
+                       r"sim|ok|t[aá]|pode|isso a[ií])( mano)?")
 _SO_LUGAR = V.ENCHE | {"poe", "bota", "coloca", "marca", "deixa", "quero", "momento", "nesse", "ponto", "sim", "exato",
                        "bem", "por", "usa", "faz"}
 
@@ -5908,6 +6044,131 @@ def _aspecto(resposta: str, frase: str, ctx: dict) -> dict | None:
     return R("completar", pergunta=perg, guardado={
         "frase": frase if "…" in frase else frase + " …", **{c: ctx.get(c)
                                                              for c in ("agulha", "selecionado", "ultimo")}})
+
+
+_ESCREVE_DE_NOVO = "Escrevo isso ou deixo sem texto?"
+# palavra de quem fala com o app, e não de quem dita um texto
+_FALA_COM_O_APP = re.compile(
+        r" (deixa|ja|nao|nem|acho|ali|aqui|ai|la|tanto faz|pode|podia|qualquer|sei|talvez|voce|vc|app|escolhe|"
+                             r"decide|depende|tipo|alguma|algum|algo|coisa|mesmo|esse|essa|isso|aquele|aquela|precisa|melhor|sem|"
+                             r"depois|quando|quero|queria|igual|outro|outra|sim|ok|ta|hum|sera|tem|"
+                             r"ficou|gostei|video|texto|legenda) ")
+_CONVERSA = re.compile(
+        r" (ja|nao|nem|qualquer|tanto|deixa|precisa|nada|esquece|sei|melhor|talvez|depende|escolhe|decide|voce|vc|"
+                       r"gostei|bom|otimo|legal|obrigad[oa]|valeu|hum|sera) ")
+_TANTO_FAZ = re.compile(
+        r"((ah|ai|entao|por mim|pra mim|eu acho que|acho que) )*(tanto faz|pode ser|sei la|qualquer (um|uma|coisa)|"
+                        r"(o )?(que|qual) (voce|vc|ce|tu) (achar|quiser|preferir|escolher)( melhor)?|(voce|vc|ce) "
+                                "(que )?(escolhe|"
+                        r"decide|sabe)|voce que sabe|depende|talvez)( (mesmo|ai|entao|mano|pra mim|por mim))*")
+
+
+def _sobra(resposta: str, r: dict, ctx: dict) -> bool:
+    """Sobrou na resposta palavra que não é lugar, tempo, coisa conhecida nem o nome do que entrou? ("aqui tá lindo")"""
+    if re.match(r"(?i)(quando|na hora|no momento|onde|assim que|depois|antes|at[eé]|de |do |da |n[oa] )", resposta):
+        return False
+    ops = [o for x in r["partes"] or [r] for o in x["ops"] + [y for z in x["opcoes"] for y in z["ops"]]]
+    sabe = set(V.norma_frase(" ".join(str(o.get(c) or "") for o in ops for c in ("nome", "texto", "ref"))))
+    sabe |= set(V.norma_frase(" ".join(str(x.get("nome") or x.get("texto") or "") for c in ("itens", "videos",
+                "musicas")
+                                       for x in ctx["projeto"].get(c) or [])))
+    return any(len(w) > 2 and not re.search(r"\d", w) and w not in V.ENCHE | V.PRONOME | V.ARTIGO | sabe
+                and w not in V.ACAO
+               and w not in V.OBJETO and w not in V.REACAO and w not in V.CORES and w not in K.NUMEROS
+                           and w not in V.ORDINAIS
+               and w not in _DE_LUGAR and not A.ditas(ctx, w) for w in V.norma_frase(resposta))
+
+
+_DE_LUGAR = set("comeco inicio meio fim final comecinho finalzinho metade todo toda tudo inteiro inteira minuto "
+        "minutos segundo "
+                "segundos ate desde agora aqui ali antes depois hora parte pedaco momento quando embaixo cima baixo "
+                        "canto lado "
+                "esquerda direita topo maior menor alto baixa alta baixo mais menos rapido lento forte fraco so "
+                        "ultimo ultima "
+                "nesse nessa desse dessa naquele naquela ponto lugar primeiro primeira todas todos vezes vez grande "
+                        "pequeno pequena".split())
+
+
+def _como_estava(guardado: dict) -> dict:
+    """A resposta não respondeu a pergunta nem é um pedido inteiro: nada muda, e dá para responder de novo."""
+    return R("info", "Deixei como estava.", guardado=dict(guardado), botoes=[_bt("responder", "Responder de novo")])
+
+
+def _resposta_aberta(guardado: dict, resposta: str, ctx: dict) -> dict:
+    """Com pergunta aberta, o texto ou responde ESSA pergunta, ou é um pedido novo inteiro. O resto não mexe."""
+    limpa, dita = resposta.strip(" .!,?"), _limpar(guardado.get("frase"))
+    livre = bool(re.search(r"[\"“]", resposta)) or limpa.isupper() and len(limpa) > 1
+    if not dita:
+        return _continuar(guardado, resposta, ctx)
+    # "Qual é o seu @?": só serve um @, ou uma palavra só, com cartão
+    if dita.startswith("escreve meu @"):
+        escreve = {**guardado, "frase": dita.replace(" meu @", "", 1)}
+        m = re.fullmatch(r"(?:(?:o meu |meu |o )?(?:@|arroba|insta)? ?(?:[eé] )?)?@ ?([\w.]{2,})", limpa)
+        if m:
+            return _continuar(escreve, "@" + m.group(1), ctx)
+        if re.fullmatch(r"[\w.]{4,}", limpa) and not _FALA_COM_O_APP.search(f" {V.norma(limpa)} "):
+            return _so_propor(_continuar(escreve, "@" + limpa, ctx), ctx)
+        if not K.pedido_inteiro(resposta) and not K.ordem_depois(resposta):
+            return _como_estava(guardado)
+    if livre:
+        return _continuar(guardado, resposta, ctx)
+    ordem, texto = K.ordem_depois(resposta), K.pede_texto({"guardado": guardado})
+    # "esquece isso e bota um zoom em 1:20": pedido novo, com cartão
+    if ordem:
+        return {**_so_propor(_inteira(ordem, ctx), ctx), "conferido": True}
+    lugar = re.sub(r"(?i)^(?:n[aã]o,? )?(?:aqui|a[ií]|ali) n[aã]o[ ,.]+(?:[eé] )?|^n[aã]o[ ,.]+(?=(?:[eé] "
+            ")?(?:em|aos?|no|na|aqui) )",
+                   "", resposta)
+    if lugar != resposta and not texto and _lugar(lugar, ctx):
+        return _continuar(guardado, lugar, ctx)            # "aqui não, em 1:25": respondeu onde
+    n = " " + " ".join(V.norma_frase(resposta)) + " "
+    if texto and not K.recusa_o_texto(resposta) and (K.tem_recusa(resposta) or re.match(
+                r" (nao|nem|deixa|esquece|sem) ", n)):
+        return R("completar", pergunta=_ESCREVE_DE_NOVO, guardado=dict(guardado), botoes=[
+            _bt("exemplo", f'"escreve {_q(limpa)}"'), _bt("nao", "Deixar sem texto")])
+    if K.tem_recusa(resposta) or K.larga(resposta) or K.nega_a_pergunta(resposta) or _DESISTE.fullmatch(limpa.lower(
+                )) or re.match(
+            r" (nao|nem|deixa|esquece) ", n) and not K.pedido_inteiro(resposta) and not _NAO_SABE.fullmatch(
+                        limpa.lower()):
+        return _como_estava(guardado)
+    if _TANTO_FAZ.fullmatch(n.strip()):
+        return _como_estava(guardado)
+    if K.papo(resposta):
+        return _continuar(guardado, resposta, ctx)
+    toks = V.pedacos(resposta, A.palavras_ditas(ctx))
+    inteiro = K.pedido_inteiro(resposta) or bool(toks) and not texto and (toks[0].c in V.OBJETO or bool(
+        V.REACAO.get(toks[0].c))) and len(n.split()) > 1
+    if not inteiro and not texto and _CONVERSA.search(n) and not re.match(
+                r" (quando|na hora|no momento|onde|assim que) ", n):
+        return _como_estava(guardado)
+    if not inteiro and not texto and toks and toks[0].c in V.ACAO and not _lugar(resposta, ctx):
+        return _como_estava(guardado)                      # "tira ela", "bota": nem respondeu, nem é um pedido inteiro
+    r = _continuar(guardado, resposta, ctx)
+    if K.papo(resposta) or _NAO_SABE.fullmatch(limpa.lower()):
+        return r
+    if texto and not any(o["op"] == "texto.inserir" for x in r["partes"] or [r] for o in x["ops"]):
+        return r                                           # "legenda maior": é outro pedido
+    # na dúvida, mostra como vai aparecer
+    if texto and not inteiro and (_FALA_COM_O_APP.search(n) or toks and toks[0].c in V.ACAO):
+        return _so_propor(r, ctx)
+    if inteiro:
+        return r
+    if r["tipo"] in ("nao_sei", "nao_da") or r["tipo"] == "info" and not r["botoes"]:
+        return _como_estava(guardado)
+    if texto:
+        return r
+    if any(x["ops"] or x["opcoes"] for x in r["partes"] or [r]) and _sobra(resposta, r, ctx):
+        return _como_estava(guardado)
+    if r["tipo"] == "completar" and not re.search(r"\d", resposta) and not _lugar(resposta, ctx) and r[
+            "pergunta"] == _interpretar(dita.replace("…", "").strip(), ctx)["pergunta"]:
+        return _como_estava(guardado)                      # a mesma pergunta outra vez: a resposta não serviu
+    return {**r, "so_clara": True}
+
+
+def _so_propor(r: dict, ctx: dict) -> dict:
+    from . import conferencia
+    return {**r, "partes": [conferencia.so_cartao(x, ctx) for x in r["partes"]]} if r["partes"] else {
+        **conferencia.so_cartao(r, ctx), **({"lida": r["lida"]} if "lida" in r else {})}
 
 
 def _continuar(guardado: dict, resposta: str, ctx: dict) -> dict:
@@ -6010,6 +6271,8 @@ def interpretar(frase: str, ctx: dict) -> dict:
     if len(str(frase or "")) > MAX_FRASE:
         return _nao_sei(ctx, "", "Esse pedido ficou comprido demais. Mande uma coisa de cada vez. Por exemplo:")
     frase = _limpar(frase)
+    if not isinstance(guardado, dict) and re.match(r"(?i)(ah,? |n[aã]o,? )?(esquece|deixa( isso| pra l[aá]|,))", frase):
+        frase = K.ordem_depois(frase) or frase             # "esquece isso e bota um zoom em 1:20": só o pedido novo
     ctx = {k: v for k, v in ctx.items() if k != "guardado"}
     alvo = _ultimo_alvo(ctx)
     # "ele" é o do último pedido, não o que a tela lembrava
@@ -6021,12 +6284,20 @@ def interpretar(frase: str, ctx: dict) -> dict:
         if not re.search(r"\w", frase) and not any(c in V.EMOJI_NOME for c in frase):
             return _nao_sei(ctx)
         frase = _corrigida(frase)
-        r = _continuar(guardado, frase, ctx) if isinstance(guardado, dict) else _interpretar(frase, ctx)
+        r = _resposta_aberta(guardado, frase, ctx) if isinstance(guardado, dict) else _interpretar(frase, ctx)
+        clara, _c = r.pop("so_clara", False), r.pop("conferido", None)
+        antes = r["tipo"]
         r = _com_caminhos(frase, r, ctx)
         dita = r.pop("lida", frase)
         lida = _de_outro_jeito(dita, ctx)
         r = _freio(dita, _apagar_junto(frase, _conferir(lida, r, ctx), ctx), ctx)
-        r = _ninguem_sabe(dita, lida, r, ctx)
+        if re.match(r"Tirar a música do vídeo \d", r["resumo"]):    # já se viu que ela só toca ali
+            r["resumo"] = re.sub(r"[.?] Isso vale para todos os vídeos.*$", "?", r["resumo"])
+        r = _so_na_coisa(dita, _ninguem_sabe(dita, lida, r, ctx), ctx)
+        r = _so_na_coisa(frase, r, ctx) if isinstance(guardado, dict) else r
+        if clara and antes == "aplicado" and r["tipo"] == "confirmar" and re.search(r"Não (entendi|ouvi|sei se é)", r[
+                "resumo"]):
+            return _como_estava(guardado)                  # sobrou palavra sem explicação: não respondeu com clareza
         if isinstance(guardado, dict) and K.tem_recusa(frase):   # freio na saída: recusa não apaga nada direto
             from . import conferencia
             r = {**r, "partes": [conferencia.so_cartao(x, ctx, True) for x in r["partes"]]} if r[

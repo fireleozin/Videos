@@ -2870,7 +2870,7 @@ def _conversa(ctx, *frases):
     ("receita", ("treme em 0:40", "tira ele"), "aplicado", {"op": "item.apagar", "id": "i90"}),
     ("receita", ("abaixa a música", "zoom em 0:30", "mais forte"), "aplicado", {"op": "efeito.mudar",
                 "intensidade": "forte"}),
-    ("motorista", ("corta de 1:00 a 1:05", "deixa ela mais baixa"), "confirmar", {"id": "i4"}),
+    ("motorista", ("corta de 1:00 a 1:05", "deixa ela mais baixa"), "completar", None),
     ("motorista", ("corta de 1:00 a 1:05", "mais"), "completar", None),
     ("doce", ("acelera de 2:10 a 2:20", "do 2:05 ao 2:50"), "aplicado", {"op": "item.mover", "inicio": 5, "fim": 50}),
     ("loja", ("Quando eu falar da mais vendida, escreva", "A QUERIDINHA"), "aplicado", {"texto": "A QUERIDINHA",
@@ -3452,6 +3452,12 @@ reforma | acelera o segundo vídeo > escreve NA ESTRADA no começo dele | video=
 reforma | acelera o segundo vídeo > zoom no início desse vídeo | video=V2 inicio=0.0
 reforma | escreve OI em 1:00 > bota um zoom no começo dele | video=V1 inicio=60.0
 festa | bota uma risada quando eu falar tira a música | -
+reforma | escreve > deixa, já tem o do sítio | -
+reforma | bota um som > não precisa, já tem som ali | -
+reforma | bota música > não precisa, já tem música | -
+reforma | abaixa a música > tira ela do segundo vídeo | op=musica.mudar
+reforma | legenda maior > muda a cor dela pra branco | chave=legenda.cor
+reforma | tira o som do segundo vídeo > sim > e a legenda dele também | op=legenda.esconder video=V2
 """.strip().split("\n")
 
 
@@ -3548,3 +3554,94 @@ def test_canal_sem_arroba_pede_para_preencher(arroba, com_conferencia):
     assert I.completar(r["guardado"], "@novonome", c)["ops"][0]["texto"] == "@novonome"
     r = I.interpretar("coloca meu arroba", {**c, "opcoes_canal": {"arroba": "@novonome"}})
     assert r["tipo"] == "aplicado" and r["ops"][0]["texto"] == "@novonome"
+
+
+NAO_RESPONDE = """deixa|não precisa|esquece|melhor não|já tem|já tem X|deixa, já tem X|não precisa, já tem X|não precisa, já tem X ali|
+já tem X nesse vídeo|já botei|já coloquei X|esse vídeo já tem X|acho que já tem|acho que já tem X|não, já tem|não, já tem X|
+não, já tem X no começo|deixa, já tá bom|já tá bom|já tá bom assim|tá bom assim, já tem X|esquece, já tem X|esquece isso|
+melhor não, já tem X|deixa pra lá|deixa quieto, já tem X|ah, já tem X|opa, já tinha X|não precisa, o X já tá ali|não precisa mais|
+não quero mais|não quero X|sem X|melhor sem X|prefiro sem X|nada de X|não precisa de X não|precisa não, já tem X|quero não|
+hum, melhor não|deixa, o X que tem tá ótimo|não, deixa o X que já tem|não, o X tá bom|não, gostei do X que tá|não precisa trocar o X|
+não tira o X|não mexe no X|deixa o X como tá|deixa o X quieto|não, pode deixar|não bota nada|não, obrigado|valeu, já tem X|
+já vi que tem X, deixa|não, esse X já serve|desisti, já tem X|cancela, já tem X|tanto faz|qualquer um|sei lá|você escolhe|
+o que você achar melhor|deixa já tem o do sítio|não precisa já tem música|esquece já tem som ali"""
+
+
+@pytest.mark.parametrize("pergunta, coisa", [
+    ("escreve", "texto"), ("bota um som", "som"), ("bota música", "música"), ("muta uma parte", "som"),
+    ("bota um zoom quando eu falar", "zoom"), ("tira o texto", "texto"), ("muda a cor da legenda", "legenda"),
+    ("coloca meu arroba", "arroba")])
+def test_o_que_nao_responde_a_pergunta_nunca_mexe(pergunta, coisa, com_conferencia):
+    r, frases = _q(pergunta), [x.strip().replace("X", coisa) for x in NAO_RESPONDE.split("|")]
+    assert r["tipo"] in ("completar", "escolher") and len(frases) >= 60
+    for f in frases:
+        op = K.responder_pendencia(r, f)
+        assert op in (None, {"opcao": "nao"}), (f, op)
+        if op is None:
+            x = I.completar(r["guardado"], f, CTX["reforma"]) if r["guardado"] else I.interpretar(f, CTX["reforma"])
+            assert not [o for y in x["partes"] or [x] for o in y["ops"] + y["opcoes"]], (f, x)
+
+
+def test_nao_respondeu_deixa_como_estava_e_da_para_responder_de_novo(com_conferencia):
+    r = I.completar(_q("bota um som")["guardado"], "tanto faz", CTX["reforma"])
+    assert r["tipo"] == "info" and r["resumo"] == "Deixei como estava." and r["guardado"]["frase"].endswith("…")
+    assert r["botoes"] == [{"id": "responder", "rotulo": "Responder de novo"}]
+
+
+@pytest.mark.parametrize("texto, tipo", [
+    ('"não quero"', "aplicado"), ("NÃO PARA", "aplicado"), ("bora trabalhar", "aplicado"), ("não para", "completar"),
+    ("sem medo", "completar"), ("aqui tá lindo", "confirmar"), ("legenda maior", "confirmar")])
+def test_o_que_eu_escrevo(texto, tipo, com_conferencia):
+    g = _q("escreve")["guardado"]
+    assert K.responder_pendencia(_q("escreve"), texto) is None
+    r = I.completar(g, texto, CTX["reforma"])
+    assert r["tipo"] == tipo, r
+    if tipo == "completar":
+        assert r["pergunta"] == "Escrevo isso ou deixo sem texto?" and [b["id"] for b in r["botoes"]][:2] == ["exemplo", "nao"]
+
+
+def test_pedido_novo_depois_da_recusa_vai_com_cartao(com_conferencia):
+    for q in ("escreve", "bota um som", "bota música"):
+        r = I.completar(_q(q)["guardado"], "esquece isso e bota um zoom em 1:20", CTX["reforma"])
+        assert r["tipo"] == "confirmar" and r["ops"][0]["tipo"] == "zoom" and r["ops"][0]["inicio"] == 80.0, r
+
+
+DELA = ("tira ela", "tira ele do segundo vídeo", "muda a cor dela pra branco", "deixa ela só no primeiro vídeo", "deixa ele maior",
+        "aumenta ela", "corta ele", "apaga ela dessa parte", "muda ela pra 2:00", "deixa ele por 5 segundos", "tira elas",
+        "corta ela do primeiro vídeo", "deixa ela em azul", "agora tira ele de 2:00 a 2:30", "e no segundo vídeo tira ela")
+
+
+@pytest.mark.parametrize("antes, familia", [
+    ("abaixa a música", ("musica.",)), ("legenda maior", ("legenda.",)), ("tira o som do segundo vídeo > sim", ("volume.",)),
+    ("escreve OI em 1:00", "i90"), ("bota um zoom em 5:00", "i90"), ("tira de 1:00 a 1:10 > sim", ("trecho.devolver",))])
+def test_ela_e_a_coisa_do_ultimo_pedido_e_nunca_corta(antes, familia, com_conferencia):
+    for f in DELA:
+        r, _c = _conversa("reforma", *antes.split(" > "), f)
+        ops = [o for x in r["partes"] or [r] for o in x["ops"] + [y for z in x["opcoes"] for y in z["ops"]]]
+        assert not [o for o in ops if o["op"] in ("trecho.cortar", "fala.riscar")], (f, ops)
+        assert sum(o["op"].endswith(".apagar") for o in ops) < 2, (f, ops)
+        for o in ops:
+            assert o.get("id") == familia if isinstance(familia, str) else str(o.get("chave") or o["op"]).startswith(familia), (f, o)
+
+
+@pytest.mark.parametrize("tira, fica", [("tira a legenda", "não, deixa a legenda"), ("tira a música", "não, deixa a música"),
+                                        ("tira a legenda do segundo vídeo", "não, volta a legenda")])
+def test_nao_deixa_a_coisa_desfaz_o_que_tirou(tira, fica, com_conferencia):
+    r, _c = _conversa("reforma", tira, fica)
+    assert r["tipo"] == "controle" and r["botoes"][0]["n"] == 90 and r["botoes"][0]["agora"]
+
+
+def test_cor_da_legenda_respondida_do_jeito_dela(com_conferencia):
+    r = _q("muda a cor da legenda")
+    op = K.responder_pendencia(r, "deixa branca mesmo")["opcao"]
+    assert next(o for o in r["opcoes"] if o["id"] == op)["ops"][0]["valor"] == "#FFFFFF"
+    proj = {**CTX["reforma"]["projeto"], "pendencias": [{"id": "p1", "n": 1, "resposta": r}]}
+    x = I.interpretar("deixa laranja mesmo", {**CTX["reforma"], "projeto": proj})
+    assert [o["chave"] for o in x["ops"]] == ["legenda.cor"], x
+
+
+def test_musica_que_so_toca_num_video(com_conferencia):
+    r, _c = _conversa("reforma", "abaixa a música", "tira ela do segundo vídeo")
+    assert r["tipo"] == "info" and "não toca música" in r["resumo"]
+    r, _c = _conversa("reforma", "abaixa a música", "tira ela do primeiro vídeo")
+    assert r["tipo"] == "confirmar" and [o["op"] for o in r["ops"]] == ["musica.apagar"]

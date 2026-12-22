@@ -72,8 +72,14 @@ def _qual_opcao(ws: list, texto: str, resposta: dict) -> str | None:
     if t is not None:
         perto = [o["id"] for o in ops if isinstance(o.get("final"), (int, float)) and abs(o["final"] - t) < 1.01]
         return perto[0] if len(perto) == 1 else None
+    cores = {V.CORES[w] for w in ws if w in V.CORES}       # "deixa branca mesmo"
+    da_cor = [o["id"] for o in ops if o.get("cor") in cores]
+    if len(cores) == len(da_cor) == 1 and all(w in V.CORES or w in V.ENCHE or w in _ENFEITE or w in (
+            "deixa", "bota", "poe", "coloca", "usa", "cor") for w in ws):
+        return da_cor[0]
+    # não é escolha: nada muda sem a pessoa dizer qual
     if frase in ("qualquer uma", "qualquer um", "tanto faz"):
-        return ids[0]
+        return None
     lig = {"o", "a", "os", "as", "do", "da", "de", "opcao", "numero", "na", "no", "ser", "foi", "que", "tem", "fala",
            "aquele", "aquela", "um", "uma", "vez", "essa", "esse", "em", "com", "pra", "eh"} | _ENFEITE
     if resposta.get("tipo") == "baixar":                   # "pode baixar" com várias: não diz qual
@@ -153,17 +159,97 @@ def _partes(texto: str) -> list:
     return [p for p in (" ".join(V.norma_frase(x)) for x in _CORTA_FRASE.split(texto)) if p]
 
 
+# "já tem música", "aqui já botei": a pessoa explica por que não precisa
+_JA = re.compile(r"(?!.*\b(quando|onde|hora)\b).*\bja "
+        r"(tem|tinha|esta|ta|chega|basta|bot\w+|coloq\w+|pus|fiz|escrevi|vi|foi|era|deu)\b.*")
+
+
+def _e_recusa(p: str) -> bool:
+    return p == "deixa" or bool(_RECUSA.fullmatch(p) or _RECUSA_MAIS.fullmatch(p) or _JA.fullmatch(p))
+
+
+def _e_fala(texto: str) -> bool:
+    """Pergunta, texto entre aspas ou em maiúsculas não são recusa."""
+    return "?" not in texto and not re.search(r"[\"“]", texto) and not texto.strip(" .!").isupper()
+
+
 def tem_recusa(texto: str) -> bool:
-    """Alguma parte da frase recusa? ("deixa, …", "não precisa", "sem música", "esquece isso e …")"""
-    if "?" in texto or re.search(r"[\"“]", texto) or texto.strip(" .!").isupper():
+    """Alguma parte da frase recusa? ("deixa, …", "não precisa", "sem música", "já tem", "esquece isso e …")"""
+    return _e_fala(texto) and any(map(_e_recusa, _partes(texto)))
+
+
+# o que sobra depois da recusa e ainda escolhe alguma coisa: "não, a segunda", "não quero esse, quero o DEPOIS"
+_AINDA_ESCOLHE = re.compile(
+        r".*\b(\d+|primeir[oa]|segund[oa]|terceir[oa]|quart[oa]|ultim[oa]|outr[oa]|tod[oa]s|" + "|".join(
+    sorted(map(re.escape, V.CORES))) + r")\b.*|(eu )?(quero|prefiro) .+")
+
+
+def ordem_depois(texto: str) -> str:
+    """O pedido novo que vem DEPOIS da recusa, com verbo e coisa claros: "esquece isso e bota um zoom em 1:20"."""
+    if not tem_recusa(texto):
+        return ""
+    ini, recusou = 0, False
+    for m in list(re.finditer(r"[,.;!…]+(?!\d)|\s+(?:mas|s[oó] que|por[eé]m|e|ent[aã]o)\s+", texto, re.I)) + [None]:
+        parte = texto[ini:m.start() if m else len(texto)]
+        ws = [w for w in V.norma_frase(parte) if w not in ("e", "entao", "agora", "ai", "so", "mas")]
+        if recusou and pedido_inteiro(re.sub(r"(?i)^(\s*(e|ent[aã]o|agora|a[ií]|s[oó]|mas)\s+)+", "", parte)):
+            return re.sub(r"(?i)^(\s*(e|ent[aã]o|mas|a[ií])\s+)+", "", texto[ini:]).strip()
+        recusou = recusou or bool(ws) and (_e_recusa(" ".join(ws)) or ws[0] in ("nao", "deixa", "esquece"))
+        ini = m.end() if m else ini
+    return ""
+
+
+_SEM_COISA = V.ENCHE | V.PRONOME | V.ARTIGO | {"nada", "nao", "nem", "isso", "isto", "assim", "aqui", "ali", "la",
+        "ai", "quieto",
+                                              "mesmo", "agora", "qualquer", "coisa", "algo", "dele", "dela", "deles"}
+
+
+def pedido_inteiro(texto: str) -> bool:
+    """Verbo de ação na frente e uma coisa própria depois ("bota um zoom", "tira a música"). "tira ela", "deixa" não."""
+    ws = V.norma_frase(texto)
+    while ws and ws[0] not in V.ACAO and ws[0] in V.ENCHE | {"quero", "queria", "pode"}:
+        ws.pop(0)
+    if not ws or ws[0] not in V.ACAO:
         return False
-    return any(p == "deixa" or _RECUSA.fullmatch(p) or _RECUSA_MAIS.fullmatch(p) for p in _partes(texto))
+    coisas = [w for w in ws[1:] if w not in _SEM_COISA]
+    # "deixa a legenda amarela" muda; "deixa a legenda" não
+    if V.ACAO[ws[0]] == "deixar" and ws[0].startswith("deix"):
+        return len(coisas) > 1 or bool(coisas) and bool(set(ws) & {"mais", "menos", "sem"})
+    return bool(coisas or re.search(r"[A-ZÀ-Ú]{2}|[\"“]", texto))              # "escreve OI"
 
 
 def recusa(texto: str) -> bool:
-    """A resposta só recusa, sem outro pedido claro: "deixa, não precisa de música", "não quero…", "melhor sem"."""
-    return tem_recusa(texto) and all((_SO_ENCHE.fullmatch(p) or _RECUSA.fullmatch(p) or _RECUSA_MAIS.fullmatch(
-        p)) and not _tem_ordem(p) for p in _partes(texto))
+    """A resposta só recusa, sem outro pedido claro: "deixa, não precisa de música", "não precisa, já tem som ali"."""
+    if not tem_recusa(texto) or ordem_depois(texto):
+        return False
+    return not any(_AINDA_ESCOLHE.fullmatch(p) for p in _partes(texto) if not _e_recusa(p)) and not any(
+        map(_tem_ordem, _partes(texto)))
+
+
+_DE_RECUSAR = _SEM_COISA | set(V.OBJETO) | set(V.ACAO) | set(
+    "sem precisa preciso quero queria quer querer vou vai deixa esquece desisti desisto cancela melhor pensando bem "
+            "verdade "
+    "obrigado obrigada valeu dispenso questao faz ja tem mais mim acho carece nenhum nenhuma quieto pra bom otimo "
+            "hoje texto "
+    "mexer mexe disso nisso dessa desse titulos textos frase titulo lado paz mao larga cima enquanto tava gostei "
+            "hum faz falta".split())
+
+
+def pede_texto(resposta) -> bool:
+    """A pergunta aberta é "O que eu escrevo?"?"""
+    g = resposta.get("guardado") if isinstance(resposta, dict) else None
+    return bool(re.match(r"(escreve|titulo) …", str((g or {}).get("frase") or "")))
+
+
+def recusa_o_texto(texto: str) -> bool:
+    """Com "O que eu escrevo?" aberta: só recusa ("não precisa de texto", "deixa, já tem o do sítio"), ou pode ser o
+    próprio texto ("não para", "sem medo")?"""
+    ps = _partes(texto)
+    if not _e_fala(texto) or not ps or re.match(r"nao para\b", ps[0]):
+        return False
+    return ps[0] in ("deixa", "esquece", "desisti", "cancela", "melhor nao", "nao precisa", "nem precisa",
+                "nao quero") or all(
+        w in _DE_RECUSAR for p in ps for w in p.split())
 
 
 def larga(texto: str) -> bool:
@@ -171,14 +257,30 @@ def larga(texto: str) -> bool:
     n = re.sub(r" (ta|esta|ficou|tava) (bom|otimo|legal|certo|show|boa)( assim)?$", "", " ".join(V.norma_frase(texto)))
     if n in ("melhor sem", "deixa sem", "fica sem"):
         return True
-    return "?" not in texto and not texto.strip(" .!").isupper() and n != "pode deixar" and bool(
+    return _e_fala(texto) and n != "pode deixar" and bool(
         _LARGA.fullmatch(n) or _ASSIM.fullmatch(n))
 
 
 _GESTO = re.compile("[👍👌✅👎❌][\U0001F3FB-\U0001F3FF\uFE0F]?")
 
 
+# "não, o flash tá bom": gostou do que já tem
+_TA_BOM = re.compile(
+        r"(nao|nem|deixa|ah) .*\b(gostei|serve|(ta|esta|ficou) (\w+ "
+                r")?(bom|boa|otim[oa]|cert[oa]|legal|lind[oa]))\b(?! mas)")
+
+
 def responder_pendencia(resposta: dict, texto: str, ctx: dict | None = None) -> dict | None:
+    """A resposta a um cartão aberto. Recusa que não escolheu nada nem pediu outra coisa sempre fecha."""
+    r = _responder(resposta, texto)
+    if r is None and isinstance(resposta, dict) and isinstance(texto, str) and len(texto) <= 200 and not pede_texto(
+            resposta) and (tem_recusa(texto) or _TA_BOM.match(" ".join(V.norma_frase(texto)))) and not ordem_depois(
+                        texto):
+        return {"opcao": "nao"}
+    return r
+
+
+def _responder(resposta: dict, texto: str) -> dict | None:
     """O que a pessoa respondeu a um cartão aberto: {"opcao": "aplicar" | "nao" | "todas" | "o1"…}. None = não é
     resposta a este cartão (pedido novo, ou não dá para ter certeza). "pode?" pergunta, não confirma."""
     if not isinstance(resposta, dict) or not isinstance(texto, str) or len(texto) > 200:
@@ -189,7 +291,11 @@ def responder_pendencia(resposta: dict, texto: str, ctx: dict | None = None) -> 
         o.get("ops") or [], list) else []} for o in resposta["opcoes"]]
     texto = _GESTO.sub(lambda m: " sim " if m.group()[0] in "👍👌✅" else " nao ", texto)
     ws, tipo = palavras(texto), resposta.get("tipo")
-    if larga(texto) or recusa(texto) or tipo == "completar" and nega_a_pergunta(texto) or " ".join(V.norma_frase(
+    if pede_texto(resposta) and not _e_fala(texto):        # "O que eu escrevo?" "\"não quero\"": é o texto
+        return None
+    escreve = pede_texto(resposta)
+    if (larga(texto) or recusa(texto)) and (not escreve or recusa_o_texto(
+                texto)) or tipo == "completar" and nega_a_pergunta(texto) or " ".join(V.norma_frase(
                 texto)) == "pode deixar":
         return {"opcao": "nao"}
     if re.fullmatch(r"(nao (era|eh|e|foi|quero) (bem )?(isso|esse|essa|assim)( nao)?|errado|ta errado|nada a ver|"
