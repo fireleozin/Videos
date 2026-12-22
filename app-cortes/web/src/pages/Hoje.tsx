@@ -31,7 +31,7 @@ import { CartaoMeta } from '../components/CartaoMeta'
 import { ChecklistPrimeirosPassos } from '../components/ChecklistPrimeirosPassos'
 import { ComoGravar, LinkComoGravar } from '../components/AjudaTelas'
 import { BotaoCelularDia } from '../components/EnviarCelular'
-import { ehProvisorio } from '../components/PreviaCelular'
+import { semArroba, semNome } from '../components/PreviaCelular'
 import { BotaoAvisoPostagem, CartaoEstoque, EspacoEmDias, LembreteDaHora, LembreteResultados } from '../components/Agendamento'
 
 const chave = (c: CorteBiblioteca) => chaveVideo(c)
@@ -159,9 +159,11 @@ export default function Hoje() {
     if (experienteLembrado === null && lotes.dados) setExperienteLembrado(experienteAgora)
   }, [lotes.dados]) // eslint-disable-line react-hooks/exhaustive-deps
   const experiente = experienteLembrado ?? experienteAgora
+  const faltaNoCanal = [semArroba(identPadrao?.arroba ?? config?.arroba) && 'o @', !experiente && pp && !pp.tem_foto && 'a foto'].filter(Boolean).join(' e ')
   const passos = config && lotes.dados && cortes.dados ? [
-    { id: 'nome', titulo: 'Conferir o nome e a foto do canal', feito: !ehProvisorio(identPadrao?.nome ?? config.nome_canal, identPadrao?.arroba ?? config.arroba) && (!!pp?.tem_foto || experiente),
-      para: '/configuracoes?aba=canal#canal', acao: 'Conferir' },
+    // 1.7.4: basta o nome; o @ e a foto são opcionais (sem foto à mão, este passo nunca terminava)
+    { id: 'nome', titulo: 'Conferir o nome e a foto do canal', dica: 'Só o nome é preciso. O @ e a foto são opcionais.', feito: !semNome(identPadrao?.nome ?? config.nome_canal),
+      opcional: faltaNoCanal && `${faltaNoCanal} do canal`, para: '/configuracoes?aba=canal#canal', acao: 'Conferir' },
     ...(!experiente ? [
       { id: 'pacote', titulo: 'Importar o pacote do canal', dica: 'Se recebeu um arquivo do canal (regras, estilo, referências).', feito: !!pp?.pacote_importado,
         para: '/configuracoes?aba=canal#pacote', acao: 'Importar', pulavel: true },

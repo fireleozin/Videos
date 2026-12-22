@@ -7,8 +7,9 @@ import { ESTILOS_LEGENDA_NOVOS, LegendaNova } from './LegendaPrevia'
 import type { ElementoTela, Plataforma } from './SobreposicaoZonas'
 
 /** Nome e @ ainda são os provisórios do app ("SEU CANAL", "@seucanal"), ou estão vazios. */
-export const ehProvisorio = (nome?: string, arroba?: string) =>
-  !nome?.trim() || /^seu canal$/i.test(nome.trim()) || !arroba?.trim() || /^@?seucanal$/i.test(arroba.trim())
+export const semNome = (nome?: string) => !nome?.trim() || /^seu canal$/i.test(nome.trim())
+export const semArroba = (arroba?: string) => !arroba?.trim() || /^@?seucanal$/i.test(arroba.trim())
+export const ehProvisorio = (nome?: string, arroba?: string) => semNome(nome) || semArroba(arroba)
 
 /** A aparência como a prévia deve mostrar: nome e @ do canal (Configurações › Canal; 1.7.2: de cada canal) e,
  *  com o nome ainda provisório, sem a identidade (para não parecer definitiva). */

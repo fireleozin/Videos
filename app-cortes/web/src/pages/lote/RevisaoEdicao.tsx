@@ -15,7 +15,7 @@ import type { EstadoNarracao } from '../../api/narracao'
 import { TIPOS_NARRACAO } from '../../api/narracao'
 import { PedidoDoLote } from './Revisao141'
 import { useApp, useOpcoesCanal } from '../../lib/contexto'
-import { LONGO_SEM_DESFOQUE_A_MAO, padraoPlacas, placasDoCorte } from '../../lib/placas'
+import { LONGO_LIGAR_PLACAS, LONGO_SEM_DESFOQUE_A_MAO, padraoPlacas, placasDoCorte } from '../../lib/placas'
 import { MODOS } from './CartaoCorte'
 import type { usePlano } from './usePlano'
 import { MusicaDoLote } from '../../components/Musica'
@@ -243,6 +243,7 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarSeguro, 
             <div className="py-3">
               <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-[14px] text-texto">Placas de carro
                 <span className={cx('text-[13px] font-medium', placas ? 'text-texto' : 'text-texto2')}>{placas === undefined ? 'como no canal' : placas ? 'desfocadas' : 'não desfocadas'}</span></p>
+              {placas === false && <p className="mt-0.5 text-[13px] leading-[19px] text-texto2">{LONGO_LIGAR_PLACAS}</p>}
               <p className="mt-0.5 text-[12px] leading-[18px] text-texto3">{LONGO_SEM_DESFOQUE_A_MAO}</p>
             </div>
           </div>
