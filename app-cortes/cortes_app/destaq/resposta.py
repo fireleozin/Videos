@@ -95,6 +95,25 @@ def _qual_opcao(ws: list, texto: str, resposta: dict) -> str | None:
     return casam[0] if len(casam) == 1 else None
 
 
+_ASSIM = re.compile(r"(nao |entao |ah )*(deixa|pode deixar|deixar) (\w+ ){0,3}(assim|assim mesmo|como "
+        "(ta|esta|tava|estava|era)|do jeito que "
+                    r"(ta|esta|tava|estava|era)|quiet[oa]|em paz)")
+_LARGA = re.compile(r"(ah |entao |melhor |nao |pode |ta |nem )*(deixa\w*|esquece|larga mao|cancela\w*|(nao|nem|n) "
+        "(precisa|quero)|"
+                    r"(precisa|quero) nao)( (pra la|pra depois|quieto|baixo|assim|assim mesmo|como "
+                            "(ta|esta|tava|estava)|do jeito que "
+                    r"(ta|esta|tava|estava)|isso|ai|entao|mais|mano|nao|nada|la|por "
+                            "favor|(mexer|tirar|cortar|fazer|botar|colocar|"
+                    r"mudar|por)( nada| isso| mais)?))*")
+
+
+def larga(texto: str) -> bool:
+    """"deixa", "nem precisa", "não quero mais", "deixa como tá": a pessoa desistiu da pergunta. Não é pedido nenhum."""
+    n = " ".join(V.norma_frase(texto))
+    return "?" not in texto and not texto.strip(" .!").isupper() and n != "pode deixar" and bool(
+        _LARGA.fullmatch(n) or _ASSIM.fullmatch(n))
+
+
 _GESTO = re.compile("[👍👌✅👎❌][\U0001F3FB-\U0001F3FF\uFE0F]?")
 
 
@@ -109,6 +128,8 @@ def responder_pendencia(resposta: dict, texto: str, ctx: dict | None = None) -> 
         o.get("ops") or [], list) else []} for o in resposta["opcoes"]]
     texto = _GESTO.sub(lambda m: " sim " if m.group()[0] in "👍👌✅" else " nao ", texto)
     ws, tipo = palavras(texto), resposta.get("tipo")
+    if larga(texto) or " ".join(V.norma_frase(texto)) == "pode deixar":
+        return {"opcao": "nao"}
     if re.fullmatch(r"(nao (era|eh|e|foi|quero) (bem )?(isso|esse|essa|assim)( nao)?|errado|ta errado|nada a ver|"
                     r"nao era isso que eu (queria|pedi))", " ".join(ws)) and tipo in (
             "confirmar", "escolher", "baixar"):

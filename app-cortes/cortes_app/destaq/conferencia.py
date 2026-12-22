@@ -1270,7 +1270,10 @@ def _ultimo(ctx, volta: bool = False) -> dict:
 
 
 def _lugar_do_ultimo(ctx) -> tuple | None:
-    ped = _ultimo(ctx)
+    peds = [x for x in ctx["projeto"].get("pedidos") or [] if x.get("estado", "aplicado") == "aplicado" and x.get(
+        "ligado", True) and x.get("ops")]
+    ped = next((x for x in peds[:-4:-1] if not all(str(o.get("op")).startswith(("musica.", "regra.")) for o in x[
+                "ops"])), {})
     for o in reversed(ped.get("ops") or []):
         if o.get("video") and o.get("inicio") is not None:
             return o["video"], _n(o["inicio"])
@@ -1369,10 +1372,21 @@ def _sem_prova(le: Leitura) -> list:
         if (sobe := bool(re.search(r" (sobe|suba|subir) ", n))) != bool(re.search(r" (desce|desca|descer) ", n)) and (
                 f.lado.get("altura", 0) * (1 if sobe else -1) < 0):
             falta(f"Você disse “{'sobe' if sobe else 'desce'}”, e isso faz o contrário", f)
+        x = (f.op.get("pos") or {}).get("x_pct") if isinstance(f.op.get("pos"), dict) else None
+        esq, dire = re.search(r" esquerd[ao] ", n), re.search(r" direit[ao] ", n)
+        if (esq or dire) and not (esq and dire) and f.op.get("pos") and not _COPULA.search(n) and (
+                x is None or (_n(x, 50) < 50) != bool(esq)):
+            falta(f"Você disse “{'esquerda' if esq else 'direita'}”, e isso não vai para lá", f)
         if f.apaga and re.search(r" (depois de|ate|por|em) (\d+|um|dois|tres|quatro|cinco|dez) segundos? ", n):
             falta("Você falou de um tempo, e isso tira de vez", f)
         txt = str(f.op.get("texto") or "")
-        if f.nome == "texto.inserir" and txt.islower() and "«" in n and not any(t.k ==
+        if f.nome == "texto.inserir" and txt.islower() and not any(t.k == "pont"
+                and ":" in t.orig for t in le.t) and re.match(
+                r"(o que|aquil|o mesmo|a mesma|quem|onde|quanto|qual|como|meu|minha|seu|sua|nosso|nossa) ",
+                        V.norma_sp(txt)) and not any(
+                t.k == "aspas" for t in le.t):
+            falta("Pode ser que o texto não seja bem esse", f)
+        elif f.nome == "texto.inserir" and txt.islower() and "«" in n and not any(t.k ==
                 "aspas" for t in le.t) and re.search(
                 r" nao$|^(o|a|os|as) \w+ (\w+ )?d[aeo]s? ", V.norma_sp(txt)):
             falta("Pode ser que o texto não seja bem esse", f)
@@ -1381,6 +1395,12 @@ def _sem_prova(le: Leitura) -> list:
             falta("Não sei de onde começa", f)
         if f.nome == "regra.definir" and re.search(r" (so|somente|apenas) (aqui|ali|ness[ea]|no|na|quando) ", n):
             falta("Isso vale para o vídeo todo, e não só ali", f)
+        if re.search(r" (n|d)?(esse|este) video ", n) and len(ctx["projeto"]["videos"]) > 1 and (
+                f.nome.startswith("musica.") and f.nome != "musica.inserir" or f.nome == "regra.definir"):
+            falta("Isso vale para todos os vídeos, e não só esse", f)
+        ag = A.agulha(ctx) or {}
+        if f.item and re.search(r" (n|d)?(esse|este) video ", n) and f.item.get("video") not in (None, ag.get("video")):
+            falta("Isso está em outro vídeo, e não nesse", f)
         if f.op.get("inteiro") and f.novo and re.search(
                 r" (primeiro|segundo|terceiro|quarto|quinto|ultimo) video | video (\d|um|dois|tres|quatro) ", n):
             falta("Você falou de um vídeo só, e isso pega todos", f)
@@ -1395,7 +1415,11 @@ def _sem_prova(le: Leitura) -> list:
             continue
         firme = any(q["tipo"] in ("faixa", "video", "todo") or q["tipo"] == "ponto" and q["ancora"].get(
             "em") != "agulha" and (not la or _no_ponto(ctx, le, f, q["ancora"])) for q in quando)
-        if la and perto and not firme:
+        if la and perto and not firme and "tamb" not in la.group(1) and str((_ultimo(ctx).get("ops") or [{}])[0].get(
+                "op")).startswith(
+                ("musica.", "regra.")):
+            falta(f"Pensei no lugar do pedido de antes, com “{la.group(1)}”", f)
+        elif la and perto and not firme:
             if f.video != perto[0] or abs(f.a - perto[1]) > 1.6:
                 falta(f"Não sei se é aqui que você quer dizer com “{la.group(1)}”", f)
         elif la and not firme and not perto and "tamb" not in la.group(1) and not re.search(r" (aqui|agora) ", n):
@@ -1649,6 +1673,10 @@ def _conferir_varios(frase: str, r: dict, ctx: dict) -> dict:
             and d[3] != "outra"]
         dv += [d for d in _sem_prova(Leitura(frase, [Feito(o, ctx) for k in boas for o in partes[k]["ops"]], ctx))
                 if d[2]]
+    # "escreve X e bota Y": Y não ficou de fora do texto, é outro pedido
+    apos = re.search(r"(?i)(?:,| e | depois )(.*)$", frase)
+    dv = [d for d in dv if not (d[1].startswith("Ficou de fora do texto") and apos and set(V.norma_frase(d[1].split(
+        ":")[1])) <= {x for t in V.pedacos(apos.group(1)) for x in (t.c, t.n)})]
     dono = {id(o): k for k in boas for o in partes[k]["ops"]}
     for k in boas:
         p = partes[k]
