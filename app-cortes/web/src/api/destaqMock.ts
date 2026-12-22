@@ -5,6 +5,7 @@
 //           | destaq-ocupado (a 1ª mudança encontra o app ocupado duas vezes)
 //           | destaq-disco (507 em toda mudança até __destaq.discoCheio = false) | destaq-apagados (dois na lixeira)
 //           | destaq-fala-erro (o app não conseguiu ouvir o V1 até "ouvir de novo") | destaq-borrao (seguindo, depois perdeu)
+//           | destaq-borrao-paradas (três borrões e os quatro motivos de parada) | destaq-celular-som (um .m4a vem junto)
 //   ?guardar=1      o projeto fica no navegador (recarregar e abrir duas janelas veem o mesmo)
 //   ?midia=/pasta/  vídeos de verdade: /pasta/V1.mp4, /pasta/V2.mp4… (testes de navegador). A base vem como no app, só em
 //                   partes de 60 s, sem som: /pasta/V1-base-0.mp4 (0 a 60 s), V1-base-1.mp4…; a voz é /pasta/V1.m4a
@@ -18,7 +19,7 @@ import { FaltaVerCusto } from './destaq'
 import type { VideoPronto } from './destaq'
 import { assDeExemplo } from './destaqMockAss'
 import type {
-  AbrirProjeto, ArquivoCelular, CelularAberto, EstadoCelular, EstadoJanela, EstimativaIA, EstadoProjeto, EstadoRender, Fala, FraseFala, Item, NovoProjeto, Op, OpcaoAcervo, OpcaoChat, Palavra, Pedido, PedidoGuardado, PedidoIA, Preparo, PreparoVideo, PrevisaoGerar, ProjetoApagado, QuadroDesfoque,
+  AbrirProjeto, ArquivoCelular, BotaoChat, CelularAberto, EstadoCelular, EstadoJanela, EstimativaIA, EstadoProjeto, EstadoRender, Fala, FraseFala, Item, NovoProjeto, Op, OpcaoAcervo, OpcaoChat, Palavra, Pedido, PedidoGuardado, PedidoIA, Preparo, PreparoVideo, PrevisaoGerar, ProjetoApagado, QuadroDesfoque,
   Projeto, QuemFez, RespostaChat, RespostaOps, RespostaPedido, ResumoProjeto, TiraMiniaturas, VideoProj,
 } from './tiposDestaq'
 
@@ -52,6 +53,8 @@ const teste: { offline: boolean; atraso: number | null; semJanela?: boolean; fal
   discoCheio?: boolean
   /** o próximo borrão que anda perde o alvo */
   perderAlvo?: boolean
+  /** por que o próximo borrão que anda para, sem perder o alvo; o celular manda também um som */
+  parada?: 'saiu' | 'troca' | 'limite'; somDoCelular?: boolean
   /** o último `em` que veio no /estado, e se a última geração foi no modo seguro */
   em?: string | null; seguro?: boolean
   previsao?: PrevisaoGerar
@@ -113,7 +116,17 @@ function criarExemplo(): Guardado {
   ]
   const g = registro(novoProjeto('exemplo', 'Vídeo de sexta', videos, h ? 'horizontal' : 'vertical'), falaPronta(videos, ['V3']))
   if (CENARIO === 'borrao') mudar(g, [{ op: 'desfoque.inserir', video: 'V1', s: 4, x: 0.35, y: 0.55, w: 0.3, h: 0.12, segue: true, motivo: 'placa' }], 'mao', '', 'Borrei uma parte da imagem')
-  if (['limpo', 'preparando', 'fala-erro', 'borrao'].includes(CENARIO)) return g
+  if (CENARIO === 'borrao-paradas') {
+    const caixa = { op: 'desfoque.inserir' as const, w: 0.3, h: 0.12, segue: true }
+    mudar(g, [{ ...caixa, video: 'V1', s: 4, x: 0.35, y: 0.55, motivo: 'placa' }, { ...caixa, video: 'V1', s: 20, x: 0.5, y: 0.25, motivo: 'rosto' }, { ...caixa, video: 'V2', s: 10, x: 0.2, y: 0.6, motivo: 'placa' }], 'mao', '', 'Borrei três partes da imagem')
+    // o caminho já foi procurado: os quatro motivos, e duas paradas no mesmo borrão
+    const achado: Partial<Projeto['desfoques'][number]>[] = [
+      { inicio: 2, fim: 14, estado: 'pronto', paradas: [{ s: 8, motivo: 'saiu' }, { s: 14, motivo: 'troca' }] },
+      { inicio: 18, fim: 26, estado: 'perdeu', paradas: [{ s: 26, motivo: 'perdeu' }] }, { inicio: 0, fim: 40, estado: 'pronto', paradas: [{ s: 40, motivo: 'limite' }] },
+    ]
+    g.projeto = { ...g.projeto, desfoques: g.projeto.desfoques.map((d, k) => ({ ...d, ...achado[k] })) }
+  }
+  if (['limpo', 'preparando', 'fala-erro', 'borrao', 'borrao-paradas', 'celular-som'].includes(CENARIO)) return g
   const achar = (v: string, w2: string, n = 1) => ocorrencias(g, w2).filter((o) => o.video === v)[n - 1]
   const t = achar('V1', 'trezentos conto')
   mudar(g, [{ op: 'texto.inserir', video: 'V1', inicio: t.inicio, fim: t.inicio + 2.5, texto: 'R$ 300 NO BOLSO', estilo: 'dinheiro' }], 'chat', 'quando eu falar trezentos conto bota R$ 300 NO BOLSO', 'Coloquei "R$ 300 NO BOLSO" quando você fala "trezentos conto".')
@@ -219,15 +232,15 @@ function terminar(g: Guardado) {
   }
   for (const d of g.projeto.desfoques) {
     if (d.estado !== 'seguindo' || agora < (g.seguindo?.[doAlvo(d)] ?? agora) + SEGUIR_S * 1000) continue
-    const perdeu = teste.perderAlvo ?? (CENARIO === 'borrao' && d.id === 'd1' && d.s === 4), s = d.s ?? d.inicio, dur = g.projeto.videos.find((v) => v.id === d.video)?.dur ?? d.fim
+    const perdeu = teste.perderAlvo ?? (CENARIO === 'borrao' && d.id === 'd1' && d.s === 4), para = perdeu ? 'perdeu' as const : teste.parada, s = d.s ?? d.inicio, dur = g.projeto.videos.find((v) => v.id === d.video)?.dur ?? d.fim
     const jaTinha = g.trilhas?.[doAlvo(d)]        // só esticou: o tempo é o que a pessoa pôs
-    const inicio = jaTinha ? d.inicio : Math.max(0, Math.min(d.inicio, s - 2)), fim = jaTinha ? d.fim : Math.min(dur, perdeu ? s + 2 : Math.max(d.fim, s + 6))
-    teste.perderAlvo = undefined
+    const inicio = jaTinha ? d.inicio : Math.max(0, Math.min(d.inicio, s - 2)), fim = jaTinha ? d.fim : Math.min(dur, para ? s + 2 : Math.max(d.fim, s + 6))
+    teste.perderAlvo = teste.parada = undefined
     // o alvo de mentira anda devagar para a direita, sempre dentro do quadro
     const n = Math.max(1, Math.ceil((fim - inicio) / 0.25))
     ;(g.trilhas ??= {})[doAlvo(d)] = Array.from({ length: n + 1 }, (_, k): QuadroDesfoque => { const t = Math.min(fim, inicio + k * 0.25); return [t, Math.min(1 - d.w, Math.max(0, d.x + (t - s) * 0.02)), d.y, d.w, d.h] })
     delete g.seguindo?.[doAlvo(d)]
-    g.projeto = { ...g.projeto, rev: g.projeto.rev + 1, desfoques: g.projeto.desfoques.map((x) => (x.id === d.id ? { ...x, inicio, fim, estado: perdeu ? 'perdeu' : 'pronto' } : x)) }
+    g.projeto = { ...g.projeto, rev: g.projeto.rev + 1, desfoques: g.projeto.desfoques.map((x) => (x.id === d.id ? { ...x, inicio, fim, estado: perdeu ? 'perdeu' : 'pronto', paradas: para ? [{ s: fim, motivo: para }] : [] } : x)) }
   }
 }
 /** O caminho do borrão no quadro do projeto. Aqui a filmagem e o projeto têm o mesmo formato: as frações são as mesmas. */
@@ -420,6 +433,17 @@ const BOTOES: [quando: RegExp, tipo: RespostaChat['tipo'], resumo: string, ids: 
   [/cpf|telefone|dado pessoal/, 'protegido', 'Dado pessoal fica escondido.', ['nao_e_dado']],
   [/deixa (mais )?(legal|animado|daora)/, 'nao_da', 'Diga o que pôr. Por exemplo:', ['texto', 'zoom', 'pausas']],
 ]
+const BOTAO_IA: BotaoChat[] = CENARIO === 'sem-ia' ? [] : [{ id: 'ia', rotulo: 'Pedir à IA' }]
+/** Caminhos prontos, com o que foi escrito, no ponto em que a pessoa estava. */
+function caminhos(g: Guardado, frase: string, ag: Agulha): OpcaoChat[] {
+  const p = g.projeto, a = ag ?? { video: p.trechos[0].video, s: p.trechos[0].inicio }, t = p.trechos.find((x) => x.video === a.video && a.s >= x.inicio - 0.01 && a.s <= x.fim + 0.01)
+  const em = (dur: number) => ({ video: a.video, inicio: t ? Math.max(t.inicio, Math.min(a.s, t.fim - dur)) : a.s }), texto = frase.trim().slice(0, 40)
+  return [
+    { id: 'o1', rotulo: `Escrever "${texto}" aqui`, ops: [{ op: 'texto.inserir', ...em(DUR_PADRAO.texto), texto }] },
+    { id: 'o2', rotulo: 'Zoom aqui', ops: [{ op: 'efeito.inserir', tipo: 'zoom', ...em(DUR_PADRAO.zoom) }] },
+    { id: 'o3', rotulo: 'Acelerar as pausas', ops: [{ op: 'pausas.definir', jeito: 'acelerar', velocidade: 3 }] },
+  ]
+}
 function interpretar(g: Guardado, frase: string, ag: Agulha, selecionado: string | null): RespostaChat {
   if (teste.resposta) { const r = teste.resposta; teste.resposta = undefined; return r }
   const f = norm(frase), p = g.projeto
@@ -428,7 +452,6 @@ function interpretar(g: Guardado, frase: string, ag: Agulha, selecionado: string
   /** "aqui" no fim do pedaço: recua o começo para o que entra caber inteiro (texto de 0,3 s não se vê) */
   const cabe = (dur: number) => { const t = p.trechos.find((x) => x.video === a.video && a.s >= x.inicio - 0.01 && a.s <= x.fim + 0.01); return { video: a.video, s: t ? Math.max(t.inicio, Math.min(a.s, t.fim - dur)) : a.s } }
   const final = (v: string, s: number) => paraFinal(e, v, s) ?? 0
-  const lugar = (x: { video: string; s: number }) => ({ video: x.video, inicio: x.s })
   const guardado: PedidoGuardado = { frase, agulha: ag, selecionado, ultimo: p.itens[p.itens.length - 1]?.id ?? null }
   const feito = (ops: Op[], resumo: string, extra: Partial<RespostaChat> = {}): RespostaChat => ({ tipo: 'aplicado', resumo, ops, ...(ops.some((o) => o.video || o.id) ? {} : { ir_para: ag }), ...extra })
   let m: RegExpExecArray | null
@@ -556,13 +579,7 @@ function interpretar(g: Guardado, frase: string, ag: Agulha, selecionado: string
     const lugar = quer.op.tipo === 'zoom' && /\bn[oa] (minha |meu )?(painel|cara|rosto|volante|celular)\b/.test(f)        // não enxerga a imagem: faz no meio e avisa
     return feito([{ ...quer.op, inicio: s }], `Coloquei ${quer.nome} em ${mm(final(a.video, s))}.${lugar ? ' Ficou no meio da imagem.' : ''}`, { ir_para: { video: a.video, s }, ...(lugar ? { botoes: [{ id: 'mirar', rotulo: 'Escolher o ponto' }] } : {}) })
   }
-  const texto = cabe(DUR_PADRAO.texto), zoom = cabe(DUR_PADRAO.zoom)        // caminhos prontos, com o que foi escrito
-  const opcoes: OpcaoChat[] = [
-    { id: 'o1', rotulo: `Escrever "${frase.trim().slice(0, 40)}" aqui`, ops: [{ op: 'texto.inserir', ...lugar(texto), texto: frase.trim().slice(0, 40) }] },
-    { id: 'o2', rotulo: 'Zoom aqui', ops: [{ op: 'efeito.inserir', tipo: 'zoom', ...lugar(zoom) }] },
-    { id: 'o3', rotulo: 'Acelerar as pausas', ops: [{ op: 'pausas.definir', jeito: 'acelerar', velocidade: 3 }] },
-  ]
-  return { tipo: 'nao_sei', opcoes, resumo: CENARIO === 'sem-ia' ? 'Não entendi. Tente dizer o que pôr e quando.' : 'Não entendi sozinho. Quer que a IA leia?', botoes: [...(CENARIO === 'sem-ia' ? [] : [{ id: 'ia', rotulo: 'Pedir à IA' }]), ...EXEMPLOS] }
+  return { tipo: 'nao_sei', opcoes: caminhos(g, frase, ag), resumo: CENARIO === 'sem-ia' ? 'Não entendi. Tente dizer o que pôr e quando.' : 'Não entendi sozinho. Quer que a IA leia?', botoes: [...BOTAO_IA, ...EXEMPLOS] }
 }
 const PERGUNTAS = new Set(['confirmar', 'escolher', 'completar', 'esperando', 'baixar'])
 /** Fica como pendência: pergunta, ou "não achei" que ainda dá para pôr na agulha. */
@@ -577,6 +594,7 @@ function aplicarResposta(g: Guardado, r: RespostaChat, frase: string, por: QuemF
     })
     return { resposta: { ...r, partes }, pendencia: null }
   }
+  r = comLugar(r)
   if (r.tipo === 'aplicado' && r.ops?.length) {
     const s = mudar(g, r.ops, por, frase, r.resumo)
     // "sempre": o app de verdade guarda a regra no canal e a manda marcada
@@ -598,6 +616,11 @@ function aplicarResposta(g: Guardado, r: RespostaChat, frase: string, por: QuemF
     return { resposta: r, pendencia: `p${k}` }
   }
   return { resposta: r, pendencia: null }
+}
+/** O cartão "Faço assim?" diz de que ponto do vídeo está falando. */
+function comLugar(r: RespostaChat): RespostaChat {
+  const o = r.tipo === 'confirmar' && r.ir_para === undefined ? r.ops?.find((x) => typeof x.video === 'string' && typeof x.inicio === 'number') : undefined
+  return o ? { ...r, ir_para: { video: String(o.video), s: Number(o.inicio) } } : r
 }
 const ouvindoAinda = (g: Guardado) => Object.values(preparoDe(g)).some((v) => v.fala.estado === 'fazendo' || v.fala.estado === 'fila')
 type Pendencia = Projeto['pendencias'][number]
@@ -629,6 +652,7 @@ function atender(g: Guardado, x: Pendencia, r: RespostaChat): { resposta: Respos
 /** O que fazer com a resposta que uma pendência ganhou: entrar no vídeo, virar outra pergunta no mesmo cartão ou acabar. */
 function resolver(g: Guardado, x: Pendencia, r: RespostaChat, frase: string): { resposta: RespostaChat; pendencia: string | null } {
   if (r.tipo === 'aplicado' && r.ops?.length) return atender(g, x, r)
+  r = comLugar(r)
   if (ficaAberta(r)) { trocarPendencia(g, x, r); return { resposta: r, pendencia: x.id } }
   tirarPendencia(g, x)
   return aplicarResposta(g, r, frase)
@@ -653,10 +677,12 @@ function responderCartao(g: Guardado, id: string, opcao: string, texto: string):
   const { resposta: r, n } = pend
   const frase = g.projeto.pedidos.find((x) => x.n === n)?.frase ?? ''
   const fim = (x: { resposta: RespostaChat; pendencia: string | null }): RespostaPedido => ({ rev: g.projeto.rev, projeto: g.projeto, ...x })
-  const outras = r.tipo === 'confirmar' && teste.alternativas
-  if (opcao === 'nao' && outras) {        // "Não era isso": o app achou outras leituras da mesma frase, no mesmo cartão
+  if (opcao === 'nao' && r.tipo === 'confirmar' && r.ops?.length) {        // "Não era isso": outras leituras da mesma frase, no mesmo cartão
+    const agulha = r.guardado?.agulha ?? r.ir_para ?? null, opcoes = (teste.alternativas ?? caminhos(g, frase, agulha)).slice(0, 3)
     teste.alternativas = undefined
-    return fim(resolver(g, pend, { tipo: 'escolher', resumo: '', pergunta: 'Qual destas?', opcoes: outras }, frase))
+    const outra: RespostaChat = { tipo: 'nao_sei', resumo: opcoes.length ? 'Certo, não mexi em nada. Era uma destas?' : 'Certo, não mexi em nada.', opcoes, guardado: { frase, agulha, selecionado: r.guardado?.selecionado ?? null, ultimo: null }, botoes: BOTAO_IA }
+    trocarPendencia(g, pend, outra)
+    return fim({ resposta: outra, pendencia: pend.id })
   }
   if (opcao === 'nao') tirarPendencia(g, pend)
   if (opcao === 'nao') return fim({ resposta: { tipo: 'info', resumo: 'Certo, não mexi em nada. Diga de outro jeito.' }, pendencia: null })
@@ -785,14 +811,17 @@ const custosVistos = new Map<string, number>()
 // recebimento pelo celular: dois vídeos que chegam em uns 6 s
 const celulares = new Map<string, { desde: number; fechado: boolean }>()
 const DO_CELULAR: [nome: string, tamanho: number, comeca: number, acaba: number][] = [['20261222_0815.mp4', 3.1e8, 1.5, 4], ['20261222_0947.mp4', 5.4e8, 2.5, 6]]
+const SOM_DO_CELULAR: (typeof DO_CELULAR)[number] = ['narracao.m4a', 4.2e6, 2, 3]
+/** 20261222_0815.mp4 → 2026-12-22T08:15:00 */
+const gravadoEm = (nome: string) => nome.replace(/^(\d{4})(\d\d)(\d\d)_(\d\d)(\d\d)\.mp4$/, '$1-$2-$3T$4:$5:00')
 function estadoCelular(x: { desde: number; fechado: boolean }): EstadoCelular {
   const s = (Date.now() - x.desde) / 1000
-  const arquivos = DO_CELULAR.filter((a) => s >= a[2]).map(([nome, tamanho, a, b]): ArquivoCelular => {
+  const arquivos = [...DO_CELULAR, ...(CENARIO === 'celular-som' || teste.somDoCelular ? [SOM_DO_CELULAR] : [])].filter((a) => s >= a[2]).map(([nome, tamanho, a, b]): ArquivoCelular => {
     const f = Math.min(1, (s - a) / (b - a))
-    return { nome, tamanho, recebido: Math.round(tamanho * f), caminho: f >= 1 ? `D:\\DestaqApp\\recebidos\\${nome}` : null, erro: null }
+    return { nome, tamanho, recebido: Math.round(tamanho * f), caminho: f >= 1 ? `D:\\DestaqApp\\recebidos\\${nome}` : null, erro: null, gravado_em: /\.mp4$/.test(nome) ? gravadoEm(nome) : null }
   })
   if (x.fechado || s > 900) return { estado: 'parado', arquivos: arquivos.filter((a) => a.caminho) }
-  return { estado: arquivos.some((a) => !a.caminho) ? 'recebendo' : 'esperando', arquivos }
+  return { estado: arquivos.some((a) => !a.caminho) ? 'recebendo' : 'esperando', arquivos, aberto: true, conectado: s >= 1, expira_em: Math.round(900 - s) }
 }
 /** Parece um QR, mas não abre nada. */
 function qrDeMentira(id: string): string {
@@ -973,7 +1002,7 @@ async function tratar(mapa: Map<string, Guardado>, metodo: string, caminho: stri
   }
   if (sub === 'arquivo') {
     const nome = String((corpo as { caminho?: string })?.caminho ?? '').split(/[\\/]/).pop() ?? ''
-    const midia = /\.(png|jpe?g|webp|gif)$/i.test(nome) ? 'imagem' as const : /\.(mp3|wav|m4a|ogg)$/i.test(nome) ? 'som' as const : /\.(mp4|mov|webm|mkv)$/i.test(nome) ? 'video' as const : null
+    const midia = /\.(png|jpe?g|webp|gif)$/i.test(nome) ? 'imagem' as const : /\.(mp3|wav|m4a|aac|ogg)$/i.test(nome) ? 'som' as const : /\.(mp4|mov|webm|mkv)$/i.test(nome) ? 'video' as const : null
     if (!midia) throw new ErroApi(400, 'Esse tipo de arquivo não dá para pôr no vídeo. Use imagem, som ou vídeo.')
     const longo = /narra|voz/i.test(nome) ? 12 : 1.8
     const x: OpcaoAcervo = { origem: 'arquivo', ref: `destaq/arquivos/${nome}`, nome: nome.replace(/\.[^.]+$/, ''), midia, dur: midia === 'imagem' ? 2 : longo, url: midia === 'som' ? bipe(300, longo) : cara('#c9a2ff', 'M30 60 Q50 78 70 60'), ganho_db: 0 }
@@ -995,8 +1024,8 @@ async function tratar(mapa: Map<string, Guardado>, metodo: string, caminho: stri
   if (sub === 'gerar' && metodo === 'GET') {
     if (teste.previsao) return teste.previsao
     const n = g.projeto.itens.filter((i) => i.ligado && i.estado === 'esperando').length
-    const perdidos = g.projeto.desfoques.filter((d) => d.estado === 'perdeu').length, surdos = g.projeto.videos.filter((v) => preparoDe(g)[v.id]?.fala.estado === 'erro')
-    return { previsao_s: Math.round(montarEdl(g.projeto, { fala: g.fala }).total_final * 1.6), aprendido: false, avisos: [...(n ? [n === 1 ? '1 meme ainda está baixando: sai sem ele.' : `${n} memes ainda estão baixando: sai sem eles.`] : []), ...(perdidos ? ['Um borrão perdeu o alvo: marque de novo antes de gerar.'] : []), ...surdos.map((v) => `Não consegui ouvir o ${v.nome}: ele sai sem legenda.`)] } satisfies PrevisaoGerar
+    const paradas = g.projeto.desfoques.flatMap((d) => d.paradas ?? []), perdidos = paradas.filter((x) => x.motivo !== 'saiu').length, sairam = paradas.length - perdidos, surdos = g.projeto.videos.filter((v) => preparoDe(g)[v.id]?.fala.estado === 'erro')
+    return { previsao_s: Math.round(montarEdl(g.projeto, { fala: g.fala }).total_final * 1.6), aprendido: false, avisos: [...(n ? [n === 1 ? '1 meme ainda está baixando: sai sem ele.' : `${n} memes ainda estão baixando: sai sem eles.`] : []), ...(perdidos ? [`${perdidos === 1 ? 'Um borrão perdeu' : `${perdidos} borrões perderam`} o alvo: marque de novo antes de gerar.`] : []), ...(sairam ? ['O que você borrou saiu da imagem: se voltar, marque de novo.'] : []), ...surdos.map((v) => `Não consegui ouvir o ${v.nome}: ele sai sem legenda.`)] } satisfies PrevisaoGerar
   }
   if (sub === 'gerar' && metodo === 'DELETE') { g.render = null; return { ok: true } }
   if (sub === 'gerar' && (corpo as { a_noite?: boolean })?.a_noite) { g.render = { estado: 'fila', progresso: 0, rev: g.projeto.rev, mensagem: 'Vai gerar hoje à 01:00.' }; return { ok: true } }

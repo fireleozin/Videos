@@ -323,11 +323,13 @@ export class ControleProjeto {
     this.marcar(mensagem, { partesRespondidas: v ? { ...resto, [parte]: v } : resto })
   }
   /** o app fala no chat (resposta de um pedido, da IA ou aviso da própria tela). `pergunta`: a frase ainda não está na conversa */
-  falar(resposta: RespostaChat, pendencia: string | null = null, pergunta?: { frase: string; agulha: CorpoChat['agulha']; selecionado: string | null }) {
+  /** `gestos`: a conta de quando a pessoa pediu (só quando a resposta é de um pedido feito nesta tela) */
+  falar(resposta: RespostaChat, pendencia: string | null = null, pergunta?: { frase: string; agulha: CorpoChat['agulha']; selecionado: string | null }, gestos?: number) {
     if (pergunta && pendencia && this.retrato.conversa.some((x) => x.pendencia === pendencia)) return      // já veio com o projeto
     if (pergunta) this.eu(pergunta.frase, { agulha: pergunta.agulha, selecionado: pergunta.selecionado, estado: undefined })
     const m: Mensagem = { id: novoUid(), de: 'app', texto: resposta.resumo, resposta, pendencia }
     this.mudar({ conversa: [...this.retrato.conversa, m].slice(-MAX_CONVERSA) })
+    if (gestos !== undefined) this.ouvintesResposta.forEach((f) => f(resposta, m.id, gestos))
   }
   /** A pergunta continua viva com outra resposta: ela aparece no mesmo cartão. Quem respondeu escrevendo vê o cartão descer
    *  para baixo do que escreveu. false = o cartão não está na conversa. */
@@ -339,7 +341,7 @@ export class ControleProjeto {
       this.marcarCartao(m.id, null, t.parte)
       return true
     }
-    const novo = { ...m, texto: resposta.resumo, resposta, respondida: null }
+    const novo = { ...m, texto: resposta.resumo, resposta, respondida: null, naoFoi: undefined }
     this.mudar({ conversa: t.eu ? [...this.retrato.conversa.filter((x) => x.id !== m.id), novo] : this.retrato.conversa.map((x) => (x.id === m.id ? novo : x)) })
     return true
   }
@@ -370,9 +372,9 @@ export class ControleProjeto {
     if (t.acao === 'chat' || t.acao === 'responder') {
       if (t.eu) this.marcar(t.eu, { estado: undefined })
       if (t.acao !== 'responder' || !r.pendencia || r.pendencia !== t.pendencia || !this.mesmoCartao(t, r.resposta)) this.falar(r.resposta, r.pendencia)
-      const gestos = this.gestosNoPedido.get(t.uid), ult = this.retrato.conversa[this.retrato.conversa.length - 1]
+      const gestos = this.gestosNoPedido.get(t.uid), dela = this.retrato.conversa.find((x) => x.resposta === r.resposta)
       this.gestosNoPedido.delete(t.uid)
-      if (gestos !== undefined) this.ouvintesResposta.forEach((f) => f(r.resposta, ult?.resposta === r.resposta ? ult.id : null, gestos))
+      if (gestos !== undefined) this.ouvintesResposta.forEach((f) => f(r.resposta, dela?.id ?? null, gestos))
     } else if (t.acao === 'sugerir') {
       const n = r.pedido?.alvos.length ?? 0
       this.falar({

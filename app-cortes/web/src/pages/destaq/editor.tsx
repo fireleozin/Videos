@@ -77,7 +77,15 @@ function listaDe(s: Selecao, p: Projeto): { id: string }[] | null {
 }
 /** texto e meme entram com animação: um pouquinho depois do começo, já dentro dele, para a pessoa ver o que pediu */
 export const dentroDe = ([a, b]: readonly [number, number] | number[]) => Math.min(0.3, (b - a) / 2)
-const respostasFeitas = (r: RespostaChat) => (r.tipo === 'varios' ? r.partes ?? [] : [r]).filter((x) => x.tipo === 'aplicado' && !!x.ir_para)
+/** Aonde uma resposta leva o vídeo: o que entrou, a proposta que espera o "Aplicar" e a pergunta com uma opção só. */
+function lugarDe(r: RespostaChat): { video: string; s: number } | null {
+  if (r.tipo === 'aplicado' || r.tipo === 'confirmar') return r.ir_para ?? null
+  const [o, outra] = r.opcoes ?? []
+  if (r.tipo !== 'escolher' || !o || outra) return null
+  return r.ir_para ?? (o.video !== undefined && o.inicio !== undefined ? { video: o.video, s: o.inicio } : null)
+}
+/** Com vários pedidos numa frase, o que já entrou vem antes do que ainda pergunta. */
+const lugaresDe = (r: RespostaChat) => (r.tipo === 'varios' ? r.partes ?? [] : [r]).flatMap((x) => { const p = lugarDe(x); return p ? [{ p, fez: x.tipo === 'aplicado' }] : [] }).sort((a, b) => Number(b.fez) - Number(a.fez)).map((x) => x.p)
 const Ctx = createContext<Editor | null>(null)
 export function useEditor(): Editor {
   const e = useContext(Ctx)
@@ -201,9 +209,9 @@ export function ProvedorEditor({ controle, retrato, children }: { controle: Cont
   }, [relogio, agulha])
   useEffect(() => { controle.gestos = () => relogio.gestos; return () => { controle.gestos = null } }, [controle, relogio])
   useEffect(() => controle.aoChegarResposta((r, mensagem, gestos) => {
-    const feitas = respostasFeitas(r), foi = feitas.length > 0 && mostrarOQueEntrou(feitas[0].ir_para!, gestos)
+    const lugares = lugaresDe(r), foi = lugares.length > 0 && mostrarOQueEntrou(lugares[0], gestos)
     // dois pedidos numa frase: o vídeo só vai a um deles
-    if (mensagem && feitas.length && (!foi || feitas.length > 1)) controle.marcar(mensagem, { naoFoi: true })
+    if (mensagem && lugares.length && (!foi || lugares.length > 1)) controle.marcar(mensagem, { naoFoi: true })
   }), [controle, mostrarOQueEntrou])
   const escreverNoChat = useCallback((texto: string) => { setTexto((x) => ({ texto, vez: x.vez + 1 })); if (largura !== 'pc') setAba('chat'); abrirLinha(false) }, [largura, setAba])
   // `false` = a pessoa cancelou antes de o app responder: assim que ele responder, manda parar

@@ -91,7 +91,7 @@ export function Previa() {
   )
 }
 
-/** Ao lado do vídeo em pé, nunca em cima dele: placa aparecendo, imagem de amostra, borrão que perdeu o alvo, texto embaixo dos
+/** Ao lado do vídeo em pé, nunca em cima dele: placa aparecendo, imagem de amostra, borrão que ficou sem o alvo, texto embaixo dos
  *  botões do TikTok. Com o vídeo deitado não sobra lado: tudo vai para a barra. */
 function Recados({ avisos, conflito, zonas, verZonas }: { avisos: Aviso[]; conflito: string; zonas: boolean; verZonas: () => void }) {
   const { largura } = useEditor()
@@ -99,10 +99,10 @@ function Recados({ avisos, conflito, zonas, verZonas }: { avisos: Aviso[]; confl
   const cartao = 'rounded-lg border border-linha2 bg-painel/95 px-2.5 py-1.5 text-[12px] leading-4 text-texto2'
   return (
     <div className="dc-recados" aria-live="polite">
-      {avisos.map((a) => (celular ? <RecadoCurto key={a.chave} curto={a.curto} texto={a.texto} classe={cartao} recado={a.chave} acao={a.acao} /> : (
+      {avisos.map((a) => (celular ? <RecadoCurto key={a.chave} curto={a.curto} texto={a.texto} classe={cartao} recado={a.chave} acao={a.acao} acao2={a.acao2} /> : (
         <div key={a.chave} className={cartao} data-recado={a.chave}>
           <p className={a.acao && 'font-medium text-texto'}>{a.texto}</p>
-          {a.acao && <Botao tam="sm" className="mt-1.5" onMouseDown={(e) => e.preventDefault()} onClick={a.acao.fazer}>{a.acao.rotulo}</Botao>}
+          {a.acao && <div className="mt-1.5 flex flex-wrap gap-1.5">{[a.acao, a.acao2].map((x, k) => x && <Botao key={x.rotulo} tam="sm" variante={k ? 'fantasma' : 'secundario'} onMouseDown={(e) => e.preventDefault()} onClick={x.fazer}>{x.rotulo}</Botao>)}</div>}
         </div>
       )))}
       {conflito && celular && <RecadoCurto curto="O TikTok cobre aqui" texto={conflito} classe={cartao} recado="zona" acao={zonas ? undefined : { rotulo: 'Ver onde', fazer: verZonas }} />}
@@ -117,7 +117,7 @@ function Recados({ avisos, conflito, zonas, verZonas }: { avisos: Aviso[]; confl
 }
 
 /** No celular sobra pouco espaço ao lado do vídeo: uma etiqueta curta, que abre a explicação ao tocar. */
-function RecadoCurto({ curto, texto, classe, recado = 'fonte', acao }: { curto: string; texto: string; classe: string; recado?: string; acao?: { rotulo: string; fazer: () => void } }) {
+function RecadoCurto({ curto, texto, classe, recado = 'fonte', acao, acao2 }: { curto: string; texto: string; classe: string; recado?: string; acao?: { rotulo: string; fazer: () => void }; acao2?: { rotulo: string; fazer: () => void } }) {
   const [aberto, setAberto] = useState(false)
   const ancora = useRef<HTMLSpanElement>(null)
   return (
@@ -126,6 +126,7 @@ function RecadoCurto({ curto, texto, classe, recado = 'fonte', acao }: { curto: 
       {aberto && <Balao ancora={ancora} fechar={() => setAberto(false)} rotulo={curto} largura={280}>
         <p className="text-[13px] leading-5 text-texto2">{texto}</p>
         {acao && <Botao className="mt-3 !h-11 w-full" onClick={() => { setAberto(false); acao.fazer() }}>{acao.rotulo}</Botao>}
+        {acao2 && <Botao className="mt-2 !h-11 w-full" onClick={() => { setAberto(false); acao2.fazer() }}>{acao2.rotulo}</Botao>}
       </Balao>}
     </span>
   )

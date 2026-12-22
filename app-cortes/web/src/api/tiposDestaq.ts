@@ -96,8 +96,12 @@ export interface Desfoque { id: string; video: string; inicio: number; fim: numb
   s?: number; segue?: boolean
   /** seguindo: o app ainda procura o caminho, a caixa está parada; perdeu: em `fim` o alvo sumiu, a pessoa marca de novo dali */
   estado?: 'seguindo' | 'pronto' | 'perdeu'
+  /** (vem do servidor) todo lugar em que o borrão acaba e o vídeo continua. Só `previa/alvo.ts` lê */
+  paradas?: ParadaBorrao[]
   /** (vem do servidor) [s da origem, x, y, w, h], em fração do quadro do PROJETO: é o que a prévia desenha */
   quadros?: QuadroDesfoque[] }
+/** `s` da origem. troca: a câmera mudou; limite: o app só procura 30 s para cada lado */
+export interface ParadaBorrao { s: number; motivo: 'perdeu' | 'saiu' | 'troca' | 'limite' }
 export type QuadroDesfoque = [s: number, x: number, y: number, w: number, h: number]
 export type PlacaIgnorada = Pick<Desfoque, 'id' | 'video' | 'inicio' | 'fim' | 'x' | 'y' | 'w' | 'h'>
 /** "não é dado pessoal": esta fala sai sem bipe */
@@ -172,7 +176,8 @@ export interface OpcaoChat {
 export interface BotaoChat { id: string; rotulo?: string; n?: number; quantos?: number; agora?: boolean }
 export interface RespostaChat {
   tipo: TipoResposta; resumo: string; ops?: Op[]; ir_para?: { video: string; s: number } | null
-  /** em `nao_sei` e `nao_achei`: até 3 caminhos prontos, com `ops`. Sem `pendencia`, a tela manda as `ops` ela mesma */
+  /** em `nao_sei` e `nao_achei`: até 3 caminhos prontos, com `ops`. "Não era isso" num `confirmar` traz um `nao_sei` destes no
+   *  mesmo cartão, com `guardado` (a frase de antes) e o botão da IA. Sem `pendencia`, a tela manda as `ops` ela mesma */
   opcoes?: OpcaoChat[]; todas?: boolean; pergunta?: string; guardado?: PedidoGuardado | null; botoes?: BotaoChat[]
   /** resposta da IA: uma frase por mudança e o que a pessoa precisa saber. A tela mostra TODAS antes de "Aplicar" */
   linhas?: string[]; avisos?: string[]
@@ -247,7 +252,8 @@ export interface EstimativaIA { usd: number; usd_max?: number; texto?: string; m
 export interface PedidoIA { id: string; estado: 'fazendo' | 'pronto' | 'erro' | 'cancelado'; resposta?: RespostaChat; pendencia?: string | null; mensagem?: string }
 /** Recebimento pelo celular: a pessoa lê o QR e manda os vídeos. */
 export interface CelularAberto { id: string; url: string; /** imagem pronta (data:image/…) */ qr: string; /** segundos */ expira_em: number }
-export interface ArquivoCelular { nome: string; tamanho: number; recebido: number; /** null até chegar inteiro */ caminho: string | null; erro: string | null }
+export interface ArquivoCelular { nome: string; tamanho: number; recebido: number; /** null até chegar inteiro */ caminho: string | null; erro: string | null; gravado_em?: string | null }
+/** `parado` = o código foi fechado ou venceu; `conectado` = a página está aberta no celular agora */
 export interface EstadoCelular { estado: 'esperando' | 'recebendo' | 'parado'; arquivos: ArquivoCelular[]; aberto?: boolean; conectado?: boolean; expira_em?: number }
 /** POST /api/escolher_videos: o que a pessoa marcou na janela do Windows (nada é copiado). Os três últimos são opcionais. */
 export interface ArquivoEscolhido { caminho: string; nome: string; tamanho: number; gravado_em?: string | null; dur?: number | null; vertical?: boolean; miniatura_url?: string | null }

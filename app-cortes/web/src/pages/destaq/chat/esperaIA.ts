@@ -27,7 +27,9 @@ function ler(id: string): EsperaIA[] {
   return listas.get(id)!
 }
 function gravar(id: string, l: EsperaIA[]) { listas.set(id, l); gravarGuardado(chave(id), l.length ? l : undefined); avisar() }
-export function esperar(id: string, x: EsperaIA, naTela: boolean) { if (naTela) comCartao.add(x.pedido); gravar(id, [...ler(id), x]) }
+/** quantas vezes a pessoa tinha mexido no vídeo quando pediu; só vale no editor em que ela pediu */
+const mexidas = new Map<string, { controle: ControleProjeto; gestos: number }>()
+export function esperar(id: string, x: EsperaIA, naTela: boolean, m?: { controle: ControleProjeto; gestos?: number }) { if (m?.gestos !== undefined) mexidas.set(x.pedido, { controle: m.controle, gestos: m.gestos }); if (naTela) comCartao.add(x.pedido); gravar(id, [...ler(id), x]) }
 function acabar(id: string, pedido: string, fim: FimIA) { fins.set(pedido, fim); gravar(id, ler(id).filter((x) => x.pedido !== pedido)) }
 export function cancelarEspera(id: string, pedido: string) {
   acabar(id, pedido, { f: 'fim', texto: 'Cancelado. Nada mudou no vídeo.' })
@@ -58,7 +60,9 @@ export function useEsperasIA(id: string, controle: ControleProjeto): EsperaIA[] 
         if (r.estado === 'pronto' && r.resposta) {
           await controle.consultar()
           if (!vivo) return
-          controle.falar(r.resposta, r.pendencia ?? null, comCartao.has(x.pedido) ? undefined : x)
+          const m = mexidas.get(x.pedido)
+          mexidas.delete(x.pedido)
+          controle.falar(r.resposta, r.pendencia ?? null, comCartao.has(x.pedido) ? undefined : x, m?.controle === controle ? m.gestos : undefined)
           fim = { f: 'fim', texto: 'A IA leu. A resposta está logo abaixo.', leu: true }
         } else fim = r.estado === 'cancelado' ? { f: 'fim', texto: 'Cancelado. Nada mudou no vídeo.' } : { f: 'erro', texto: r.mensagem || 'A IA não conseguiu responder.' }
       } catch (e) {

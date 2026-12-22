@@ -7,7 +7,7 @@ import { Balao } from '../Balao'
 import { useEditor } from '../editor'
 import type { Aviso } from './avisos'
 
-const ICONE = { perdeu: AlertTriangle, preparando: Loader2, fonte: EyeOff, seguindo: Loader2, pronta: CheckCircle2 }
+const ICONE = { perdeu: AlertTriangle, saiu: AlertTriangle, preparando: Loader2, fonte: EyeOff, seguindo: Loader2, pronta: CheckCircle2 }
 
 export function AvisoBarra({ a }: { a: Aviso }) {
   const { largura } = useEditor()
@@ -18,7 +18,7 @@ export function AvisoBarra({ a }: { a: Aviso }) {
     <span ref={ancora} data-faixa={a.chave} className={cx('min-w-0', celular && 'shrink-0')}>
       <button type="button" aria-expanded={aberto} aria-haspopup="dialog" title={a.texto} onMouseDown={(e) => e.preventDefault()} onClick={() => setAberto(!aberto)}
         className={cx('relative flex items-center rounded-lg text-left text-texto2 transition-colors hover:bg-painel2 hover:text-texto', celular ? 'h-11 min-w-11 flex-col justify-center gap-0.5 px-1 text-[11px] leading-3' : 'h-10 w-full gap-1.5 px-1.5 text-[12px] leading-[15px]')}>
-        <Icone className={cx('h-4 w-4 shrink-0', gira && 'motion-safe:animate-spin', a.chave === 'perdeu' ? 'text-atencao' : a.chave === 'pronta' ? 'text-sucesso' : 'text-texto2')} aria-hidden />
+        <Icone className={cx('h-4 w-4 shrink-0', gira && 'motion-safe:animate-spin', a.chave === 'perdeu' || a.chave === 'saiu' ? 'text-atencao' : a.chave === 'pronta' ? 'text-sucesso' : 'text-texto2')} aria-hidden />
         {celular ? <><span className="num whitespace-nowrap" aria-hidden>{a.barra !== undefined ? a.curto : null}</span><span className="sr-only">{a.texto}</span></>
           : <span className="num line-clamp-2 min-w-0">{a.naBarra ?? a.texto}</span>}
       </button>
@@ -28,6 +28,7 @@ export function AvisoBarra({ a }: { a: Aviso }) {
           {a.barra !== undefined && <Barra valor={a.barra} className="mt-2.5" />}
           {a.mais && <p className="mt-2 text-[13px] leading-5 text-texto2">{a.mais}</p>}
           {a.acao && <Botao variante="primario" className={cx('mt-3 w-full', celular && '!h-11')} onClick={() => { setAberto(false); a.acao!.fazer() }}>{a.acao.rotulo}</Botao>}
+          {a.acao2 && <Botao className={cx('mt-2 w-full', celular && '!h-11')} onClick={() => { setAberto(false); a.acao2!.fazer() }}>{a.acao2.rotulo}</Botao>}
         </Balao>
       )}
     </span>

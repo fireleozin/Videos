@@ -3,7 +3,7 @@
 import { porcento } from '../../lib/destaq/porcento'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { AlertTriangle, CheckCircle2, Clock, Eye, Moon, Play, RotateCcw, Send, ShieldCheck, Smartphone, Square, Tv, Wand2 } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Clock, Eye, Moon, Play, RotateCcw, Send, ShieldAlert, ShieldCheck, Smartphone, Square, Tv, Wand2 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { apiDestaq } from '../../api/destaq'
@@ -29,6 +29,9 @@ import { dentroDe, useEditor } from './editor'
 import { BotaoReligar } from './EstadosEditor'
 import { duracao, ehNarracao, fraseNaoBaixou, mmssCurto, nomeItem, plural } from './nomes'
 import { BotoesNaoBaixou } from './paineis/NaoBaixou'
+import { estaCerto, fraseDa, temSaida, useParadas } from './previa/alvo'
+import type { Parada } from './previa/alvo'
+import { marcarDeNovo } from './previa/marcarDeNovo'
 
 type Situacao = 'nada' | 'fila' | 'gerando' | 'erro' | 'pronto' | 'antigo'
 /** A versão que está no vídeo pronto. Acabou de gerar: o andamento sabe antes do projeto, que só chega de novo quando muda. */
@@ -328,7 +331,9 @@ function Resumo({ fechar, avisos: doApp }: { fechar: () => void; avisos: string[
   const baixando = projeto.itens.filter((i) => i.ligado && i.estado === 'esperando')
   const falharam = projeto.itens.filter((i) => i.ligado && i.estado === 'erro')
   // o que não baixou já está na lista, com os botões: o aviso do app sobre isso seria o mesmo recado duas vezes
-  const avisos = falharam.length ? doApp.filter((x) => !/n[ãa]o (baix|veio|chegou)/i.test(x)) : doApp
+  // o borrão sem o alvo também já está na lista, com o lugar e os botões
+  const paradas = useParadas(projeto, edl), comSaida = temSaida(projeto), comPerda = paradas.some((x) => x.motivo !== 'saiu')
+  const avisos = doApp.filter((x) => !(falharam.length && /n[ãa]o (baix|veio|chegou)/i.test(x)) && !(comPerda && /perd(i|eu|eram) o alvo/i.test(x)) && !(comSaida && /sa(iu|[íi]ram) da imagem/i.test(x)))
   const usados = new Set(projeto.trechos.map((t) => t.video))
   const sumidos = projeto.videos.filter((v) => usados.has(v.id) && (v.sumiu || preparo[v.id]?.arquivo === 'sumiu'))
   const nomes = baixando.slice(0, 2).map((i) => `"${nomeItem(i)}"`).join(' e ') + (baixando.length > 2 ? ` e mais ${baixando.length - 2}` : '')
@@ -353,6 +358,7 @@ function Resumo({ fechar, avisos: doApp }: { fechar: () => void; avisos: string[
         <Dado nome="Formato">{vertical ? <Smartphone className="h-4 w-4 text-texto2" aria-hidden /> : <Tv className="h-4 w-4 text-texto2" aria-hidden />}{vertical ? 'Em pé' : 'Deitado'}<span className="num text-[13px] font-normal text-texto2">{vertical ? '9:16' : '16:9'}</span></Dado>
       </dl>
       {curto && <Aviso tipo="alerta" className="mt-3" titulo="Curto para o TikTok pagar">Neste canal o vídeo precisa passar de 65 segundos, e este tem {duracao(edl.total_final)}.</Aviso>}
+      {paradas.length > 0 && <OQueVai fechar={fechar} paradas={paradas} />}
       {fora.length + avisos.length > 0 && (
         <section className="mt-4">
           <h4 className="flex items-center gap-1.5 text-[13px] font-medium text-texto"><AlertTriangle className="h-4 w-4 text-atencao" aria-hidden />{fora.length ? 'O que não vai entrar' : 'Antes de gerar'}</h4>
@@ -362,7 +368,7 @@ function Resumo({ fechar, avisos: doApp }: { fechar: () => void; avisos: string[
           </ul>
         </section>
       )}
-      <OQueVai fechar={fechar} />
+      {!paradas.length && <OQueVai fechar={fechar} paradas={paradas} />}
     </>
   )
 }
@@ -398,7 +404,7 @@ function oQueVai(p: Projeto, edl: Edl): { textos: Vai[]; memes: Vai[]; musicas: 
   }
 }
 /** Tocar numa linha fecha a janela e leva ao lugar. */
-function OQueVai({ fechar }: { fechar: () => void }) {
+function OQueVai({ fechar, paradas }: { fechar: () => void; paradas: Parada[] }) {
   const { projeto, edl, relogio, largura } = useEditor()
   const [tudo, setTudo] = useState(false)
   const v = useMemo(() => oQueVai(projeto, edl), [projeto, edl])
@@ -412,6 +418,7 @@ function OQueVai({ fechar }: { fechar: () => void }) {
   return (
     <section className="mt-4" aria-label="O que vai no vídeo">
       <h4 className="text-[13px] font-medium text-texto">O que vai no vídeo</h4>
+      {paradas.length > 0 && <ul aria-label="Fica sem borrão" className="mt-1.5 space-y-2">{paradas.map((x) => <SemBorrao key={x.chave} x={x} fechar={fechar} />)}</ul>}
       <ul className="mt-1">
         {linhas.map((x) => {
           const miolo = <><span className="w-[60px] shrink-0 text-texto2">{x.nome}</span><span className="min-w-0 flex-1 truncate text-texto">{x.texto}</span>{x.em !== undefined && <span className="num shrink-0 text-texto2">{mmssCurto(x.em)}</span>}</>
@@ -421,6 +428,24 @@ function OQueVai({ fechar }: { fechar: () => void }) {
       </ul>
       {(restam > 0 || tudo) && total > 0 && <Botao tam="sm" variante="fantasma" aria-expanded={tudo} className={cx('mt-1', largura === 'celular' && '!h-11')} onClick={() => setTudo(!tudo)}>{tudo ? 'Ver menos' : `Ver mais ${restam}`}</Botao>}
     </section>
+  )
+}
+const COISA: Record<string, string> = { placa: 'A placa', rosto: 'O rosto', tela: 'A tela', documento: 'O documento' }
+/** Proteção que acaba no meio do vídeo: diz de onde em diante a placa ou o rosto aparece. Tocar na frase leva até lá. */
+function SemBorrao({ x, fechar }: { x: Parada; fechar: () => void }) {
+  const ed = useEditor(), dedo = ed.largura === 'celular' ? '!h-11' : undefined, saiu = x.motivo === 'saiu'
+  const nome = COISA[x.d.motivo] ?? 'O que você marcou'
+  const ver = () => { ed.relogio.pausar(); fechar(); ed.abrirLinha(false); ed.escolher({ tipo: 'desfoque', id: x.d.id }); ed.irPara(x.d.video, x.s) }
+  return (
+    <li data-sem-borrao={x.motivo} className="rounded-xl border border-atencao/40 bg-atencao/10 px-3 py-2">
+      <button type="button" title="Ir para este ponto" onClick={ver} className={cx('flex w-full items-center gap-2 rounded text-left text-[13px] leading-[18px] text-texto', dedo && 'min-h-11')}>
+        <ShieldAlert className="h-4 w-4 shrink-0 self-start text-atencao [margin-top:1px]" aria-hidden />
+        <span className="min-w-0"><b className="font-semibold">{nome} {saiu ? 'pode aparecer' : 'fica'} SEM borrão {saiu ? 'depois de' : 'a partir de'} <span className="num">{mmssCurto(x.t)}</span>.</b> {fraseDa(x).replace(' aqui', '')}</span></button>
+      <div className="mt-1.5 flex flex-wrap gap-1.5">
+        <Botao tam="sm" className={dedo} onClick={() => { fechar(); marcarDeNovo(ed, x.d, x) }}>Marcar de novo</Botao>
+        {saiu && <Botao tam="sm" variante="fantasma" className={dedo} onClick={() => estaCerto(ed.id, x)}>Está certo</Botao>}
+      </div>
+    </li>
   )
 }
 const Dado = ({ nome, children }: { nome: string; children: ReactNode }) => (

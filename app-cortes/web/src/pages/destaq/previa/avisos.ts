@@ -1,18 +1,17 @@
-// O que a prévia tem a dizer agora: o preparo, a prévia provisória e o borrão que segue ou perdeu o alvo. O texto é um só; o
+// O que a prévia tem a dizer agora: o preparo, a prévia provisória e o borrão que segue ou ficou sem o alvo. O texto é um só; o
 // lugar muda: ao lado do vídeo em pé, ou na barra, quando o vídeo ocupa a largura toda (um aviso nunca fica em cima dele).
 import { useEffect, useRef, useState } from 'react'
 import { MOCK } from '../../../api/client'
-import type { Desfoque, Preparo, Projeto, Protecao, VideoProj } from '../../../api/tiposDestaq'
-import { paraFinal } from '../../../lib/destaq/edl.ts'
-import type { Edl } from '../../../lib/destaq/edl.ts'
+import type { Preparo, Protecao, VideoProj } from '../../../api/tiposDestaq'
 import { porcento } from '../../../lib/destaq/porcento'
 import { useEditor } from '../editor'
 import { resumoPreparo } from '../EstadosEditor'
+import { estaCerto, fraseDa, useParadas } from './alvo'
 import { marcarDeNovo } from './marcarDeNovo'
 import type { PlayerEditor } from './usePlayer'
 
 export interface Aviso {
-  chave: 'perdeu' | 'preparando' | 'fonte' | 'seguindo' | 'pronta'
+  chave: 'perdeu' | 'saiu' | 'preparando' | 'fonte' | 'seguindo' | 'pronta'
   /** etiqueta onde não cabe o texto */
   curto: string
   texto: string
@@ -21,6 +20,7 @@ export interface Aviso {
   /** só na explicação */
   mais?: string
   acao?: { rotulo: string; fazer: () => void }
+  acao2?: { rotulo: string; fazer: () => void }
   /** 0 a 1 */
   barra?: number
 }
@@ -41,9 +41,6 @@ export function faltaPrevia(videos: VideoProj[], preparo: Preparo): number | nul
   const maior = Math.max(...sabe.map((v) => preparo[v.id].falta_s!)), dur = sabe.reduce((t, v) => t + v.dur, 0)
   return maior + (l.length > sabe.length ? (maior / Math.max(dur, 1)) * l.filter((v) => !sabe.includes(v)).reduce((t, v) => t + v.dur, 0) : 0)
 }
-/** O borrão que perdeu o alvo e espera a pessoa marcar de novo (o que está cortado do vídeo não conta). */
-export const alvoPerdido = (p: Projeto, e: Edl): Desfoque | null => p.desfoques.find((d) => d.estado === 'perdeu'
-  && paraFinal(e, d.video, Math.max(d.inicio, d.fim - 0.05)) !== null) ?? null
 
 /** `lado`: ao lado do vídeo. `barra`: na barra de tocar (um só, o mais importante). */
 export function useAvisos(p: PlayerEditor): { lado: Aviso[]; barra: Aviso | null } {
@@ -73,8 +70,9 @@ export function useAvisos(p: PlayerEditor): { lado: Aviso[]; barra: Aviso | null
         : 'A imagem é uma amostra até a prévia ficar pronta.'
     if (texto) daFonte = { chave: 'fonte', curto: 'Imagem de amostra', texto }
   }
-  const sumiu = alvoPerdido(projeto, edl)
-  const perdeu: Aviso | null = sumiu && { chave: 'perdeu', curto: 'Perdi o alvo', texto: 'Perdi o alvo aqui. Marque de novo.', acao: { rotulo: 'Marcar', fazer: () => marcarDeNovo(ed, sumiu) } }
+  const paradas = useParadas(projeto, edl), perdida = paradas.find((x) => x.motivo !== 'saiu'), saida = paradas.find((x) => x.motivo === 'saiu')
+  const perdeu: Aviso | null = !perdida ? null : { chave: 'perdeu', curto: 'Perdi o alvo', texto: fraseDa(perdida), acao: { rotulo: 'Marcar de novo', fazer: () => marcarDeNovo(ed, perdida.d, perdida) } }
+  const saiu: Aviso | null = !saida ? null : { chave: 'saiu', curto: 'Saiu da imagem', texto: fraseDa(saida), acao: { rotulo: 'Marcar de novo', fazer: () => marcarDeNovo(ed, saida.d, saida) }, acao2: { rotulo: 'Está certo', fazer: () => estaCerto(projeto.id, saida) } }
   const seguindo: Aviso | null = projeto.desfoques.some((d) => d.estado === 'seguindo') ? { chave: 'seguindo', curto: 'Seguindo o alvo…', texto: 'Seguindo o alvo…' } : null
 
   let doPreparo: Aviso | null = null
@@ -87,8 +85,8 @@ export function useAvisos(p: PlayerEditor): { lado: Aviso[]; barra: Aviso | null
   } else if (pronta) doPreparo = { chave: 'pronta', curto: 'Pronta', texto: 'Prévia pronta.' }
 
   const tem = (l: (Aviso | null)[]) => l.filter((x): x is Aviso => !!x)
-  if (emPe) return { lado: tem([perdeu, daFonte, seguindo]), barra: doPreparo }
-  const [um, ...resto] = tem([perdeu, doPreparo, daFonte, seguindo])
+  if (emPe) return { lado: tem([perdeu, saiu, daFonte, seguindo]), barra: doPreparo }
+  const [um, ...resto] = tem([perdeu, saiu, doPreparo, daFonte, seguindo])
   // o selo não some atrás do preparo: a barra diz que a prévia é provisória, e quanto falta
   const selo = um === doPreparo && daFonte && fonte === 'original' && doPreparo && r.base < 1 && r.trazendo < 0
   return { lado: [], barra: um ? { ...um, ...(selo ? { naBarra: um.texto.replace('Preparando a prévia:', 'Prévia provisória:') } : {}), mais: [um.mais, ...resto.map((x) => x.texto)].filter(Boolean).join(' ') || undefined } : null }

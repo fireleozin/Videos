@@ -673,6 +673,28 @@ const marcarTipos = async () => {      // placa e rosto andam com o alvo; sobre 
   const [r, o] = await q.evaluate(() => window.__ops); t.conferir('marcar sobre a base: manda a área do quadro, o instante e se segue', r.area_no_quadro && r.x === undefined && r.segue === true && r.motivo === 'rosto' && r.fim === undefined && Math.abs(r.s - 2) < 0.05 && o.segue === false && o.motivo === 'outro' && Math.abs(o.fim - 5) < 0.05, JSON.stringify([r, o])); await fechar(q)
 }
 
+const paradas = [[1366, 688], [390, 844], [360, 640]].map(([largura, altura]) => async () => {      // todo lugar em que o borrão acaba: na prévia, na linha do tempo, nos ajustes e no Gerar
+  const dedo = largura < 900, nome = `paradas ${largura}`, p = await t.editor({ largura, altura, dedo, rota: '/destaq-cut/exemplo?cenario=destaq-borrao-paradas' }), tocar = (l) => (dedo ? l.tap() : l.click()), perto1 = (a, b) => Math.abs(a - b) < 0.06
+  await p.locator('[data-recado="perdeu"]').waitFor(); await p.locator('[data-recado="saiu"]').waitFor(); await t.foto(p, `paradas-previa-${largura}`)
+  const gerar = p.locator('[data-gerar] > button'), aviso = p.getByRole('region', { name: 'O que vai no vídeo' }).locator('[data-sem-borrao]'), abrirGerar = async () => { await tocar(gerar); await aviso.first().waitFor() }
+  await abrirGerar(); await p.waitForTimeout(400); const l = await aviso.allTextContents(); await t.foto(p, `paradas-gerar-${largura}`)
+  t.conferir(`${nome}: Gerar lista as quatro, primeiro as que se perderam`, (await aviso.evaluateAll((x) => x.map((e) => e.dataset.semBorrao))).join() === 'troca,perdeu,limite,saiu', l.join(' | ')); t.conferir(`${nome}: diz de onde em diante`, /^A placa fica SEM borrão a partir de 0:14\. Perdi o alvo\. Marque de novo\./.test(l[0]) && /^O rosto fica SEM borrão a partir de 0:26\./.test(l[1]) && /^A placa pode aparecer SEM borrão depois de 0:08\. Saiu da imagem\. Se voltar, marque de novo\./.test(l[3]), l.join(' | '))
+  t.conferir(`${nome}: no alto, e o aviso do app não repete`, await aviso.first().evaluate((e) => { const r = e.getBoundingClientRect(), d = e.closest('[role="dialog"]').getBoundingClientRect(); return r.top >= d.top && r.bottom <= Math.min(d.bottom, innerHeight) }) && !(await p.locator('[data-aviso]').getByText(/alvo|saiu da imagem/).count()) && !(await vazando(p)).length)
+  if (dedo) t.conferir(`${nome}: 44 px`, await aviso.getByRole('button').evaluateAll((x) => x.every((b) => b.offsetHeight >= 43.5)))
+  await tocar(aviso.nth(1).getByRole('button').first()); const painel = p.locator('[data-borrao="perdeu"]'); await painel.waitFor(); t.conferir(`${nome}: tocar na linha leva ao ponto e mostra [Marcar de novo]`, perto1((await eu(p)).o, 26) && await painel.getByRole('button', { name: 'Marcar de novo' }).isVisible(), (await eu(p)).o); await t.foto(p, `paradas-ajuste-${largura}`)
+  if (dedo) await tocar(p.locator('.dc-mini').getByRole('button', { name: /linha do tempo|Editar/ }).last())
+  const marca1 = p.locator('[data-parada="troca"]'); if (dedo) await ir(p, 13.5); await marca1.waitFor(); await p.waitForTimeout(300); t.conferir(`${nome}: a linha do tempo marca cada parada`, (await p.locator('[data-parada]').count()) >= (dedo ? 2 : 4), await p.locator('[data-parada]').count()); await t.foto(p, `paradas-linha-${largura}`)
+  await marca1.scrollIntoViewIfNeeded(); await tocar(marca1); await p.locator('[data-borrao="troca"]').waitFor(); t.conferir(`${nome}: tocar na marca leva ao ponto`, perto1((await eu(p)).o, 14), (await eu(p)).o); t.conferir(`${nome}: duas paradas no mesmo borrão, cada uma com a sua frase`, await p.locator('[data-borrao="saiu"]').getByText('Saiu da imagem aqui. Se voltar, marque de novo.').count() === 1 && await p.locator('[data-borrao="troca"]').getByText('Perdi o alvo aqui. Marque de novo.').count() === 1)
+  // outra cena: o que já estava coberto fica como está, e outro borrão continua dali
+  const antes = (await projetoDe(p)).desfoques; await tocar(p.locator('[data-borrao="troca"]').getByRole('button', { name: 'Marcar de novo' })); await p.locator('.dc-marca').waitFor(); await t.foto(p, `paradas-marcar-${largura}`); await tocar(p.getByRole('button', { name: 'Borrar aqui' })); await p.locator('[data-parada="troca"]').waitFor({ state: 'detached', timeout: 8000 }).catch(() => {}); await p.waitForTimeout(400)
+  const depois = (await projetoDe(p)).desfoques, novo = depois.at(-1); t.conferir(`${nome}: marcar depois da troca de cena não descobre o de antes`, depois.length === antes.length + 1 && JSON.stringify(depois.find((d) => d.id === 'd1').paradas) === JSON.stringify(antes[0].paradas) && novo.motivo === 'placa' && novo.segue && perto1(novo.s, 14), JSON.stringify(novo))
+  await abrirGerar(); const m = await aviso.evaluateAll((x) => x.map((e) => e.dataset.semBorrao)); t.conferir(`${nome}: a marca nova resolve só o aviso dela`, m.join() === 'perdeu,limite,saiu', m.join()); await p.keyboard.press('Escape'); await fechar(p)
+  // "Está certo": o alvo saiu e não volta
+  const q = await t.editor({ largura, altura, dedo, rota: '/destaq-cut/exemplo?cenario=destaq-borrao-paradas' }), r = q.locator('[data-recado="saiu"]'); await r.waitFor()
+  if (dedo) { await r.getByRole('button').tap(); await t.foto(q, `paradas-balao-${largura}`); await q.getByRole('dialog').getByRole('button', { name: 'Está certo' }).tap() } else await r.getByRole('button', { name: 'Está certo' }).click()
+  await r.waitFor({ state: 'detached' }); await q.reload(); await q.waitForSelector('.dc-grade'); await q.locator('[data-recado="perdeu"]').waitFor(); await q.waitForTimeout(300); t.conferir(`${nome}: "Está certo" some, e fica lembrado`, !(await r.count())); await fechar(q)
+})
+
 const perdeuAlvo = [[1366, 688, ''], [390, 844, ''], [360, 640, ''], [844, 390, ''], [1093, 534, '']].map(([largura, altura]) => async () => {      // o alvo sumiu: a tela diz, leva ao ponto e marca de novo dali
   const dedo = largura < 900, p = await t.editor({ largura, altura, dedo, rota: '/destaq-cut/exemplo?cenario=destaq-borrao' }), nome = `${largura}x${altura}`, r = p.locator('[data-recado="perdeu"]')
   await r.waitFor({ timeout: 9000 }); await t.foto(p, `perdeu-${largura}`); const d = (await projetoDe(p)).desfoques[0]
@@ -785,13 +807,13 @@ const gasto = async () => {
 }
 
 const so = (process.env.SO || '').split(',').filter(Boolean)
-const blocos = { cortes, som, partes, partesChegando, velocidade, picotado, volumes, sozinho, troca, arrastar, cancelar, ateOFim, apontar, dedo, momento, ruim, efeitos, numeros, misturas, marcar, borrao, falhou, fontes, mover, moverBase, mirar, marcarTipos, textos, seloDeitado, perdeuAlvo: () => emParalelo(perdeuAlvo, 2), moverTelas: () => emParalelo(moverTelas, 2), marcarTelas: () => emParalelo(marcarTelas, 2), telas: () => emParalelo(telas, 3) }
+const blocos = { cortes, som, partes, partesChegando, velocidade, picotado, volumes, sozinho, troca, arrastar, cancelar, ateOFim, apontar, dedo, momento, ruim, efeitos, numeros, misturas, marcar, borrao, falhou, fontes, mover, moverBase, mirar, marcarTipos, textos, seloDeitado, perdeuAlvo: () => emParalelo(perdeuAlvo, 2), paradas: () => emParalelo(paradas, 2), moverTelas: () => emParalelo(moverTelas, 2), marcarTelas: () => emParalelo(marcarTelas, 2), telas: () => emParalelo(telas, 3) }
 // o que mede tempo roda sozinho; o resto, dois a dois
 if (process.env.FOTOS) await emParalelo(telas, 2)
 else if (so.length) for (const x of so) await (x === 'gasto' ? gasto : blocos[x])()
 else {
   await cortes(); await som(); await partes(); await partesChegando(); await velocidade(); await picotado(); await volumes()
-  await emParalelo([sozinho, troca, arrastar, cancelar, ateOFim, apontar, dedo, momento, ruim, efeitos, numeros, misturas, marcar, borrao, falhou, fontes, mover, moverBase, mirar, marcarTipos, textos, seloDeitado, ...perdeuAlvo, ...moverTelas, ...marcarTelas, ...telas], 3)
+  await emParalelo([sozinho, troca, arrastar, cancelar, ateOFim, apontar, dedo, momento, ruim, efeitos, numeros, misturas, marcar, borrao, falhou, fontes, mover, moverBase, mirar, marcarTipos, textos, seloDeitado, ...perdeuAlvo, ...paradas, ...moverTelas, ...marcarTelas, ...telas], 3)
   if (process.env.MEDIR) await gasto()
 }
 if (!process.env.MIDIA_TESTE) fs.rmSync(pasta, { recursive: true, force: true })

@@ -21,7 +21,7 @@ function preco(e: EstimativaIA): string {
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 export function PedidoIA({ frase, agulha, selecionado, fechar, acabou }: { frase: string; agulha: CorpoChat['agulha']; selecionado: string | null; fechar: () => void; acabou: () => void }) {
-  const { id, escreverNoChat } = useEditor()
+  const { id, escreverNoChat, controle } = useEditor()
   const [fase, setFase] = useState<Fase>({ f: 'vendo' })
   const semInternet = useSemInternet()
   const [aberto, setAberto] = useState(false)
@@ -43,13 +43,13 @@ export function PedidoIA({ frase, agulha, selecionado, fechar, acabou }: { frase
     try { const e = await apiDestaq.iaEstimar(id, { frase, agulha, selecionado }); if (vivo.current) setFase({ f: 'preco', e }) } catch (e) { if (vivo.current) setFase({ f: 'erro', texto: msg(e) }) }
   }
   async function pedir() {
-    const eu = ++vez.current
+    const eu = ++vez.current, gestos = controle.gestos?.()
     setFase({ f: 'lendo', pedido: null })
     try {
       const { pedido } = await apiDestaq.iaPedir(id, { uid: novoUid(), frase, agulha, selecionado })
       // cancelou antes de o app responder
       if (eu !== vez.current) { void apiDestaq.iaCancelar(pedido).catch(() => {}); return }
-      esperar(id, { pedido, frase, agulha, selecionado }, vivo.current)
+      esperar(id, { pedido, frase, agulha, selecionado }, vivo.current, { controle, gestos })
       if (vivo.current) setFase({ f: 'lendo', pedido })
     } catch (e) {
       if (!vivo.current || eu !== vez.current) return

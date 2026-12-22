@@ -14,6 +14,8 @@ import { AvisoRecusados, ListaVideos, OutrosJeitos, PERGUNTA_CELULAR, useVideosE
 import { useEditor } from './editor'
 import { mmssCurto } from './nomes'
 import { MusicasChegando } from './paineis/MusicasChegando'
+import { SonsDoCelular } from './paineis/SonsDoCelular'
+import { sonsCelular } from './sonsCelular'
 import { TrazerArquivo } from './TrazerArquivo'
 
 type Lugar = 'aqui' | 'fim'
@@ -28,7 +30,7 @@ export function AcrescentarVideos() {
     window.addEventListener('destaq:adicionar-video', abrir)
     return () => window.removeEventListener('destaq:adicionar-video', abrir)
   }, [relogio])
-  return <><TrazerArquivo maisVideos={(f) => { relogio.pausar(); setAberto({ soltos: f, lugar: 'fim' }) }} />{aberto && <Janela {...aberto} fechar={() => setAberto(null)} />}<MusicasChegando /></>
+  return <><TrazerArquivo maisVideos={(f) => { relogio.pausar(); setAberto({ soltos: f, lugar: 'fim' }) }} />{aberto ? <Janela {...aberto} fechar={() => setAberto(null)} /> : <SonsDoCelular />}<MusicasChegando /></>
 }
 
 const PERTO = 0.1
@@ -59,7 +61,7 @@ function Janela({ soltos, lugar: lugarPedido, fechar }: { /** arquivos que a pes
   const confirmar = useConfirmar()
   const [erro, setErro] = useState('')
   const [indo, setIndo] = useState(false)
-  const v = useVideosEscolhidos({ aoMexer: () => setErro('') })
+  const v = useVideosEscolhidos({ aoMexer: () => setErro(''), aoSom: (l) => sonsCelular.guardar(projeto.id, l) })
   const { videos, prontos, chegando, arrastando, recebendo, enviar } = v
   useEffect(() => { if (soltos.length) enviar(soltos) }, [soltos, enviar])
   const vivo = useRef(true)
@@ -74,7 +76,7 @@ function Janela({ soltos, lugar: lugarPedido, fechar }: { /** arquivos que a pes
     if (perguntando.current) return
     if (e.copiando) {
       perguntando.current = true
-      const sim = await confirmar(e.recebendo ? PERGUNTA_CELULAR(e.recebendo.n) : { titulo: 'Parar de copiar?', texto: 'O vídeo que está sendo copiado fica de fora do projeto.', confirmar: 'Parar', cancelar: 'Continuar copiando' })
+      const sim = await confirmar(e.recebendo ? PERGUNTA_CELULAR(e.recebendo) : { titulo: 'Parar de copiar?', texto: 'O vídeo que está sendo copiado fica de fora do projeto.', confirmar: 'Parar', cancelar: 'Continuar copiando' })
       setTimeout(() => { perguntando.current = false }, 0)
       if (!sim) return
     }
@@ -127,6 +129,7 @@ function Janela({ soltos, lugar: lugarPedido, fechar }: { /** arquivos que a pes
             <Botao variante={nada ? 'primario' : 'secundario'} icone={nada ? FolderOpen : Plus} carregando={v.abrindo} className="max-[999px]:h-11" onClick={() => void v.abrirJanela()}>{nada ? 'Escolher vídeos' : 'Escolher mais'}</Botao>
             <div className="contents [&>div:first-child]:contents"><OutrosJeitos v={v} /></div>
           </div>
+          <SonsDoCelular dentro />
           <AvisoRecusados v={v} />
           {erro && <Aviso tipo="erro" className="mt-3"><span role="alert">{erro}</span></Aviso>}
         </div>

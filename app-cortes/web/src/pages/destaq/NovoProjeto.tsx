@@ -9,12 +9,14 @@ import { Aviso, Botao, Campo, Interruptor, Pagina, Segmentado, Selecao } from '.
 import { useCanais, useOpcoesCanal } from '../../lib/contexto'
 import { cx, duracaoLonga, plural } from '../../lib/formato'
 import { useDados } from '../../lib/hooks'
-import { AvisoRecusados, ListaVideos, OutrosJeitos, useVideosEscolhidos } from './EscolhaVideos'
+import { AvisoRecusados, ListaVideos, OutrosJeitos, SonsEsperando, useVideosEscolhidos } from './EscolhaVideos'
 import type { Video } from './EscolhaVideos'
 import { AvisoCopia } from './AvisoCopia'
 import { escolherCopia } from './escolherVideos'
+import { sonsCelular } from './sonsCelular'
+import type { SomSolto } from './sonsCelular'
 
-interface Rascunho { videos: Video[]; naMao: boolean; formato: Formato | null; canal: string; nome: string; igual: boolean }
+interface Rascunho { videos: Video[]; sons: SomSolto[]; naMao: boolean; formato: Formato | null; canal: string; nome: string; igual: boolean }
 
 // ir a outra tela e voltar não perde o que já foi escolhido (só enquanto o app está aberto)
 let rascunho: Rascunho | null = null
@@ -26,8 +28,8 @@ export function NovoProjeto({ voltar }: { voltar: () => void }) {
   const nav = useNavigate()
   const { dados: canais } = useCanais()
   const [erro, setErro] = useState('')
-  const v = useVideosEscolhidos({ comeco: rascunho?.videos, naMaoNoComeco: rascunho?.naMao, aoMexer: () => setErro('') })
-  const { videos, naMao, prontos, chegando, arrastando, abrindo, enviar } = v
+  const v = useVideosEscolhidos({ comeco: rascunho?.videos, naMaoNoComeco: rascunho?.naMao, sonsNoComeco: rascunho?.sons, aoMexer: () => setErro('') })
+  const { videos, sons, naMao, prontos, chegando, arrastando, abrindo, enviar } = v
   const [formatoEscolhido, setFormato] = useState<Formato | null>(rascunho?.formato ?? null)
   const [canalEscolhido, setCanal] = useState(rascunho?.canal ?? '')
   const [nome, setNome] = useState(rascunho?.nome ?? '')
@@ -39,7 +41,7 @@ export function NovoProjeto({ voltar }: { voltar: () => void }) {
   const [igual, setIgual] = useState(rascunho?.igual ?? false)
   const ultimo = useMemo(() => (lista?.projetos ?? []).filter((p) => (p.canal === undefined ? (canais?.canais.length ?? 2) < 2 : (p.canal || canais?.padrao || '') === canal))
     .reduce<ResumoProjeto | null>((m, p) => (!m || p.quando > m.quando ? p : m), null), [lista, canais, canal])
-  useEffect(() => { rascunho = { videos: videos.filter((v) => v.estado === 'pronto'), naMao, formato: formatoEscolhido, canal: canalEscolhido, nome, igual } }, [videos, naMao, formatoEscolhido, canalEscolhido, nome, igual])
+  useEffect(() => { rascunho = { videos: videos.filter((v) => v.estado === 'pronto'), sons, naMao, formato: formatoEscolhido, canal: canalEscolhido, nome, igual } }, [videos, sons, naMao, formatoEscolhido, canalEscolhido, nome, igual])
   useEffect(() => { if (soltosNaLista.length) { const f = soltosNaLista; soltosNaLista = []; enviar(f) } }, [enviar])
 
   // ---------------------------------------------------------------- contas da tela
@@ -63,6 +65,7 @@ export function NovoProjeto({ voltar }: { voltar: () => void }) {
       const { id } = await apiDestaq.criar({
         arquivos: v.arquivos, links: v.links, nome: nome.trim() || nomeSugerido, formato, canal, ...(igual && ultimo ? { como: ultimo.id } : {}),
       })
+      sonsCelular.guardar(id, sons)
       v.limpar(); setNome('')
       rascunho = null
       nav(`/destaq-cut/${encodeURIComponent(id)}`, { replace: true })
@@ -117,6 +120,7 @@ export function NovoProjeto({ voltar }: { voltar: () => void }) {
                 </div>
               </>
             )}
+            <SonsEsperando v={v} />
             <AvisoRecusados v={v} />
           </section>
 

@@ -14,8 +14,8 @@ import type { PlayerEditor } from './usePlayer'
 
 export interface Area { x: number; y: number; w: number; h: number }
 export type Motivo = 'placa' | 'rosto' | 'outro'
-/** `id`: marca de novo o alvo desse borrão, que é o que muda (não entra outro); `area`: de onde a caixa começa */
-export interface PedidoDeArea { pronto?: (a: Area) => void; rotulo?: string; id?: string; area?: Area }
+/** `id`: marca de novo o alvo desse borrão, que é o que muda (com `outro`, ele fica e um novo do mesmo tipo começa aqui); `area`: de onde a caixa começa */
+export interface PedidoDeArea { pronto?: (a: Area) => void; rotulo?: string; id?: string; outro?: boolean; area?: Area }
 const MOTIVOS: { valor: Motivo; rotulo: string }[] = [{ valor: 'placa', rotulo: 'Placa' }, { valor: 'rosto', rotulo: 'Rosto' }, { valor: 'outro', rotulo: 'Outra coisa' }]
 /** s: quanto dura o borrão que a pessoa acabou de marcar (ela estica nos ajustes) */
 const DURA = 3
@@ -42,7 +42,7 @@ export function useMarcar(p: PlayerEditor) {
       if (agora.current.momento) agora.current.fecharMomento()
       if (!agulha()) { toast.erro('Não há vídeo neste ponto. Vá até onde aparece o que você quer borrar.'); return }
       const d = (e as CustomEvent<PedidoDeArea | null>).detail
-      setPedido({ rotulo: d?.id ? 'Cubra o alvo com a caixa. O mesmo borrão volta a andar com ele.' : d?.pronto ? 'Cubra com a caixa o que quer borrar.' : 'Cubra com a caixa e diga o que é.', ...(d ?? {}) })
+      setPedido({ rotulo: d?.outro ? 'Cubra o alvo com a caixa. O borrão continua daqui.' : d?.id ? 'Cubra o alvo com a caixa. O mesmo borrão volta a andar com ele.' : d?.pronto ? 'Cubra com a caixa o que quer borrar.' : 'Cubra com a caixa e diga o que é.', ...(d ?? {}) })
     }
     window.addEventListener('destaq:marcar-area', f)
     return () => window.removeEventListener('destaq:marcar-area', f)
@@ -71,8 +71,14 @@ export function useMarcar(p: PlayerEditor) {
     const daBase = fonteEm(fontes[o.video], o.s)?.fonte === 'base', q = daBase ? null : naFilmagem(a, recorteEm(projeto, o.video, o.s))
     const onde = q ? { x: r4(q.x), y: r4(q.y), w: r4(q.w), h: r4(q.h) } : { area_no_quadro: a }, mesmo = projeto.desfoques.find((d) => d.id === pedido?.id && d.video === o.video)
     if (mesmo) {
+      if (pedido?.outro) {      // o de antes fica como está, e outro continua dali
+        espera.current = { antes: new Set(projeto.desfoques.map((d) => d.id)), saiu: false }
+        mandar([{ op: 'desfoque.inserir', video: o.video, s, segue: true, motivo: mesmo.motivo, ...onde }])
+        return
+      }
       escolher({ tipo: 'desfoque', id: mesmo.id })
-      mandar([{ op: 'desfoque.mudar', id: mesmo.id, s: r3(prender(s, mesmo.inicio, mesmo.fim)), ...onde }])
+      const estica = s > mesmo.fim + 0.05        // perdeu depois do fim que a pessoa deu: a marca nova vai até lá
+      mandar([{ op: 'desfoque.mudar', id: mesmo.id, s: estica ? s : r3(prender(s, mesmo.inicio, mesmo.fim)), ...(estica ? { fim: r3(Math.min(dur, s + DURA)) } : {}), ...onde }])
       return
     }
     espera.current = { antes: new Set(projeto.desfoques.map((d) => d.id)), saiu: false }

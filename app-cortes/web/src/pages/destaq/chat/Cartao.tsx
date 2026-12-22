@@ -38,6 +38,8 @@ export interface PropsCartao {
   selecionado?: string | null
   /** o vídeo não foi sozinho até o que entrou: mostra o momento para tocar */
   naoFoi?: boolean
+  /** a pessoa já pediu outra coisa e o app já respondeu: o "não entendi" de antes não fica com botões abertos */
+  velho?: boolean
   /** dentro da aba Pedidos: sem moldura própria */
   solto?: boolean
 }
@@ -112,6 +114,7 @@ function Miolo(x: PropsCartao) {
               {r.todas && <Botao tam="sm" icone={CheckCheck} onMouseDown={semFoco} onClick={() => responder('todas')}>Em todas</Botao>}
               <Botao tam="sm" variante="fantasma" onMouseDown={semFoco} onClick={() => responder('nao')}>{(r.opcoes?.length ?? 0) > 1 ? 'Nenhuma destas' : 'Não é isso'}</Botao>
             </Botoes>
+            {x.naoFoi && <Botoes><IrPara para={ondeDa(r)} /></Botoes>}
             {mais}
           </>
         )}
@@ -120,7 +123,7 @@ function Miolo(x: PropsCartao) {
     case 'confirmar': return (
       <>
         <Entendido resposta={r} confirma />
-        {respondida ? <Resposta resposta={r} opcao={respondida} /> : <><VerCorte resposta={r} />{mais}<Decidir {...x} /></>}
+        {respondida ? <Resposta resposta={r} opcao={respondida} /> : <><VerCorte resposta={r} ir={x.naoFoi} />{mais}<Decidir {...x} /></>}
       </>
     )
     case 'completar': return <Completar {...x} />
@@ -174,12 +177,13 @@ function Entendido({ resposta: r, confirma }: { resposta: RespostaChat; confirma
   )
 }
 
-/** "Faço assim?": os dois botões que fecham o cartão. Fora do PC são largos e ficam sempre à vista, no pé do cartão, mesmo
- *  que a proposta seja mais alta que a conversa. "Não era isso" devolve a frase ao campo, para a pessoa corrigir. */
+/** "Faço assim?": os dois botões que fecham o cartão. Ficam sempre à vista, no pé do cartão, mesmo que a proposta seja mais
+ *  alta que a conversa; fora do PC são largos. "Não era isso" traz outras leituras neste mesmo cartão; se o app não tiver o que
+ *  perguntar, a frase volta ao campo, para a pessoa corrigir. */
 function Decidir(x: PropsCartao) {
   const { largura, escreverNoChat } = useEditor()
   const { resposta: r, responder } = x
-  const barra = largura !== 'pc'        // conversa baixa: os dois não podem ficar para baixo da dobra
+  const barra = largura !== 'pc'
   // "desfaz os 5": quem faz é o app, com o "aplicar"; o botão diz o que vai acontecer
   const desfaz = !r.ops?.length ? r.botoes?.find((b) => b.id === 'desfazer') : undefined
   const naoEra = async () => {
@@ -193,7 +197,7 @@ function Decidir(x: PropsCartao) {
   }
   const alto = barra ? '!h-12 !px-2 !text-[15px]' : '!h-9 !text-[14px]'
   return (
-    <div data-decidir className={barra ? cx('sticky bottom-0 z-[1] mt-2.5 border-t border-linha py-2', x.solto ? '-mx-3 -mb-2.5 rounded-b-card bg-painel px-3' : '-mb-2.5 -ml-[38px] -mr-3 rounded-b-card bg-painel2 px-2.5') : 'mt-2.5'}>
+    <div data-decidir className={cx('sticky bottom-0 z-[1] mt-2.5 border-t border-linha py-2', x.solto ? '-mx-3 -mb-2.5 rounded-b-card bg-painel px-3' : cx('-mb-2.5 -ml-[38px] -mr-3 rounded-b-card bg-painel2', barra ? 'px-2.5' : 'pl-[38px] pr-3'))}>
       <div className={barra ? 'grid grid-cols-2 gap-2' : 'flex flex-wrap gap-1.5'}>
         <Botao variante="primario" icone={desfaz ? Undo2 : Check} className={alto} onMouseDown={semFoco} onClick={() => responder('aplicar')}>{desfaz ? desfaz.rotulo || 'Desfazer' : 'Aplicar'}</Botao>
         <Botao className={alto} onMouseDown={semFoco} onClick={() => void naoEra()}>Não era isso</Botao>
@@ -211,7 +215,7 @@ function Resposta({ resposta: r, opcao }: { resposta: RespostaChat; opcao: strin
   const o = r.opcoes?.find((y) => y.id === opcao)
   const nome = (y: OpcaoChat) => y.rotulo || (y.achado ? `${y.video !== undefined && y.inicio !== undefined ? `${mmssCurto(finalMaisPerto(edl, y.video, y.inicio))}, ` : ''}"${[y.antes, y.achado, y.depois].filter(Boolean).join(' ')}"` : 'esta')
   const noPonto = (q: string) => { const [, v, s] = q.split(':'); return `Em ${mmssCurto(finalMaisPerto(edl, v, Number(s)))}` }
-  const t = opcao === 'nao' ? 'Deixei de lado' : opcao === 'outro' ? 'Já respondido' : opcao.startsWith('aqui:') ? noPonto(opcao) : opcao === 'marcado' ? 'Marquei no vídeo' : opcao === 'todas' ? 'Em todas' : opcao === 'aplicar' ? 'Pode aplicar' : opcao === 'texto' ? 'Respondido' : o ? nome(o) : 'Respondido'
+  const t = opcao === 'nao' ? 'Deixei de lado' : opcao === 'outro' ? 'Já respondido' : opcao.startsWith('aqui:') ? noPonto(opcao) : opcao === 'marcado' ? 'Marquei no vídeo' : opcao === 'ia' ? 'A IA leu' : opcao === 'todas' ? 'Em todas' : opcao === 'aplicar' ? 'Pode aplicar' : opcao === 'texto' ? 'Respondido' : o ? nome(o) : 'Respondido'
   return <p className="mt-1.5 flex items-start gap-1.5 text-[13px] leading-5 text-texto2">{opcao !== 'nao' && <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />}<span className="line-clamp-2 min-w-0">{t}</span></p>
 }
 
@@ -219,7 +223,7 @@ const GUARDEI = 'Guardei: vale em todo vídeo novo do Destaq Cut.'
 /** os cortes automáticos não sabem fazer estas: não adianta perguntar */
 const SO_NO_DESTAQ = new Set(['legenda.ligada', 'legenda.caixa_alta', 'legenda.fundo'])
 function Aplicado({ resposta: r, momento }: { resposta: RespostaChat; momento?: boolean }) {
-  const { projeto, edl, controle, irPara, setAba, mandar, largura } = useEditor()
+  const { projeto, edl, controle, irPara, setAba, mandar } = useEditor()
   // "Desfiz: …": o cartão é do que foi desfeito, e o Refazer vem nos botões
   const p = r.pedido != null && !r.botoes?.some((b) => b.agora) ? projeto.pedidos.find((y) => y.n === r.pedido) : undefined
   const desfeito = p?.estado === 'desfeito'
@@ -229,8 +233,7 @@ function Aplicado({ resposta: r, momento }: { resposta: RespostaChat; momento?: 
   // o que vai no vídeo todo não tem um momento
   const aqui = momento && !desfeito && (ponto ? !ponto.fora : !p && !!r.ir_para) ? onde : undefined
   const entra = aqui && projeto.itens.find((i) => p?.alvos.includes(i.id) && i.video === aqui.video && Math.abs(i.inicio - aqui.s) < 0.05)
-  const ir = aqui && <button type="button" onMouseDown={semFoco} onClick={() => irPara(aqui.video, aqui.s, { antes: entra ? -dentroDe([entra.inicio, entra.fim]) : 0 })} title="Ir para este ponto do vídeo" aria-label={`Ir para ${mmssCurto(finalMaisPerto(edl, aqui.video, aqui.s))}`}
-    className={cx('num self-center rounded px-1 text-[13px] font-medium text-texto underline decoration-linha2 underline-offset-[3px] hover:decoration-texto', largura === 'celular' ? 'h-11 min-w-[44px]' : 'h-8')}>{mmssCurto(finalMaisPerto(edl, aqui.video, aqui.s))}</button>
+  const ir = aqui && <IrPara para={aqui} antes={entra ? -dentroDe([entra.inicio, entra.fim]) : 0} />
   const falhou = p && !desfeito ? projeto.itens.find((i) => p.alvos.includes(i.id) && i.estado === 'erro') : undefined
   // `regra` só vem quando a pessoa disse "sempre"
   const sempre = !desfeito && r.regra ? projeto.regras.find((y) => y.chave === r.regra!.chave) : undefined
@@ -274,13 +277,24 @@ function Aplicado({ resposta: r, momento }: { resposta: RespostaChat; momento?: 
   )
 }
 
+const ondeDa = (r: RespostaChat) => r.ir_para ?? (r.opcoes?.length === 1 && r.opcoes[0].video !== undefined && r.opcoes[0].inicio !== undefined ? { video: r.opcoes[0].video, s: r.opcoes[0].inicio } : null)
+/** O momento de que o cartão fala, para tocar quando o vídeo não foi sozinho até lá. */
+function IrPara({ para, antes = 0 }: { para?: { video: string; s: number } | null; antes?: number }) {
+  const { edl, irPara, largura } = useEditor()
+  if (!para) return null
+  const t = mmssCurto(finalMaisPerto(edl, para.video, para.s))
+  return <button type="button" onMouseDown={semFoco} onClick={() => irPara(para.video, para.s, { antes })} title="Ir para este ponto do vídeo" aria-label={`Ir para ${t}`}
+    className={cx('num self-center rounded px-1 text-[13px] font-medium text-texto underline decoration-linha2 underline-offset-[3px] hover:decoration-texto', largura === 'celular' ? 'h-11 min-w-[44px]' : 'h-8')}>{t}</button>
+}
+
 /** Corte grande: dá para ver o pedaço antes de aceitar. */
-function VerCorte({ resposta: r }: { resposta: RespostaChat }) {
+function VerCorte({ resposta: r, ir }: { resposta: RespostaChat; ir?: boolean }) {
   const { irPara } = useEditor()
   const op = r.ops?.find((o) => typeof o.video === 'string' && typeof o.inicio === 'number')
-  if (!op) return null
+  const momento = ir && r.ir_para ? <IrPara para={r.ir_para} /> : null
+  if (!op) return momento && <Botoes>{momento}</Botoes>
   const corte = op.op === 'trecho.cortar'
-  return <Botoes><Botao tam="sm" icone={corte ? Scissors : Play} onMouseDown={semFoco} onClick={() => irPara(String(op.video), Number(op.inicio), { tocar: true, antes: corte ? 1 : 2 })}>{corte ? 'Ver o pedaço' : 'Ver o ponto'}</Botao></Botoes>
+  return <Botoes>{momento}<Botao tam="sm" icone={corte ? Scissors : Play} onMouseDown={semFoco} onClick={() => irPara(String(op.video), Number(op.inicio), { tocar: true, antes: corte ? 1 : 2 })}>{corte ? 'Ver o pedaço' : 'Ver o ponto'}</Botao></Botoes>
 }
 
 /** "Não entendi" e "não achei" nunca são beco sem saída: até 3 caminhos prontos, os botões do app e, por último, escrever de
@@ -315,9 +329,12 @@ function SemBeco(x: PropsCartao) {
     <>
       <Entendido resposta={r} />
       {indo ? <Resposta resposta={r} opcao={feito.id} /> : <>
-        {caminhos.length > 0 && !respondida && <Opcoes opcoes={caminhos} escolher={escolher} acao="Fazer" />}
-        {pendencia && <Meios resposta={r} pendencia={pendencia} responder={responder} />}
-        <Extras {...x} exemplosAte={caminhos.length ? 1 : undefined} fim={<Botao tam="sm" variante="fantasma" icone={PenLine} onMouseDown={semFoco} onClick={() => void deOutroJeito()}>Escrever de outro jeito</Botao>} />
+        {caminhos.length > 0 && !respondida && (pendencia || !x.velho) && <Opcoes opcoes={caminhos} escolher={escolher} acao="Fazer" />}
+        {pendencia && r.tipo === 'nao_achei' && <Meios resposta={r} pendencia={pendencia} responder={responder} />}
+        <Extras {...x} exemplosAte={caminhos.length ? 1 : undefined} fim={<>
+          {pendencia && r.tipo === 'nao_sei' && <Botao tam="sm" variante="fantasma" onMouseDown={semFoco} onClick={() => void responder('nao')}>Deixa pra lá</Botao>}
+          <Botao tam="sm" variante="fantasma" icone={PenLine} onMouseDown={semFoco} onClick={() => void deOutroJeito()}>Escrever de outro jeito</Botao>
+        </>} />
       </>}
     </>
   )
@@ -374,6 +391,8 @@ export function Extras(x: PropsCartao & { /** sempre o último do cartão */ fim
   const feito = bFeito ? feitoDo(bFeito) : respondida && !pendencia ? FEITO[respondida] : undefined
   const soltos = comuns.length > 0 || (placa && !explicou) || dado || (pedeIa && !pedindo) || (maisExemplos && !verExemplos)
   const ultimo = x.fim && !pedindo && !respondida ? x.fim : null, embaixo = exemplos.length > 0 && !pedindo && !respondida
+  // superado: só continua o que a pessoa já tinha começado neste cartão
+  if (x.velho && !pendencia && (r.tipo === 'nao_sei' || r.tipo === 'nao_achei') && !pedindo && !pedindoFala && !posto && !feito) return null
   if (posto && dela) return <div className="mt-2"><Aplicado resposta={{ tipo: 'aplicado', resumo: posto.resumo, pedido: dela.n }} /></div>
   return (
     <>
@@ -397,7 +416,13 @@ export function Extras(x: PropsCartao & { /** sempre o último do cartão */ fim
       {dado && naoEDado.procurando && bipes.length > 0 && <OndeTemBipe />}
       {semBipe && <p className="mt-1.5 text-texto2">Neste vídeo, nenhuma fala saiu com bipe por isso.</p>}
       {pedindoFala && !respondida && <OuviuDeNovo {...x} />}
-      {pedeIa && pedindo && <PedidoIA frase={x.frase || r.guardado?.frase || ''} agulha={x.agulha ?? r.guardado?.agulha ?? null} selecionado={x.selecionado ?? r.guardado?.selecionado ?? null} fechar={() => setPedindo(false)} acabou={() => { if (!pendencia) marcar('ia') }} />}
+      {pedeIa && pedindo && <PedidoIA frase={x.frase || r.guardado?.frase || ''} agulha={x.agulha ?? r.guardado?.agulha ?? null} selecionado={x.selecionado ?? r.guardado?.selecionado ?? null} fechar={() => setPedindo(false)} acabou={() => {
+        if (!pendencia) { marcar('ia'); return }
+        if (r.tipo !== 'nao_sei') return
+        // a resposta da IA toma o lugar desta pergunta
+        marcar('ia')
+        void apiDestaq.responder(id, pendencia, 'nao').then(() => controle.consultar()).catch(() => {})
+      }} />}
       {embaixo && (
         <div className="mt-2.5"><p className="mb-1 text-[13px] text-texto2">{pedeIa ? 'Ou tente assim:' : 'Tente assim:'}</p>
           <div className="flex flex-col items-start gap-1">{exemplos.map((f) => <Exemplo key={f} frase={f} usar={() => escreverNoChat(f)} />)}</div></div>

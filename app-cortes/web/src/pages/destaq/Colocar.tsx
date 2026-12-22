@@ -5,7 +5,6 @@ import type { LucideIcon } from 'lucide-react'
 import type { Op, OpcaoAcervo } from '../../api/tiposDestaq'
 import { Botao, BotaoIcone } from '../../components/ui'
 import { useToast } from '../../components/Toast'
-import { finalParaMontado } from '../../lib/destaq/edl.ts'
 import { DUR_PADRAO } from '../../lib/destaq/ops.ts'
 import { pedirMaisVideos } from './AcrescentarVideos'
 import { useEditor } from './editor'
@@ -14,8 +13,9 @@ import { MUSICA_ENTROU } from './paineis/chegando'
 import { ListaMusicas } from './paineis/Musicas'
 import { naAgulha, porEEscolher, semFoco } from './paineis/comum'
 import { BORRAR, Cena, EFEITOS, emendaPerto, opDoEfeito, pedirArea } from './paineis/Efeitos'
-import { DoMeuPc } from './paineis/DoMeuPc'
+import { DoMeuPc, porSom } from './paineis/DoMeuPc'
 import { Flutuante } from './paineis/Flutuante'
+import { BotoesDoCelular } from './paineis/SonsDoCelular'
 import { BotaoNome } from './linha/BotaoNome'
 import { musicaDe } from './linha/tempo'
 import { mmssCurto } from './nomes'
@@ -68,12 +68,7 @@ export function Colocar({ barra }: { barra?: boolean }) {
   const doPc = (x: OpcaoAcervo) => {
     if (tela !== 'narracao') { midia(x, false); return }
     if (x.midia !== 'som') { toast.erro('A narração precisa ser um arquivo de som. Para uma imagem ou um vídeo, use Meme.'); return }
-    por((a) => {
-      // presa ao tempo do vídeo, e não a uma cena; o som do vídeo abaixa enquanto ela toca. Perto do fim, recua para caber inteira
-      const dur = Math.max(0.2, x.dur ?? 2), t = Math.max(0, Math.min(relogio.t, edl.total_final - dur)), linha = finalParaMontado(edl, t)
-      porEEscolher(ed, { op: 'midia.inserir', ...a, fim: a.inicio + dur, origem: x.origem, ref: x.ref, nome: x.nome, midia: 'som', papel: 'narracao', linha: Math.round(linha * 1000) / 1000, dur, abaixar_original_db: -14 })
-      if (t < relogio.t) relogio.ir(t)
-    })
+    if (onde()) { setTela(null); porSom(ed, x, 'narracao') }
   }
   const opMusica = (f: { id: string; titulo: string }): Op | null => {
     const a = onde()
@@ -130,6 +125,7 @@ export function Colocar({ barra }: { barra?: boolean }) {
           {(tela === 'meme' || tela === 'som' || tela === 'narracao') && (
             <div className="shrink-0 space-y-2 px-3 pb-2.5">
               {tela === 'narracao' && <p className="text-[13px] leading-5 text-texto2">Toca por cima das cenas, e o som do vídeo abaixa. Grave com o gravador do celular ou do Windows, traga o arquivo para o PC e escolha aqui.</p>}
+              {tela !== 'meme' && <BotoesDoCelular jeito={tela} entrou={() => setTela(null)} />}
               <DoMeuPc dedo={celular} rotulo={tela === 'narracao' ? 'Escolher a narração no meu PC' : tela === 'som' ? 'Som do meu PC' : 'Do meu PC'} trazer={doPc} />
             </div>
           )}

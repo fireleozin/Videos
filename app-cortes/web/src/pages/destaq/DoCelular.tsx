@@ -8,6 +8,7 @@ import type { ArquivoCelular, ArquivoEscolhido, CelularAberto } from '../../api/
 import { Aviso, Barra, Botao, BotaoCopiar } from '../../components/ui'
 import { cx } from '../../lib/formato'
 import { duracao } from './nomes'
+import { ehSom } from './sonsCelular'
 
 const DE_QUANTO_EM_QUANTO = 2000
 const faltaChegar = (a: ArquivoCelular) => !a.caminho && !a.erro
@@ -15,16 +16,18 @@ const fracao = (a: ArquivoCelular) => (a.caminho ? 1 : a.tamanho > 0 ? Math.min(
 
 export type Celular = ReturnType<typeof useCelular>
 /** `ativo`: a parte do celular está aberta. Fica em quem guarda a lista, para não cair quando o primeiro vídeo entra nela. */
-export function useCelular(ativo: boolean, chegou: (a: ArquivoEscolhido[]) => void) {
+export function useCelular(ativo: boolean, chegou: (a: ArquivoEscolhido[]) => void, somChegou: (a: ArquivoEscolhido[]) => void) {
   const [sessao, setSessao] = useState<CelularAberto | null>(null)
   const [arquivos, setArquivos] = useState<ArquivoCelular[]>([])
   const [erro, setErro] = useState('')
   const [vencido, setVencido] = useState(false)
   const [semResposta, setSemResposta] = useState(false)
+  /** null = o app não disse, ou nenhum celular entrou ainda */
+  const [ligado, setLigado] = useState<boolean | null>(null)
   const [resta, setResta] = useState(0)
   const [vez, setVez] = useState(0)
-  const entregar = useRef(chegou)
-  entregar.current = chegou
+  const entregar = useRef({ chegou, somChegou })
+  entregar.current = { chegou, somChegou }
 
   useEffect(() => {
     if (!ativo) return
@@ -32,33 +35,40 @@ export function useCelular(ativo: boolean, chegou: (a: ArquivoEscolhido[]) => vo
     const entregues = new Set<string>()
     const parar = () => { clearTimeout(espera); clearInterval(segundos) }
     const fechar = () => { if (id) void apiDestaq.celular.fechar(id).catch(() => { /* vence sozinho */ }); id = null }
-    const ver = async (ate: number) => {
+    let ate = 0
+    const ver = async () => {
       try {
         const r = await apiDestaq.celular.ver(id!)
         if (!vivo) return
         setSemResposta(false)
         setArquivos(r.arquivos)
+        // só depois que o celular entrou uma vez é que ele pode "voltar"
+        setLigado((antes) => (r.conectado ? true : r.conectado === false && (antes !== null || r.arquivos.length > 0) ? false : null))
+        if (typeof r.expira_em === 'number') ate = Date.now() + r.expira_em * 1000
         const novos = r.arquivos.filter((a) => a.caminho && !entregues.has(a.caminho))
         novos.forEach((a) => entregues.add(a.caminho!))
-        if (novos.length) entregar.current(novos.map((a) => ({ caminho: a.caminho!, nome: a.nome, tamanho: a.tamanho })))
+        const l = novos.map((a): ArquivoEscolhido => ({ caminho: a.caminho!, nome: a.nome, tamanho: a.tamanho, gravado_em: a.gravado_em ?? null })), videos = l.filter((a) => !ehSom(a.nome)), sons = l.filter((a) => ehSom(a.nome))
+        if (videos.length) entregar.current.chegou(videos)
+        if (sons.length) entregar.current.somChegou(sons)
+        // "parado" é o código fechado ou vencido; celular que saiu da rede é `conectado: false`, e o código continua valendo
         if (r.estado === 'parado' || (Date.now() > ate && !r.arquivos.some(faltaChegar))) { parar(); setVencido(true); return }
       } catch (e) {
         if (!vivo) return
         if (e instanceof ErroApi && e.status === 404) { parar(); setVencido(true); return }
         setSemResposta(true)
       }
-      espera = setTimeout(() => void ver(ate), DE_QUANTO_EM_QUANTO)
+      espera = setTimeout(() => void ver(), DE_QUANTO_EM_QUANTO)
     }
-    setSessao(null); setArquivos([]); setErro(''); setVencido(false); setSemResposta(false)
+    setSessao(null); setArquivos([]); setErro(''); setVencido(false); setSemResposta(false); setLigado(null)
     apiDestaq.celular.abrir().then((s) => {
       id = s.id
       if (!vivo) { fechar(); return }
-      const ate = Date.now() + s.expira_em * 1000
+      ate = Date.now() + s.expira_em * 1000
       const contar = () => setResta(Math.max(0, Math.round((ate - Date.now()) / 1000)))
       contar()
       setSessao(s)
       segundos = setInterval(contar, 1000)
-      espera = setTimeout(() => void ver(ate), DE_QUANTO_EM_QUANTO)
+      espera = setTimeout(() => void ver(), DE_QUANTO_EM_QUANTO)
     }).catch((e) => { if (vivo) setErro(e instanceof Error ? e.message : String(e)) })
     window.addEventListener('pagehide', fechar)
     return () => { vivo = false; parar(); window.removeEventListener('pagehide', fechar); fechar() }
@@ -66,14 +76,14 @@ export function useCelular(ativo: boolean, chegou: (a: ArquivoEscolhido[]) => vo
 
   const vindo = ativo && !vencido ? arquivos.filter(faltaChegar) : []
   return {
-    sessao, arquivos, erro, vencido, semResposta, resta, outro: useCallback(() => setVez((x) => x + 1), []),
-    /** vídeos que ainda não chegaram inteiros, e quanto já veio deles */
-    recebendo: vindo.length ? { n: vindo.length, pct: Math.floor((vindo.reduce((t, a) => t + fracao(a), 0) / vindo.length) * 100) } : null,
+    sessao, arquivos, erro, vencido, semResposta, ligado, resta, outro: useCallback(() => setVez((x) => x + 1), []),
+    /** o que ainda não chegou inteiro, e quanto já veio */
+    recebendo: vindo.length ? { n: vindo.length, comSom: vindo.some((a) => ehSom(a.nome)), pct: Math.floor((vindo.reduce((t, a) => t + fracao(a), 0) / vindo.length) * 100) } : null,
   }
 }
 
 export function DoCelular({ c }: { c: Celular }) {
-  const { sessao, arquivos, erro, vencido, semResposta, resta, outro } = c
+  const { sessao, arquivos, erro, vencido, semResposta, ligado, resta, outro } = c
   const endereco = sessao?.url.replace(/^https?:\/\//, '').replace(/\/$/, '') ?? ''
   // abriu embaixo da dobra: traz o código para a vista
   const caixa = useRef<HTMLDivElement>(null), sem = !arquivos.length
@@ -121,8 +131,14 @@ export function DoCelular({ c }: { c: Celular }) {
         </div>
       </div>
       {semResposta && <Aviso tipo="alerta" className="mt-3">O app não respondeu. Estou tentando de novo.</Aviso>}
+      {sessao && !vencido && !semResposta && ligado !== null && (
+        <div role="status" className="mt-3 border-t border-linha pt-3 text-[13px] leading-5">
+          <p className="flex items-center gap-2 text-texto">{ligado ? <Smartphone className="h-4 w-4 shrink-0 text-sucesso" aria-hidden /> : <Loader2 className="h-4 w-4 shrink-0 text-texto2 motion-safe:animate-spin" aria-hidden />}{ligado ? 'Celular ligado' : 'Esperando o celular voltar'}</p>
+          {!ligado && c.recebendo && <p className="mt-0.5 pl-6 text-texto2">Abra de novo a página no celular: o envio continua de onde parou.</p>}
+        </div>
+      )}
       {arquivos.length > 0 ? (
-        <ul aria-label="Vídeos vindos do celular" className="mt-3 divide-y divide-linha border-t border-linha">
+        <ul aria-label="Vindos do celular" className="mt-3 divide-y divide-linha border-t border-linha">
           {arquivos.map((a, k) => (
             <li key={`${a.nome}:${k}`} className="flex min-h-11 items-center gap-2.5 py-1.5">
               {a.erro ? <XCircle className="h-4 w-4 shrink-0 text-erro" aria-hidden /> : a.caminho ? <CheckCircle2 className="h-4 w-4 shrink-0 text-sucesso" aria-hidden /> : <Smartphone className="h-4 w-4 shrink-0 text-texto2" aria-hidden />}
@@ -130,11 +146,11 @@ export function DoCelular({ c }: { c: Celular }) {
                 <p className="truncate text-[13px] leading-5 text-texto" title={a.nome}>{a.nome}</p>
                 {a.erro ? <p className="text-[12px] leading-4 text-erro">Não chegou: {a.erro}</p> : !a.caminho && <Barra valor={fracao(a)} className="mt-1" />}
               </div>
-              {!a.erro && <span className="num shrink-0 text-[12px] text-texto2">{a.caminho ? 'Chegou' : vencido ? 'Parou' : `${Math.floor(fracao(a) * 100)}%`}</span>}
+              {!a.erro && <span className="num shrink-0 text-[12px] text-texto2">{a.caminho ? (ehSom(a.nome) ? 'Som. Chegou' : 'Chegou') : vencido ? 'Parou' : `${Math.floor(fracao(a) * 100)}%`}</span>}
             </li>
           ))}
         </ul>
-      ) : sessao && !vencido && !semResposta && <p className="mt-3 flex items-center gap-2 border-t border-linha pt-3 text-[13px] text-texto2" role="status"><Loader2 className="h-4 w-4 shrink-0 motion-safe:animate-spin" aria-hidden />Esperando o celular.</p>}
+      ) : sessao && !vencido && !semResposta && ligado === null && <p className="mt-3 flex items-center gap-2 border-t border-linha pt-3 text-[13px] text-texto2" role="status"><Loader2 className="h-4 w-4 shrink-0 motion-safe:animate-spin" aria-hidden />Esperando o celular.</p>}
     </div>
   )
 }

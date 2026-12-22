@@ -3,10 +3,12 @@ import { useEffect, useState } from 'react'
 import { Droplets, Loader2, ShieldOff, SquareDashedMousePointer } from 'lucide-react'
 import type { Desfoque, Op } from '../../../api/tiposDestaq'
 import { Aviso, Botao } from '../../../components/ui'
+import { cx } from '../../../lib/formato'
 import { novoUid } from '../../../lib/destaq/controle'
 import { useEditor } from '../editor'
 import type { Editor } from '../editor'
-import { nomeDesfoque, plural } from '../nomes'
+import { mmssCurto, nomeDesfoque, plural } from '../nomes'
+import { estaCerto, fraseDa, useParadas } from '../previa/alvo'
 import { marcarDeNovo } from '../previa/marcarDeNovo'
 import { Secao, semFoco, useGrupo, useLento } from './comum'
 import { Moldura, Tempos } from './Moldura'
@@ -33,6 +35,7 @@ export function mudarDesfoque(ed: Pick<Editor, 'mandar' | 'seguirId'>, d: Desfoq
 export function AjusteDesfoque({ d }: { d: Desfoque }) {
   const ed = useEditor()
   const { mandar, escolher } = ed
+  const paradas = useParadas(ed.projeto, ed.edl).filter((x) => x.d.id === d.id).sort((a, b) => a.t - b.t)
   const grupo = useGrupo('desfoque')
   // segurando o "+", o número anda na hora e o pedido sai de tempos em tempos
   const [local, setLocal] = useState<Tempo | null>(null)
@@ -42,13 +45,14 @@ export function AjusteDesfoque({ d }: { d: Desfoque }) {
   return (
     <Moldura icone={Droplets} cor="text-tl-efeito" nome={nomeDesfoque(d)} onde={agora} fora apagar={() => { mandar([{ op: 'desfoque.apagar', id: d.id }]); escolher(null) }}>
       {d.estado === 'seguindo' && <p role="status" data-borrao="seguindo" className="flex items-center gap-2 px-3 pb-2.5 pt-3 text-[13px] leading-5 text-texto2"><Loader2 className="h-4 w-4 shrink-0 motion-safe:animate-spin" aria-hidden />Seguindo o alvo…</p>}
-      {d.estado === 'perdeu' && <div data-borrao="perdeu" role="alert" className="px-3 pt-3"><Aviso tipo="alerta">
-        Perdi o alvo aqui. Marque de novo.
-        <span className="mt-2 block"><Botao tam="sm" icone={SquareDashedMousePointer} className={dedo ? '!h-11' : undefined} {...semFoco} onClick={() => marcarDeNovo(ed, d)}>Marcar</Botao></span>
-      </Aviso></div>}
+      {paradas.map((x) => <div key={x.chave} data-borrao={x.motivo} role="alert" className="px-3 pt-3"><Aviso tipo="alerta">
+        <button type="button" {...semFoco} onClick={() => ed.irPara(d.video, x.s)} title="Ir para este ponto do vídeo" aria-label={`Ir para ${mmssCurto(x.t)}`} className={cx('num mr-1.5 rounded font-medium underline decoration-linha2 underline-offset-[3px] hover:decoration-texto', dedo && 'h-11 min-w-[44px]')}>{mmssCurto(x.t)}</button><span>{fraseDa(x)}</span>
+        <span className="mt-2 flex flex-wrap gap-1.5"><Botao tam="sm" icone={SquareDashedMousePointer} className={dedo ? '!h-11' : undefined} {...semFoco} onClick={() => marcarDeNovo(ed, d, x)}>Marcar de novo</Botao>
+          {x.motivo === 'saiu' && <Botao tam="sm" variante="fantasma" className={dedo ? '!h-11' : undefined} {...semFoco} onClick={() => estaCerto(ed.projeto.id, x)}>Está certo</Botao>}</span>
+      </Aviso></div>)}
       <Secao>
         <Tempos x={agora} mover={(t) => { setLocal(t); enviar(t) }} />
-        {d.segue ? d.estado !== 'perdeu' && <div className="flex flex-wrap items-center gap-2">
+        {d.segue ? !paradas.length && <div className="flex flex-wrap items-center gap-2">
           <p className="min-w-[150px] flex-1 text-[12px] leading-[18px] text-texto3">O borrão anda junto com o que você marcou. Ficou fora do lugar?</p>
           <Botao tam="sm" icone={SquareDashedMousePointer} className={dedo ? '!h-11' : undefined} {...semFoco} onClick={() => marcarDeNovo(ed, d)}>Marcar de novo</Botao>
         </div> : <p className="text-[12px] leading-[18px] text-texto3">Fica borrada a parte que você marcou, neste tempo. Para mudar o lugar, apague e marque de novo.</p>}

@@ -2,7 +2,7 @@
 // projeto aberto.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PointerEvent as Ponteiro, ReactNode } from 'react'
-import { ChevronDown, ChevronUp, GripVertical, Link2, Loader2, Smartphone, X } from 'lucide-react'
+import { ChevronDown, ChevronUp, GripVertical, Link2, Loader2, Music2, Smartphone, X } from 'lucide-react'
 import { api } from '../../api/client'
 import type { ArquivoEscolhido } from '../../api/tiposDestaq'
 import { useToast } from '../../components/Toast'
@@ -12,6 +12,7 @@ import { bytes, cx, mmss, plural } from '../../lib/formato'
 import { PLATAFORMA, detectarPlataforma, ehLink } from '../../lib/plataforma'
 import { DoCelular, useCelular } from './DoCelular'
 import { ehVideo, useEscolherVideos } from './escolherVideos'
+import type { SomSolto } from './sonsCelular'
 
 export interface Video {
   chave: string; tipo: 'arquivo' | 'link'; nome: string; estado: 'pronto' | 'enviando' | 'erro'
@@ -46,7 +47,7 @@ function lerArquivo(f: File): Promise<Partial<Video>> {
 }
 
 export type VideosEscolhidos = ReturnType<typeof useVideosEscolhidos>
-export function useVideosEscolhidos({ comeco = [], naMaoNoComeco = false, aoMexer }: { comeco?: Video[]; naMaoNoComeco?: boolean; /** a pessoa mexeu na escolha: some o erro de antes */ aoMexer?: () => void } = {}) {
+export function useVideosEscolhidos({ comeco = [], naMaoNoComeco = false, sonsNoComeco = [], aoSom, aoMexer }: { comeco?: Video[]; naMaoNoComeco?: boolean; sonsNoComeco?: SomSolto[]; /** som que veio do celular; sem isto, fica em `sons` */ aoSom?: (l: SomSolto[]) => void; /** a pessoa mexeu na escolha: some o erro de antes */ aoMexer?: () => void } = {}) {
   const toast = useToast()
   const [videos, setCrus] = useState<Video[]>(comeco)
   const [naMao, setNaMao] = useState(naMaoNoComeco)
@@ -105,7 +106,10 @@ export function useVideosEscolhidos({ comeco = [], naMaoNoComeco = false, aoMexe
     } catch (e) { toast.erro(e) }
   }
   const tirar = (v: Video) => { envios.current.get(v.chave)?.(); envios.current.delete(v.chave); setVideos((l) => l.filter((x) => x.chave !== v.chave)) }
-  const celular = useCelular(aberta === 'celular', doPc), { recebendo } = celular
+  // som não entra na lista de vídeos: espera o projeto existir, ou vai direto para ele
+  const [sons, setSons] = useState<SomSolto[]>(sonsNoComeco)
+  const juntarSons = (l: SomSolto[]) => setSons((s) => [...s, ...l.filter((n) => !s.some((x) => mesmo(x.caminho, n.caminho)))])
+  const celular = useCelular(aberta === 'celular', doPc, aoSom ?? juntarSons), { recebendo } = celular
   const ordenar = (l: Video[] | null) => { ordemNaMao.current = !!l; setNaMao(!!l); setCrus((x) => arrumar(l ?? x, !!l)) }
   const porLinks = (us: string[]) => setVideos((l) => [...l, ...us.filter((u) => !l.some((v) => v.url === u)).map((u): Video => ({ chave: `l:${u}`, tipo: 'link', nome: u.replace(/^https?:\/\/(www\.)?/i, ''), url: u, estado: 'pronto' }))])
 
@@ -132,7 +136,7 @@ export function useVideosEscolhidos({ comeco = [], naMaoNoComeco = false, aoMexe
   const prontos = videos.filter((v) => v.estado === 'pronto'), enviando = videos.filter((v) => v.estado === 'enviando')
   const pct = enviando.length ? Math.floor((enviando.reduce((t, v) => t + (v.progresso ?? 0), 0) / enviando.length) * 100) : 0
   return {
-    videos, naMao, ordenar, recusados, limparRecusados: () => setRecusados([]), arrastando, abrindo, elemento, abrirJanela, enviar, paraCopiar, copiar, naoCopiar, doPc, tirar, porLinks, limpar: () => setCrus([]), aberta, setAberta, celular, recebendo,
+    videos, naMao, ordenar, recusados, limparRecusados: () => setRecusados([]), arrastando, abrindo, elemento, abrirJanela, enviar, paraCopiar, copiar, naoCopiar, doPc, tirar, porLinks, limpar: () => { setCrus([]); setSons([]) }, sons, tirarSom: (s: SomSolto) => setSons((l) => l.filter((x) => x !== s)), aberta, setAberta, celular, recebendo,
     prontos, arquivos: prontos.filter((v) => v.tipo === 'arquivo').map((v) => v.caminho!), links: prontos.filter((v) => v.tipo === 'link').map((v) => v.url!),
     /** algum vídeo ainda está chegando: o que dizer no botão enquanto isso */
     chegando: enviando.length ? `Copiando ${plural(enviando.length, 'vídeo', 'vídeos')}: ${pct}%` : recebendo ? `Recebendo do celular: ${recebendo.pct}%` : '',
@@ -144,7 +148,7 @@ export function OutrosJeitos({ v }: { v: VideosEscolhidos }) {
   const confirmar = useConfirmar()
   const { aberta, setAberta } = v
   const abrir = async (x: 'link' | 'celular') => {
-    if (aberta === 'celular' && v.recebendo && !(await confirmar(PERGUNTA_CELULAR(v.recebendo.n)))) return
+    if (aberta === 'celular' && v.recebendo && !(await confirmar(PERGUNTA_CELULAR(v.recebendo)))) return
     setAberta(aberta === x ? null : x)
   }
   return (
@@ -158,7 +162,23 @@ export function OutrosJeitos({ v }: { v: VideosEscolhidos }) {
     </>
   )
 }
-export const PERGUNTA_CELULAR = (n: number) => ({ titulo: 'Parar de receber do celular?', texto: `${n === 1 ? '1 vídeo ainda não chegou inteiro e fica' : `${n} vídeos ainda não chegaram inteiros e ficam`} de fora. Os que já chegaram continuam na lista.`, confirmar: 'Parar', cancelar: 'Continuar recebendo' })
+export const PERGUNTA_CELULAR = ({ n, comSom }: { n: number; comSom: boolean }) => ({ titulo: 'Parar de receber do celular?', texto: `${n === 1 ? `1 ${comSom ? 'arquivo' : 'vídeo'} ainda não chegou inteiro e fica` : `${n} ${comSom ? 'arquivos' : 'vídeos'} ainda não chegaram inteiros e ficam`} de fora. Os que já chegaram continuam aqui.`, confirmar: 'Parar', cancelar: 'Continuar recebendo' })
+
+/** Projeto novo: ainda não há onde pôr o som. Ele fica guardado, e o editor pergunta assim que abrir. */
+export function SonsEsperando({ v }: { v: VideosEscolhidos }) {
+  if (!v.sons.length) return null
+  const um = v.sons.length === 1
+  return (
+    <div role="status" data-sons-esperando className="mt-3 rounded-xl border border-linha2 bg-painel2/60 px-3.5 py-2.5">
+      <ul className="space-y-0.5">{v.sons.map((s) => (
+        <li key={s.caminho} className="flex min-h-9 items-center gap-2.5"><Music2 className="h-4 w-4 shrink-0 text-tl-musica" aria-hidden />
+          <span className="min-w-0 flex-1 text-[13px] font-medium leading-[18px] text-texto [overflow-wrap:anywhere]">{s.nome}</span>
+          <BotaoIcone icone={X} rotulo={`Tirar ${s.nome}`} onClick={() => v.tirarSom(s)} className="border border-linha/70 max-[999px]:!h-11 max-[999px]:!w-11" /></li>
+      ))}</ul>
+      <p className="mt-1 text-[13px] leading-5 text-texto2">{um ? 'É um som, e está guardado.' : 'São sons, e estão guardados.'} Quando o projeto abrir, você escolhe se {um ? 'ele entra' : 'eles entram'} como som ou como narração.{!v.videos.length && ' Para começar, escolha pelo menos um vídeo.'}</p>
+    </div>
+  )
+}
 
 export function AvisoRecusados({ v }: { v: VideosEscolhidos }) {
   const { recusados } = v

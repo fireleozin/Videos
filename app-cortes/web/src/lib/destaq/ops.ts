@@ -932,10 +932,10 @@ const APLICAR: Record<string, (x: X, n: Obra) => void> = {
     Object.assign(d, semCampos(x, 'op', 'id'))
     // `quadros` (só na tela) mostra o lugar de antes: sai quando a área é outra
     const outra = [...LADOS, 's', 'segue'].some((k) => d[k] !== velho[k])
-    if (!d.segue) for (const k of ['segue', 's', 'trilha', 'estado']) delete d[k]
+    if (!d.segue) for (const k of ['segue', 's', 'trilha', 'estado', 'paradas']) delete d[k]
     else if (outra) { delete d.trilha; d.estado = 'seguindo' }
     else if (d.inicio < velho.inicio - PERTO || d.fim > velho.fim + PERTO) d.estado = 'seguindo'        // esticou: falta o caminho do pedaço novo
-    if (outra) delete d.quadros
+    if (outra) { delete d.quadros; delete d.paradas }
   },
   'desfoque.apagar': apagarDe('desfoques'),
   'placa.voltar': apagarDe('placas_ignoradas'),

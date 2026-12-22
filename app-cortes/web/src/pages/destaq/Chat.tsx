@@ -81,6 +81,8 @@ export function Chat() {
     return null
   }, [visiveis, projeto.pendencias, alvo])
   const primeira = !visiveis.length && !lendo.length
+  // a última frase da pessoa que o app já respondeu: o que veio antes dela está superado
+  const respondida = visiveis.reduce((ate, m, k) => (m.de === 'eu' && visiveis.slice(k + 1).some((x) => x.de === 'app') ? k : ate), -1)
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -98,7 +100,7 @@ export function Chat() {
           <div ref={miolo} className="flex min-h-full flex-col justify-end gap-2.5 py-3">
             {visiveis.length ? visiveis.map((m, k) => (m.de === 'eu'
               ? <Minha key={m.id} m={m} deNovo={() => { setTrocadas((x) => [...x, m.id]); void controle.pedir(m.texto, m.agulha ?? null, m.selecionado ?? null) }} />
-              : <DoApp key={m.id} m={m} pergunta={[...visiveis.slice(0, k)].reverse().find((x) => x.de === 'eu')} responder={responder} />)) : primeira && <Convite />}
+              : <DoApp key={m.id} m={m} pergunta={[...visiveis.slice(0, k)].reverse().find((x) => x.de === 'eu')} velho={k < respondida} responder={responder} />)) : primeira && <Convite />}
             {/* pedidos à IA de antes de sair do projeto ou recarregar */}
             {lendo.map((x) => (
               <div key={x.pedido} role="group" aria-label="Pedido à IA" className="dc-toque flex flex-col gap-2.5">
@@ -146,10 +148,10 @@ function Demora() {
   return v ? <span className="flex items-center gap-1.5 text-[12px] text-texto2"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />Fazendo…</span> : null
 }
 
-function DoApp({ m, pergunta, responder }: { m: Mensagem; pergunta?: Mensagem; responder: (m: string, pend: string, opcao: string, texto?: string, parte?: number) => Promise<RespostaPedido | null> }) {
+function DoApp({ m, pergunta, velho, responder }: { m: Mensagem; pergunta?: Mensagem; velho: boolean; responder: (m: string, pend: string, opcao: string, texto?: string, parte?: number) => Promise<RespostaPedido | null> }) {
   const { controle } = useEditor()
   const r = m.resposta ?? { tipo: 'info' as const, resumo: m.texto }
-  const base = { frase: pergunta?.texto ?? '', agulha: pergunta?.agulha, selecionado: pergunta?.selecionado }
+  const base = { frase: pergunta?.texto ?? '', agulha: pergunta?.agulha, selecionado: pergunta?.selecionado, velho }
   const alvo = { id: `dc-msg-${m.id}`, tabIndex: -1, className: 'rounded-card outline-none focus:ring-2 focus:ring-primario-borda' }
   if (r.tipo !== 'varios') {
     return <div {...alvo}><Cartao {...base} naoFoi={m.naoFoi} resposta={r} pendencia={m.pendencia} respondida={m.respondida} marcar={(o) => controle.marcar(m.id, { respondida: o })}
@@ -164,7 +166,7 @@ function DoApp({ m, pergunta, responder }: { m: Mensagem; pergunta?: Mensagem; r
         const pend = p.pendencia ?? null
         return <Cartao key={k} {...base} naoFoi={m.naoFoi} resposta={p} pendencia={pend} respondida={m.partesRespondidas?.[k]} marcar={(o) => marcarParte(k, o)} responder={(o, txt) => (pend ? responder(m.id, pend, o, txt, k) : undefined)} />
       })}
-      {!!r.botoes?.length && <Extras {...base} resposta={r} respondida={m.respondida} marcar={(o) => controle.marcar(m.id, { respondida: o })} responder={() => {}} />}
+      {!!r.botoes?.length && <Extras {...base} velho={false} resposta={r} respondida={m.respondida} marcar={(o) => controle.marcar(m.id, { respondida: o })} responder={() => {}} />}
     </div>
   )
 }

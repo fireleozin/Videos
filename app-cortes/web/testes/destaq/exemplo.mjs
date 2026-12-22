@@ -51,7 +51,7 @@ async () => {
     await A.celular.fechar(c.id)
     return { c, v, fim: await A.celular.ver(c.id) }
   })
-  t.conferir('celular: QR, espera, recebe, chegou, fecha', r.c.qr.startsWith('data:image/') && r.c.expira_em === 900 && r.v[0].estado === 'esperando' && !r.v[0].arquivos.length && r.v[1].estado === 'recebendo' && r.v[1].arquivos.some((x) => x.caminho === null) && r.v[2].arquivos.length === 2 && r.v[2].arquivos.every((x) => x.caminho && x.recebido === x.tamanho) && r.fim.estado === 'parado', J(r.v.map((x) => [x.estado, x.arquivos.map((y) => !!y.caminho)])))
+  t.conferir('celular: QR, espera, recebe, chegou, fecha', r.c.qr.startsWith('data:image/') && r.c.expira_em === 900 && r.v[0].estado === 'esperando' && !r.v[0].arquivos.length && r.v[1].estado === 'recebendo' && r.v[1].arquivos.some((x) => x.caminho === null) && r.v[2].arquivos.length === 2 && r.v[2].arquivos.every((x) => x.caminho && x.recebido === x.tamanho && /^2026-12-22T\d\d:\d\d:00$/.test(x.gravado_em)) && r.v[2].conectado === true && r.fim.estado === 'parado', J(r.v.map((x) => [x.estado, x.arquivos.map((y) => !!y.caminho)])))
   await p.context().close()
 },
 async () => {        // o que a 1.0 acrescentou às respostas
@@ -93,11 +93,14 @@ async () => {        // o que a 1.1 acrescentou
     const a = await op([{ op: 'fala.riscar', video: 'V1', inicio: 10, fim: 10.6, texto: 'x' }]).then(marcar), nasceu = a.projeto.desfoques[0], achou = await ate(a)
     window.__destaq.perderAlvo = true
     const perdeu = await ate(await marcar()), g = await A.previsaoDeGerar('exemplo')
-    return { nasceu, achou, perdeu, voltas, avisos: g.avisos }
+    window.__destaq.parada = 'saiu'
+    const saiu = await ate(await marcar()), g2 = await A.previsaoDeGerar('exemplo')
+    return { nasceu, achou, perdeu, saiu, voltas, avisos: g.avisos, avisos2: g2.avisos }
   })
   t.conferir('borrão que anda: nasce seguindo, com a caixa parada por 3 s', r.nasceu.estado === 'seguindo' && r.nasceu.inicio === 20 && r.nasceu.fim === 23 && r.nasceu.quadros.length === 2, J(r.nasceu))
   t.conferir('e depois estica, com o caminho', r.achou.estado === 'pronto' && r.achou.inicio < 20 && r.achou.fim > 23 && r.achou.quadros.length > 10 && r.achou.quadros.every((q) => q.length === 5), J(r.achou).slice(0, 200))
   t.conferir('ou perde o alvo, e o Gerar avisa', r.perdeu.estado === 'perdeu' && r.avisos.some((x) => /perdeu o alvo/.test(x)), J([r.perdeu.estado, r.avisos]))
+  t.conferir('paradas: o ponto e o motivo', J(r.achou.paradas) === '[]' && J(r.perdeu.paradas) === J([{ s: r.perdeu.fim, motivo: 'perdeu' }]) && r.saiu.estado === 'pronto' && J(r.saiu.paradas) === J([{ s: r.saiu.fim, motivo: 'saiu' }]) && r.avisos2.some((x) => /saiu da imagem/.test(x)), J([r.perdeu.paradas, r.saiu.paradas, r.avisos2]))
   t.conferir('voltar_em_s vem no /estado até acabar', r.voltas.length >= 3 && r.voltas.every((x) => x > 0), J(r.voltas))
   r = await p.evaluate(async () => {
     const id = (await A.abrir('exemplo')).projeto.desfoques[0].id, m = (x) => op([{ op: 'desfoque.mudar', id, ...x }]).then((y) => y.projeto.desfoques[0])
