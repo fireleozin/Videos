@@ -60,6 +60,24 @@ def test_nunca_continua_em_cima_de_outra_coisa(app_isolado, cena, tipo, situacao
     m = D.medir(v, r)
     assert m["coberto"] >= 0.99 and m["pulou_s"] == 0 and m["falso_s"] <= (0.8 if situacao == "costas" else 0.1), (m, r)
     assert r["perdeu"] or situacao == "troca"
+    assert r["inicio"] < 0.1 and r["fim"] > v["dur"] - 0.1 or r["paradas"]          # ou coberto, ou avisado: nunca calado
+
+
+@pytest.mark.parametrize("tipo", ["placa", "rosto"])
+def test_sai_da_imagem_e_volta(app_isolado, pasta, tipo):
+    """Fora uns 2 s: ao voltar, continua borrado desde a beirada. Se quem volta é outro parecido, para e avisa onde."""
+    arq = pasta / f"{tipo} volta.mp4"
+    v = D.gerar(arq, tipo, "volta", 302, 7.0, s=1.5)
+    r = seguir(str(arq), v)
+    m = D.medir(v, r)
+    assert m["coberto"] >= 0.99 and m["seguiu"] > 0.98 and r["paradas"] == [] and not r["perdeu"], (m, r)
+    fora = [t for t in range(len(v["quadros"])) if v["quadros"][t]["visto"] == 0]
+    assert fora and all((c := D.caixa_em(r["trilha"], k / D.FPS))[2] - c[0] < 0.5 for k in fora)       # não borra a tela toda esperando
+    arq = pasta / f"{tipo} outro.mp4"
+    v = D.gerar(arq, tipo, "nao_volta", 303, 7.0, s=1.5)
+    r = seguir(str(arq), v)
+    assert D.medir(v, r)["falso_s"] <= 0.1 and r["paradas"] == [{"s": r["fim"], "motivo": "saiu"}] and r["saiu_em"] == [r["fim"]]
+    assert not r["perdeu"] and r["perdeu_em"] == []
 
 
 def test_so_dentro_do_pedido(app_isolado, cena):

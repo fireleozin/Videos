@@ -180,9 +180,12 @@ def _mat(q, cx, cy, larg, ang):
     return M
 
 
+VOLTAS = ("volta", "volta_longe", "nao_volta")       # sai do quadro e volta em ~2 s: no mesmo lugar, ou noutra altura; ou volta OUTRO
+
+
 def gerar(destino, tipo, situacao, semente, dur=8.0, s=None, crf=21, fonte=None):
     """Grava o vídeo. Verdade: {"s", "area", "quadros": [{"alvo": quad|None, "visto": 0 a 1, "vizinho": quad|None}]} em px."""
-    rng = np.random.default_rng([semente, (SITUACOES + SO_ROSTO).index(situacao) if situacao != "vira" else 99, tipo == "rosto"])
+    rng = np.random.default_rng([semente, (SITUACOES + SO_ROSTO + VOLTAS).index(situacao) if situacao != "vira" else 99, tipo == "rosto"])
     if fonte is not None:
         i, j = rng.permutation(len(fonte))[:2]
         eu, outro = fonte[i], fonte[j]
@@ -229,6 +232,10 @@ def gerar(destino, tipo, situacao, semente, dur=8.0, s=None, crf=21, fonte=None)
             e = float(np.exp(0.35 * d / (dur / 2) * sent))
         elif situacao == "saida":
             e = 1 + 0.05 * d
+        if situacao in VOLTAS:                # sai por um lado, fica fora uns 2 s e volta
+            f = float(np.interp(d, [0.5, 2.1, 3.4, 5.0], [0, 1, 1, 0]))
+            return (x_s + sent * f * (W / 2 + larg0 * 0.9 + 60) + bx(t) - bx(s),
+                    y_s + by(t) - by(s) + (0 if situacao != "volta_longe" or d < 2.7 else 110 * (1 if y_s < H * 0.55 else -1)), larg0, gira(t))
         return x_s + vx * d + bx(t) - bx(s), y_s + vy * d + by(t) - by(s), larg0 * e, gira(t)
 
     def vizinho(t):
@@ -250,7 +257,7 @@ def gerar(destino, tipo, situacao, semente, dur=8.0, s=None, crf=21, fonte=None)
     quadros = []
     for k in range(n):
         t = k / FPS
-        depois = troca is not None and t >= troca
+        depois = troca is not None and t >= troca or situacao == "nao_volta" and t - s > 2.7
         x, y, lg, ang = alvo(t)
         cx, cy = 400 - (vx * 0.35 * (t - s)) - bx(t), 200 - by(t)
         M = cv2.getRotationMatrix2D((W / 2 + cx, H / 2 + cy), bang(t), 1.0)

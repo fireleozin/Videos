@@ -761,7 +761,7 @@ class Alvo:
         self.vel = 0.6 * self.vel + 0.4 * (self._cantos(A).mean(0) - antes)
         if self.det is not None and conferir:
             self._conferir_rosto(img)
-        if conferir and self.celulas >= 0.85 and self.nota >= self.nivel - 0.03:
+        if conferir and self.visivel > 0.98 and self.celulas >= 0.85 and self.nota >= self.nivel - 0.03:
             self.cor = self._cor(img, A)       # a luz muda: a cor que vale na volta é a de pouco antes de sumir
         # o alvo muda devagar (vira, chega perto): retrato novo, só com ele inteiro e o movimento certo
         self.novos = self.novos + 1 if self.nota < 0.92 and self.celulas >= 0.8 and self.visivel > 0.98 and self.fluxo > 0.5 else 0
@@ -784,9 +784,11 @@ class Alvo:
         """Tapado há `quadros`: está de volta perto de onde deveria estar? Só aceita se não houver dúvida de que é o mesmo."""
         cv2 = _cv()
         cinza = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        if borda:
+            P = self._no_quadro_todo(cinza)
+            return P is not None and self._voltou(img, cinza, P)
         P = self.A.copy()
-        if not borda:
-            P[:, 2] += self.vel * min(quadros, 12)
+        P[:, 2] += self.vel * min(quadros, 12)
         m = int(0.55 * max(self.pw, self.ph) + 4)
         c, _ = self._retrato(cinza, P, m)
         melhor = (0.55, None)
@@ -796,9 +798,29 @@ class Alvo:
                 _, v, _, (px, py) = cv2.minMaxLoc(r)
                 if v > melhor[0]:
                     melhor = (v, np.float32([[e, 0, px - m], [0, e, py - m]]))
-        if melhor[1] is None:
-            return False
-        r = self._avaliar(cinza, self._compor(P, melhor[1]))
+        return melhor[1] is not None and self._voltou(img, cinza, self._compor(P, melhor[1]))
+
+    def _no_quadro_todo(self, cinza):
+        """Saiu da imagem: pode voltar por qualquer lugar. O ponto do quadro mais parecido com um dos retratos, ou None."""
+        cv2 = _cv()
+        esc = 1.0 / float(np.sqrt(abs(np.linalg.det(self.A[:, :2]))))
+        k0 = min(1.0, esc, 40.0 / max(self.pw, self.ph) * esc)          # basta o alvo com uns 40 px: o acerto fino vem depois
+        q = cv2.resize(cinza, None, fx=k0, fy=k0, interpolation=cv2.INTER_AREA) if k0 < 1 else cinza
+        kx, ky, melhor = q.shape[1] / cinza.shape[1], q.shape[0] / cinza.shape[0], (0.6, None)
+        for k in dict.fromkeys((len(self.retratos) - 1, self.usado, 0)):
+            for e in (0.85, 1.0, 1.18):
+                f = e * k0 / esc
+                z = cv2.resize(self.retratos[k], None, fx=f, fy=f, interpolation=cv2.INTER_AREA if f < 1 else cv2.INTER_LINEAR)
+                if min(z.shape) < 4 or z.shape[0] >= q.shape[0] or z.shape[1] >= q.shape[1]:
+                    continue
+                _, v, _, (px, py) = cv2.minMaxLoc(cv2.matchTemplate(q, z, cv2.TM_CCOEFF_NORMED))
+                if v > melhor[0]:
+                    melhor = (v, np.float32([[z.shape[1] / self.pw / kx, 0, px / kx], [0, z.shape[0] / self.ph / ky, py / ky]]))
+        return melhor[1]
+
+    def _voltou(self, img, cinza, P) -> bool:
+        """O que está em `P` é mesmo ele? Então o alvo passa a estar ali."""
+        r = self._avaliar(cinza, P)
         if r is None or not self._mesmo(r[0], r[1]) or self._visivel(r[2]) < 0.9 or \
                 float(np.abs(self._cor(img, r[2]) - self.cor).mean()) > ALVO_COR[self.det is not None]:
             return False

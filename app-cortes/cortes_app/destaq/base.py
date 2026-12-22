@@ -61,6 +61,7 @@ SEGUIR_LADO = (960, 1280)    # px: lado maior do quadro lido por seguir_area (o 
 SEGUIR_PEQUENO = 48          # px (no quadro de 1280): alvo menor que isso é lido no tamanho maior
 SEGUIR_FOLGA = 0.08          # de cada lado: a caixa da trilha é um pouco maior que o alvo
 SEGUIR_ESPERA = 1.2          # s: alvo tapado por mais que isso está perdido
+SEGUIR_FORA = 4.0            # s: desde que some de vista: quem saiu da imagem por uns 3 s ainda é reencontrado
 SEGUIR_SEM_ROSTO = 1.5       # s: rosto que o detector não vê há isso está perdido
 SEGUIR_INCHA = 1.25          # a caixa entre dois pontos da trilha não passa disso vezes a do alvo
 FOLGA_ROSTO = 1.0            # s antes: a troca de câmera bem na divisa é vista
@@ -1164,9 +1165,10 @@ def placa_no_ponto(base_do_video: dict, video: str, s: float, x: float, y: float
 # ------------------------------------------------------------------ borrão à mão que anda com o alvo
 def seguir_area(caminho, video: str, s: float, area: dict, de: float, ate: float, cfg: dict | None = None, cancelar=None) -> dict:
     """Segue o que está na caixa `area` (fração da FILMAGEM) no instante `s`, para trás e para a frente, dentro de [de, ate].
-    {"trilha": [[s, x, y, w, h]], "inicio", "fim", "perdeu", "perdeu_em": [s]}. Entre dois pontos vale a caixa que cobre os dois.
-    Para sem `perdeu` quando o alvo sai do quadro, a câmera troca, o pedido acaba ou a SEGUIR_ALEM s de cada lado. `perdeu` = não
-    dá mais para garantir que é ele (e onde, em `perdeu_em`): para antes de borrar outra coisa. Trilha vazia = não dá para seguir
+    {"trilha": [[s, x, y, w, h]], "inicio", "fim", "perdeu", "perdeu_em": [s], "saiu_em": [s], "paradas": [{"s", "motivo"}]}. Entre
+    dois pontos vale a caixa que cobre os dois. `perdeu` = não dá mais para garantir que é ele: para antes de borrar outra coisa.
+    `saiu_em` = saiu da imagem e não voltou em SEGUIR_FORA s. `paradas` = todo lugar em que o borrão acaba e o vídeo pedido continua,
+    para a pessoa ser avisada: "perdeu", "saiu", "troca" (de câmera) ou "limite" (SEGUIR_ALEM s de cada lado). Trilha vazia = não dá para seguir
     (área lisa ou pequena demais): caixa parada por uns 3 s."""
     from .. import placas   # noqa: PLC0415
     with _tarefa(caminho, cancelar) as tar:
@@ -1179,7 +1181,7 @@ def seguir_area(caminho, video: str, s: float, area: dict, de: float, ate: float
         x, y = (min(max(float(area[k]), 0.0), 1.0) for k in "xy")
         w, h = min(float(area["w"]), 1.0 - x), min(float(area["h"]), 1.0 - y)
         parada = {"trilha": [], "inicio": round(s, 3), "fim": round(min(max(s + 0.1, min(s + 3.0, b)), max(dur, s + 0.1)), 3),
-                  "perdeu": True, "perdeu_em": [round(s, 3)]}
+                  "perdeu": True, "perdeu_em": [round(s, 3)], "saiu_em": [], "paradas": [{"s": round(s, 3), "motivo": "perdeu"}]}
         if w <= 0 or h <= 0:
             return parada
         ler = _LeituraDoAlvo(tar, caminho, inf, w, h)
@@ -1190,16 +1192,20 @@ def seguir_area(caminho, video: str, s: float, area: dict, de: float, ate: float
         caixa = (x * ler.w, y * ler.h, w * ler.w, h * ler.h)
         if min(caixa[2:]) < 5 or max(caixa[2:]) < 12 or placas.Alvo(img, caixa).liso:
             return parada
-        ini, p_tras, perdeu_tras = _seguir_lado(tar, ler, placas.Alvo(img, caixa), t0, a, -1)
-        fim, p_frente, perdeu_frente = _seguir_lado(tar, ler, placas.Alvo(img, caixa), t0, b, 1)
+        ini, p_tras, m_tras = _seguir_lado(tar, ler, placas.Alvo(img, caixa), t0, a, -1)
+        fim, p_frente, m_frente = _seguir_lado(tar, ler, placas.Alvo(img, caixa), t0, b, 1)
         meio = _com_folga((caixa[0], caixa[1], caixa[0] + caixa[2], caixa[1] + caixa[3]), ler.w, ler.h)
         pontos = _enxugar_trilha([*p_tras[::-1], (t0, *meio), *p_frente])
         ini, fim = max(min(ini, s), 0.0), min(max(fim, s), dur)
         if fim - ini < 0.1:
             fim = min(ini + 0.1, max(dur, ini + 0.1))
+        pedido = max(0.0, min(float(de), s)), min(dur, max(float(ate), s))
+        paradas = [{"s": round(t, 3), "motivo": m} for t, m, falta in ((ini, m_tras, ini - pedido[0]), (fim, m_frente, pedido[1] - fim))
+                   if m == "perdeu" or falta > 0.1]
         return {"trilha": [[round(p[0], 3), *(round(v, 5) for v in (p[1], p[2], p[3] - p[1], p[4] - p[2]))] for p in pontos],
-                "inicio": round(ini, 3), "fim": round(fim, 3), "perdeu": perdeu_tras or perdeu_frente,
-                "perdeu_em": [round(t, 3) for t, p in ((ini, perdeu_tras), (fim, perdeu_frente)) if p]}
+                "inicio": round(ini, 3), "fim": round(fim, 3), "perdeu": "perdeu" in (m_tras, m_frente),
+                "perdeu_em": [round(t, 3) for t, m in ((ini, m_tras), (fim, m_frente)) if m == "perdeu"],
+                "saiu_em": [p["s"] for p in paradas if p["motivo"] == "saiu"], "paradas": paradas}
 
 
 class _LeituraDoAlvo:
@@ -1239,7 +1245,7 @@ def _com_folga(c: tuple, W: int, H: int, folga: float = 0.0) -> tuple:
 
 
 def _seguir_lado(tar, ler, alvo, t0: float, limite: float, lado: int) -> tuple:
-    """(até onde foi, [(t, x0, y0, x1, y1)] em ordem de distância de t0, perdeu) para trás (-1) ou para a frente (1)."""
+    """(até onde foi, [(t, x0, y0, x1, y1)] em ordem de distância de t0, por que parou) para trás (-1) ou para a frente (1)."""
     from .. import placas   # noqa: PLC0415
     um = 1.0 / ler.fps
     pontos, t, espera, junto = [], t0, 0, []
@@ -1289,7 +1295,16 @@ def _seguir_lado(tar, ler, alvo, t0: float, limite: float, lado: int) -> tuple:
             if junto:                                 # parece ter voltado: confirma por alguns quadros
                 if alvo.confirmar(img):
                     junto.append(ponto(q))
-                    if len(junto) >= placas.ALVO_CONFIRMA:
+                    if len(junto) >= placas.ALVO_CONFIRMA and na_borda and espera > 0.4 * ler.fps:
+                        volta = _entrada(junto, um)
+                        saida = [p for p in _saida(alvo, guarda, pontos[-1][0] if pontos else t0, lado, um, limite, ler)[0]
+                                 if (volta[0][0] - p[0]) * lado > 0]
+                        pontos += saida               # fora da imagem, a caixa fica na beirada por onde saiu, até ele voltar
+                        if pontos:
+                            pontos.append((volta[0][0] - lado * 0.001, *pontos[-1][1:]))
+                        pontos += volta
+                        espera, junto, visto = 0, [], q
+                    elif len(junto) >= placas.ALVO_CONFIRMA:
                         x, y = pontos[-1] if pontos else (t0, *_com_folga(alvo._caixa_de(guarda[0]), ler.w, ler.h)), junto[0]
                         mx, my = 0.1 * (y[3] - y[1]), 0.1 * (y[4] - y[2])      # tapado, pode ter saído da linha reta
                         pontos.append(((x[0] + y[0]) / 2, max(min(x[1], y[1]) - mx, 0.0), max(min(x[2], y[2]) - my, 0.0),
@@ -1301,27 +1316,48 @@ def _seguir_lado(tar, ler, alvo, t0: float, limite: float, lado: int) -> tuple:
                     alvo.repor(guarda)
             elif alvo.procurar(img, espera, na_borda):
                 junto = [ponto(q)]
-            if espera > SEGUIR_ESPERA * ler.fps:
+            if espera > (SEGUIR_FORA if na_borda else SEGUIR_ESPERA) * ler.fps and not junto:
                 fim = "saiu" if na_borda else "perdeu"
                 break
     if espera and fim in ("limite", "troca"):
         fim = "saiu" if na_borda else "perdeu"
     if fim == "saiu":                                 # termina de sair, no passo em que ia
-        (A, v, _), junto = guarda, []
-        q = pontos[-1][0] if pontos else t0
-        while alvo._visivel(A) >= 0.03 and len(junto) < ler.fps / 2 and abs(q - t0) < abs(limite - t0):
-            A[:, 2] += v
-            q += lado * um
-            junto.append((q, *_com_folga(alvo._caixa_de(A), ler.w, ler.h)))
-        if alvo._visivel(A) < 0.3:
-            pontos += [p for p in junto if p[3] > p[1] and p[4] > p[2]]
+        saida, visivel = _saida(alvo, guarda, pontos[-1][0] if pontos else t0, lado, um, limite, ler)
+        if visivel < 0.3:
+            pontos += saida
         else:                                         # estava na beirada, mas não ia sair: pode estar lá ainda
             fim = "perdeu"
     if fim in ("saiu", "perdeu"):
         t = (pontos[-1][0] if pontos else t0) + lado * 0.5 * um
     elif fim == "limite":
         t = limite                                    # o vídeo pode ter mais quadros por segundo do que os que foram lidos
-    return min(max(t, min(t0, limite)), max(t0, limite)), pontos, fim == "perdeu"
+    return min(max(t, min(t0, limite)), max(t0, limite)), pontos, fim
+
+
+def _saida(alvo, guarda: tuple, q: float, lado: int, um: float, limite: float, ler) -> tuple:
+    """([(t, caixa)] do alvo terminando de sair da imagem no passo em que ia, quanto dele ainda ficou à vista)."""
+    A, v, junto, t0 = guarda[0].copy(), guarda[1], [], q
+    while alvo._visivel(A) >= 0.03 and len(junto) < ler.fps / 2 and abs(q - t0) < abs(limite - t0):
+        A[:, 2] += v
+        q += lado * um
+        junto.append((q, *_com_folga(alvo._caixa_de(A), ler.w, ler.h)))
+    return [p for p in junto if p[3] > p[1] and p[4] > p[2]], alvo._visivel(A)
+
+
+def _entrada(junto: list, um: float) -> list:
+    """`junto` (os primeiros quadros em que foi reconhecido de volta, já inteiro) com os de antes, em que ele ainda entrava: no
+    passo em que vinha, com folga, até a beirada (no máximo 0,8 s)."""
+    p, u, n = junto[0], junto[-1], len(junto) - 1
+    v = [(b - a) / n for a, b in zip(p[1:], u[1:])]
+    dt, w, h, antes = (u[0] - p[0]) / n, p[3] - p[1], p[4] - p[2], []
+    for k in range(1, int(0.8 / um) + 1):
+        f = min(0.05 + 0.02 * k, 0.4)
+        c = (max(p[1] - k * v[0] - f * w, 0.0), max(p[2] - k * v[1] - f * h, 0.0), min(p[3] - k * v[2] + f * w, 1.0),
+             min(p[4] - k * v[3] + f * h, 1.0))
+        if c[2] - c[0] < 1e-3 or c[3] - c[1] < 1e-3:
+            break
+        antes.append((p[0] - k * dt, *c))
+    return antes[::-1] + junto
 
 
 def _enxugar_trilha(pontos: list) -> list:
