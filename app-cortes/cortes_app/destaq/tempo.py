@@ -137,7 +137,9 @@ def _pausas_por_jeito(corte: dict, falas: dict, infos: dict) -> dict:
     if regra["jeito"] == "manter" and not regra["excecoes"]:
         return out
     for v in {t.get("video") for t in corte.get("trechos") or [] if isinstance(t, dict)}:
-        dur = _f((infos.get(v) or {}).get("dur"), 0.0)
+        info = infos.get(v) or {}
+        dur = _f(info.get("dur"), 0.0)
+        dur = min(dur, max(_f(info.get("ouvido"), dur), 0.0))      # ainda ouvindo: o que falta ouvir não é silêncio
         for x, y in achar_pausas((falas or {}).get(v) or [], dur, regra["minimo_s"]):
             j = jeito_da_pausa(regra, v, x, y)
             if j != "manter":

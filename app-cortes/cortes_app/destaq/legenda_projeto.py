@@ -123,10 +123,15 @@ def palavras_do_trecho(palavras: list, duvidosas: list, outras: list, ws: list, 
             outras.append((offset + ini - 0.01, offset + max(fim, ini + 0.1)))
 
 
-def contar(corte: dict, trechos: list, falas: dict, duracoes: dict, fps: int) -> dict:
-    """tempo.calcular do projeto, com o nome que cada trecho tem na tela."""
+def contar(corte: dict, trechos: list, falas: dict, duracoes: dict, fps: int, ouvido: dict | None = None) -> dict:
+    """tempo.calcular do projeto, com o nome que cada trecho tem na tela. ouvido = {video: s} dos que ainda estão sendo ouvidos."""
     return tempo.calcular(dict(corte, trechos=[dict(t, id=t.get("id") or f"t{t['_oi'] + 1}") for t in trechos]), falas,
-                          {v: {"dur": d} for v, d in duracoes.items()}, fps)
+                          infos_do_tempo(duracoes, ouvido), fps)
+
+
+def infos_do_tempo(duracoes: dict, ouvido: dict | None = None) -> dict:
+    o = ouvido if isinstance(ouvido, dict) else {}
+    return {v: {"dur": d, **({"ouvido": o[v]} if o.get(v) is not None else {})} for v, d in duracoes.items()}
 
 
 def _pecas(calc: dict, trechos: list) -> list:
@@ -391,7 +396,8 @@ def ass_do_projeto(corte: dict, falas: dict, infos: dict, cfg: dict, destino, fp
     falas = {v: ws or [] for v, ws in (falas or {}).items()}
     editor_render.garantir_palavroes(corte, _so_palavroes(falas, cfg), cfg)
     trechos = trechos_validos(corte, infos)
-    calc = contar(corte, trechos, {v: falas.get(v) or [] for v in infos}, {v: i.get("dur") for v, i in infos.items()}, fps)
+    calc = contar(corte, trechos, {v: falas.get(v) or [] for v in infos}, {v: i.get("dur") for v, i in infos.items()}, fps,
+                  {v: i.get("ouvido") for v, i in infos.items()})
     ap = aparencia_final(config.aparencia(cfg), corte)
     vozes, sem_voz = {}, False
     if ap["memes"].get("cor_por_voz", False):

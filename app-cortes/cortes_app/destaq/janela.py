@@ -234,6 +234,7 @@ def renderizar_janela(corte: dict, videos: dict, falas: dict, cfg: dict, t0: flo
                       avisos: list | None = None) -> Path:
     """[t0, t1] do vídeo FINAL (segundos, depois da velocidade) num .mp4 de 540p. `ass` = o de legenda_projeto.ass_do_projeto,
     do projeto inteiro (None = faz aqui). falas = {"V1": [[ini, fim, palavra, prob]]}; vídeo sem a chave = ainda não ouvido.
+    corte["ouvido"] = {"V1": s}: fala ouvida só até ali (a mesma conta de tempo da tela).
     Obedece a `cancelar` (base.Cancelado) e só põe o destino no lugar quando está pronto. avisos: lista que
     recebe as frases para a pessoa (um meme que ficou de fora)."""
     from .. import config, editor_render, renderizar as R
@@ -276,18 +277,19 @@ def _renderizar(corte, videos, falas, cfg, t0, t1, ass, destino, cancelar, confi
         ouvidas = {v: falas.get(v) or [] for v in falas}
         editor_render.garantir_palavroes(corte, {v: {"palavras": ouvidas.get(v) or []} for v in usados}, cfg)
         durs = {v: i.duracao for v, i in infos.items()}
-        calc = legenda_projeto.contar(corte, trechos, {v: ouvidas.get(v) or [] for v in usados}, durs, fps)
+        calc = legenda_projeto.contar(corte, trechos, {v: ouvidas.get(v) or [] for v in usados}, durs, fps, corte.get("ouvido"))
         final = sum(p[3] for p in calc["passadas"])
         f0, f1 = max(tempo.quadro(float(t0), fps), 0), min(tempo.quadro(min(float(t1), float(t0) + DUR_MAX_S), fps), final)
         if f1 <= f0:
             raise ValueError("Esse momento está fora do vídeo.")
-        efeitos_projeto.preparar(corte, calc, corte, ouvidas, {v: {"dur": d} for v, d in durs.items()})
+        efeitos_projeto.preparar(corte, calc, corte, ouvidas, legenda_projeto.infos_do_tempo(durs, corte.get("ouvido")))
         proj = corte["_proj"]
         passadas, sobra = _passadas(calc, f0, f1)
         m0, m1 = _faixa(passadas, proj["efeitos"], calc["total"], fps)
         ow, oh = base.TAMANHO[corte.get("formato", "vertical")]
         if ass is None:
-            ass = legenda_projeto.ass_do_projeto(corte, falas, {v: {"dur": i.duracao, "w": i.largura, "h": i.altura}
+            ass = legenda_projeto.ass_do_projeto(corte, falas, {v: {"dur": i.duracao, "w": i.largura, "h": i.altura,
+                                                                    "ouvido": (corte.get("ouvido") or {}).get(v)}
                                                                 for v, i in infos.items()}, cfg, pasta / "projeto.ass", fps)["ass"]
         tar.conferir()
 

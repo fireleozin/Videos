@@ -65,7 +65,8 @@ def test_segunda_conta_quadro_a_quadro(c):
         cortes = [r.get("emenda") or [r["inicio"], r["fim"]] for r in corte.get("riscos") or []
                   if r["ligado"] and r["video"] == t["video"]]
         exc = [e for e in regra.get("excecoes") or [] if e["video"] == t["video"]]
-        for x, y in T.achar_pausas(c["falas"].get(t["video"]) or [], c["infos"][t["video"]]["dur"], 0.7):
+        info = c["infos"][t["video"]]
+        for x, y in T.achar_pausas(c["falas"].get(t["video"]) or [], info.get("ouvido", info["dur"]), 0.7):
             jeito = next((e["jeito"] for e in exc if abs(e["inicio"] - x) < 0.01), regra.get("jeito"))
             if jeito == "cortar":
                 cortes.append([x, y])
@@ -161,3 +162,14 @@ def test_tempo_e_python_puro():
     for no in ast.walk(arvore):
         nomes = [a.name for a in no.names] if isinstance(no, ast.Import) else [no.module] if isinstance(no, ast.ImportFrom) else []
         assert all(n.split(".")[0] in sys.stdlib_module_names for n in nomes)
+
+
+def test_o_que_ainda_nao_foi_ouvido_nao_e_silencio():
+    por_nome = {c["nome"]: c for c in CASOS}
+    for nome in ("ainda ouvindo, pausas cortadas", "ainda ouvindo, pausas aceleradas"):
+        fim = por_nome[nome]["pontos"][-2:]                            # 14 e 20 s: depois do que foi ouvido, tudo fica, a 1x
+        assert None not in [p["final"] for p in fim] and fim[1]["final"] - fim[0]["final"] == pytest.approx(6, abs=0.04)
+    c = por_nome["ainda ouvindo, pausas cortadas"]
+    sem = {"V1": {k: v for k, v in c["infos"]["V1"].items() if k != "ouvido"}}
+    assert T.montar_tempo(c["corte"], c["falas"], sem, 30)["total_final"] < c["esperado"]["total_final"] - 6
+    assert T.montar_tempo(c["corte"], c["falas"], {"V1": {**sem["V1"], "ouvido": 99}}, 30) == T.montar_tempo(c["corte"], c["falas"], sem, 30)

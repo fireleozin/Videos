@@ -40,6 +40,7 @@ def c(nome, trechos, pontos, falas=F1, infos=I1, fps=30, **k):
 TUDO = [t("t1", 0, 20)]
 ACEL = {"jeito": "acelerar", "velocidade": 3.0, "minimo_s": 0.7, "excecoes": []}
 CORT = {"jeito": "cortar", "minimo_s": 0.7, "excecoes": []}
+META, OUVINDO = {"V1": [w for w in FALA if w[0] < 11]}, {"V1": {**I1["V1"], "ouvido": 11.0}}      # a fala ainda está sendo ouvida
 CASOS = [
     c("vídeo inteiro", TUDO, [("V1", 0), ("V1", 7.25), ("V1", 20.0)]),
     c("corte no meio", [t("t1", 0, 5.5), t("t2", 9.0, 20)], [("V1", 5.4), ("V1", 5.5), ("V1", 7), ("V1", 9.0), ("V1", 10)]),
@@ -96,6 +97,12 @@ CASOS = [
       pausas_regra={"jeito": "manter", "minimo_s": 0.7, "excecoes": [{"video": "V1", "inicio": 5.05, "fim": 8.8, "jeito": "cortar"}]}),
     c("velocidade escolhida ganha da pausa", TUDO, [("V1", 6), ("V1", 8), ("V1", 9)], pausas_regra=ACEL,
       edicoes=[e("velocidade", 4.5, 7, velocidade=0.5)]),
+    c("ainda ouvindo, pausas cortadas", TUDO, [("V1", 5), ("V1", 7), ("V1", 11), ("V1", 14), ("V1", 20)], falas=META, infos=OUVINDO,
+      pausas_regra=CORT),
+    c("ainda ouvindo, pausas aceleradas", TUDO, [("V1", 5), ("V1", 7), ("V1", 11), ("V1", 14), ("V1", 20)], falas=META, infos=OUVINDO,
+      pausas_regra=ACEL),
+    c("ouvido no meio de uma pausa", TUDO, [("V1", 6), ("V1", 7.5), ("V1", 12)], falas={"V1": [w for w in FALA if w[0] < 5]},
+      infos={"V1": {**I1["V1"], "ouvido": 7.0}}, pausas_regra=CORT),
     c("vídeo sem fala não tem pausa", [t("t1", 0, 12, "V2")], [("V2", 6)], falas=F2, infos=I2, pausas_regra=CORT),
     c("vários vídeos", [t("t1", 0, 5), t("t2", 1, 11.5, "V2"), t("t3", 9, 20)], [("V1", 4), ("V2", 2), ("V2", 11), ("V1", 9)],
       falas=F2, infos=I2, riscos=[r(3.0, 3.8), r(3.0, 3.8, "V2")], edicoes=[e("velocidade", 5, 9, "V2", velocidade=2)]),
