@@ -28,7 +28,9 @@ ALT_FRAC = 0.12               # altura máxima (fração do quadro): acima disso
 # 1080p deitado, ~160-200 em pé). A placa que já começa GRANDE na tela (parado atrás de um carro, o próprio carro em close)
 # nunca era achada e saía nítida. A mesma busca roda também na imagem reduzida; ali só vale nota alta (placa de verdade
 # dá 0,93-1,00): é o que segura o texto de celular, letreiro e afins
-ESCALAS_GRANDE = (1 / 2, 1 / 3, 1 / 5, 1 / 8)
+# DESLIGADA na 1.7.4: em filmagem de verdade ela tomou para-brisa, celular e lataria por placa e borrou até 67% da tela (5 de 14
+# vídeos). O detector melhor (placas_ia) continua achando a placa grande. Só religar provando em vídeo real, com letras soltas
+ESCALAS_GRANDE = ()
 GRANDE_FRAC = (0.85, 0.30)    # largura e altura máximas da placa nessas escalas
 NOTA_GRANDE = 0.90
 MOLDURA_CHEIA = 70            # % do lado que tem de estar escuro: a outra linha de um letreiro cobre só metade (as letras), a moldura cobre tudo
