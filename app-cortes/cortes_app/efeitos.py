@@ -23,6 +23,8 @@ from . import midia, sfx
 # ---------- dinheiro ----------
 _NUM = re.compile(r"^(?:R\$)?(\d{1,3}(?:\.\d{3})+|\d{1,6})(?:,(\d{1,2}))?[,.!?;:]*$")
 _MOEDA = re.compile(r"^(reais|real|conto|contos|pila|pilas|mango|mangos|mangote|mangotes|pratas)[,.!?;:]*$", re.I)
+_NUM_RS = re.compile(r"^R\$\s?(\d{1,3}(?:\.\d{3})+|\d{1,6})(?:,(\d{1,2}))?[,.!?;:]*$")       # "R$ 50", "R$ 1.008,69"
+_GRANDE = re.compile(r"^(milh|bilh|trilh)", re.I)               # "R$ 2 milhões" não é "R$ 2"
 _MOEDA_COLADA = re.compile(r"^(pau|paus|mil)[,.!?;:]*$", re.I)   # "100 pau", "2 mil (reais)"
 
 
@@ -39,26 +41,43 @@ def _valor_texto(inteiro: str, cent: str | None, mil: bool) -> str:
     return f"R$ {txt} mil" if mil else f"R$ {txt}"
 
 
+def _juntar_rs(palavras: list) -> list:
+    """Junta o "R$" que a transcrição separou do número ("R" "$50", "R$" "50", "R$ 1.008" ",69"), mesmo quando cada
+    parte tem uma confiança diferente (na transcrição crua o 4º campo é a confiança; o _juntar_hifens só cola iguais)."""
+    out = []
+    for a, b, p, seg in sorted(palavras):
+        p = p.strip()
+        ant = out[-1][2] if out else ""
+        vao = a - out[-1][1] if out else 99.0
+        cola = vao <= 1.0 and (ant.upper() == "R" and p[:1] == "$" or ant.endswith("R$") and p[:1].isdigit()
+                               or re.fullmatch(r"R\$\s?\d[\d.]*", ant) and re.match(r"[.,]\d", p)
+                               or re.fullmatch(r"R\$\s?\d[\d.]*[.,]", ant) and re.match(r"\d", p) and vao <= 0.12)
+        if cola:
+            out[-1] = (out[-1][0], b, ant + p, out[-1][3])
+        else:
+            out.append((a, b, p, seg))
+    return out
+
+
 def achar_dinheiro(palavras: list, janela: int = 3, espaco: float = 4.0) -> list:
-    """Valores em reais falados: número seguido de "reais/conto/pila/mango" em até 3 palavras, "R$123" ou "100 pau".
+    """Valores em reais falados: número seguido de "reais/conto/pila/mango" em até 3 palavras, "R$ 123" ou "100 pau".
     palavras: [(ini, fim, texto, ...)]. Devolve [(tempo, "R$ 300")]. Dois valores a menos de 4 s: fica o mais
     recente (normalmente o desfecho: "deu 340")."""
     from .legendas import _juntar_hifens   # junta "R" "$8" ",00" que o Whisper separa
-    pal = _juntar_hifens([(w[0], w[1], str(w[2]), w[3] if len(w) > 3 else 0) for w in palavras])
+    pal = _juntar_hifens(_juntar_rs([(w[0], w[1], str(w[2]), w[3] if len(w) > 3 else 0) for w in palavras]))
     achados = []
-    for i, (a, _, p, _) in enumerate(pal):
-        m = _NUM.match(p.strip())
-        if not m or "•" in p:
-            continue
+
+    def ler(i: int, m) -> None:
+        a, p = pal[i][0], pal[i][2]
         seguintes = [x[2] for x in pal[i + 1:i + 1 + janela]]
         mil = bool(seguintes) and seguintes[0].lower().strip(",.!?") == "mil"
         tem_moeda = p.startswith("R$") or any(_MOEDA.match(x) for x in seguintes) or (
             bool(seguintes) and _MOEDA_COLADA.match(seguintes[0]) and seguintes[0].lower().startswith("pau"))
         if not tem_moeda:
-            continue
+            return
         n = int(m.group(1).replace(".", ""))
         if n <= 0 or n > 100000:
-            continue
+            return
         txt = _valor_texto(m.group(1), m.group(2), mil)
         try:                                   # "340 e poucos", "300 e cacetada": valor aproximado, nunca ",00"
             from .numeros import VAGOS
@@ -71,19 +90,37 @@ def achar_dinheiro(palavras: list, janela: int = 3, espaco: float = 4.0) -> list
         if any(d in ("quilometro", "km") for d in perto):     # "2 reais o quilômetro", "faço KM 3 reais" -> R$ 2/km
             txt += "/km"
         achados.append((a, txt))
+
+    lidos = set()                          # palavras que já viraram valor: nenhuma conta duas vezes
+    for i, (_, _, p, _) in enumerate(pal):
+        m = _NUM.match(p.strip())
+        rs = _NUM_RS.match(p.strip())
+        if rs and rs.group(2) and i + 1 < len(pal) and _norm(pal[i + 1][2]) == "mil":
+            m = rs                         # "R$ 2,5 mil": por extenso virava R$ 25.000
+        if m and "•" not in p:
+            antes = len(achados)
+            ler(i, m)
+            lidos |= {i} if len(achados) > antes else set()
     # valor dito por extenso ("chegamos mil e oito e sessenta e nove", "trezentos e cacetada reais"), com contexto
     # de dinheiro (moeda logo depois ou palavra de dinheiro até 25 s antes): o pop-up dispara na revelação
     try:
         from . import numeros
         ja = {round(t, 1) for t, _ in achados}
         for i0, i1, txt in numeros.converter_palavras(pal, dinheiro=None):
+            if any(pal[k][2].startswith("R$") for k in range(i0 + 1, i1 + 1)):
+                continue                   # "R$ 50 e R$ 80" são dois valores, não "R$ 50,80"
             if txt.startswith("R$") or (i1 + 1 < len(pal) and _MOEDA.match(pal[i1 + 1][2])):
                 t = pal[i0][0]
                 valor = txt if txt.startswith("R$") else "R$ " + txt
                 if round(t, 1) not in ja and not any(abs(t - x) < 1.0 for x, _ in achados):
                     achados.append((t, valor.replace("+", "")))
+                    lidos.update(range(i0, i1 + 1))
     except Exception:  # noqa: BLE001  (o pop-up do valor por extenso é um extra)
         pass
+    for i, (_, _, p, _) in enumerate(pal):  # "R$ 50": o que ainda não saiu por um dos dois caminhos de cima
+        m = _NUM_RS.match(p.strip()) if i not in lidos else None
+        if m and not (i + 1 < len(pal) and _GRANDE.match(pal[i + 1][2])):
+            ler(i, m)
     out = []
     for t, txt in sorted(achados):
         if out and t - out[-1][0] < espaco:
@@ -608,6 +645,8 @@ SR_JUNTAR = 48000
 BLOCO_JUNTAR = SR_JUNTAR * 2                # quadros por vez (2 s)
 FOLGA_JUNTAR_DB = 24.0                      # gravado 24 dB mais baixo e devolvido no filtro: a soma nunca satura
 ENTRA_ITEM, SAI_ITEM = 0.005, 0.08          # curto na entrada: o ataque do som não pode sumir
+CURTINHO, ENTRA_CURTINHO = 0.3, 0.001       # "pop" e cliques: o pico vem nos primeiros ms, 5 ms já tiravam 1,6 dB
+AVISO_SONS = "Os sons e as músicas que você colocou não entraram neste vídeo. Tente gerar de novo."
 ENTRA_PEDACO, SAI_PEDACO = 0.4, 0.8         # pontas da música por pedaço
 ENTRA_GERAL, SAI_GERAL = 0.8, 1.5           # as mesmas pontas de sempre da música do vídeo todo
 # O filtro de sempre passa a curva (mono) para estéreo e a música perde 3 dB; aqui também, para "médio" soar igual no
@@ -717,6 +756,8 @@ class _Fonte:
             self.lido = len(dados) < falta * 4 * self.canais
             novo = _quadros(dados, self.canais)
             self.buf = np.concatenate([self.buf, novo]) if len(self.buf) else novo
+        if self.pos == 0 and self.lido and len(self.buf) < CURTINHO * SR_JUNTAR and self.comeco == 0:
+            self.n_entra = min(self.n_entra, int(ENTRA_CURTINHO * SR_JUNTAR))
         y = self.buf[:n] * self.ganho
         i = self.pos + np.arange(len(y))
         if self.n_entra and self.pos < self.n_entra:
@@ -998,7 +1039,7 @@ class Mistura:
             saida = str(juntar_sons(self.arquivo_novo("som_por_cima", ".flac"), self.total, self.itens, self.musicas,
                                     env, geral, self.avisos, self.fundos))
         except Exception:  # noqa: BLE001  (som com problema não impede o vídeo)
-            self.avisos.append("Os sons e as músicas que você colocou não entraram neste vídeo. Tente gerar de novo.")
+            self.avisos.append(AVISO_SONS)
         self._pronto = (chave, saida)
         return saida
 

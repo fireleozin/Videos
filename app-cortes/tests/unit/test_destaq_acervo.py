@@ -74,7 +74,6 @@ def test_formato_do_contrato(cheio):
     json.dumps(r)
     vazio = acervo.buscar("abacaxi")
     assert not (vazio["opcoes"] or vazio["para_baixar"] or vazio["reserva"] or vazio["etiqueta"])
-    assert acervo.buscar("")["opcoes"] == [] and acervo.buscar(None)["opcoes"] == []
 
 
 def test_recusado_nunca_aparece_usado_desce_proprio_sobe(cheio):
@@ -216,8 +215,8 @@ def test_ganho_item(app_isolado, monkeypatch, tmp_path):
     assert midia_item.ganho_item(dict(item, volume_db="nan", mudo=True)) == pytest.approx(1.0, abs=0.2)
     # medido uma vez só, também depois de reabrir o app; arquivo trocado é medido de novo
     chamadas = []
-    real = efeitos.loudness
-    monkeypatch.setattr(efeitos, "loudness", lambda a, **k: chamadas.append(a) or real(a, **k))
+    real = midia_item._medir
+    monkeypatch.setattr(midia_item, "_medir", lambda a: chamadas.append(a) or real(a))
     monkeypatch.setattr(midia_item, "_MEDIDAS", None)
     midia_item.ganho_item(item)
     assert not chamadas
@@ -401,13 +400,15 @@ def _nomes(q):
 @pytest.mark.parametrize("q,etiqueta", [
     ("cara, bota uma risada", "risada"), ("cara põe um som de dinheiro aqui", "dinheiro"), ("cara de bravo", "raiva"),
     ("cara de susto", "choque"), ("nossaaa", "choque"), ("se fudeu", "fail"), ("foguinho", "fogo"),
+    ("risda", "risada"), ("sutso", "choque"), ("errrou", "fail"),
+    ("vuush", "transicao"), ("swosh", "transicao"),
     ("cri cri cri", "grilo"), ("grilinho", "grilo"), ("carinho", "amor"), ("som de sustu", "choque"),
     ("dinhero", "dinheiro"), ("caixa registadora", "dinheiro"), ("buzina de caminhao", "buzina")])
 def test_busca_entende_o_jeito_de_falar(app_isolado, q, etiqueta):
     assert acervo.buscar(q)["etiqueta"] == etiqueta
 
 
-@pytest.mark.parametrize("q", ["freada", "pneu cantando", "tiro", "sirene de policia", "windows desligando",
+@pytest.mark.parametrize("q", ["freada", "pneu cantando", "tiro", "noite", "sirene de policia", "windows desligando",
                                "caro demais", "cara de paisagem",
                                "coroa", "cadeira", "parede", "caminho", "ferro", "bolsa",
                                "tela preta"])
@@ -427,3 +428,42 @@ def test_arquivo_com_dois_pontos_seguidos_no_nome(tmp_path):
     assert acervo.caminho("arquivo", "a..b.wav", tmp_path).name == "a..b.wav"
     assert acervo.caminho("arquivo", "a..b.wav/", tmp_path) is None
     assert acervo.caminho("arquivo", "../a.wav", tmp_path) is None
+
+
+def test_erro_do_windows_e_vento(app_isolado):
+    assert all("windows error" in n.lower() for n in _nomes("erro do windows")[0][:2])
+    r = acervo.buscar("tipo um vento passando")
+    assert r["para_baixar"] and all(o["midia"] == "som" for o in r["para_baixar"])
+
+
+# ---------------------------------------------------------------- texto vazio: tudo que já está neste PC
+def test_texto_vazio_lista_o_que_esta_no_pc(cheio):
+    for vazio in ("", "   ", None, " ?! "):
+        r = acervo.buscar(vazio)
+        assert r["etiqueta"] is None and r["para_baixar"] == r["reserva"] == [] and r["enviar"] is True
+        refs = _refs(r)
+        assert refs[0] == "r3" and refs[1] == "r2"                      # da pessoa, depois aprovado
+        assert not {"r4", "p2", "r5"} & set(refs)                       # recusado e não baixado nunca
+        assert {"pop", "fogo", "seta", "p1", "v1"} <= set(refs) and all("ganho_db" in o for o in r["opcoes"])
+    for m in acervo.MIDIAS:
+        lista = acervo.buscar("", midia=m)["opcoes"]
+        assert lista and {o["midia"] for o in lista} == {m}
+    assert _refs(acervo.buscar("", usados=["r3"]))[-1] == "r3"
+
+
+def test_texto_vazio_ate_60_e_mede_uma_vez(app_isolado, monkeypatch):
+    memes.pasta_arquivos().mkdir(parents=True, exist_ok=True)
+    est = {"versao": 1, "memes": {}}
+    for k in range(70):
+        _tom(memes.pasta_arquivos() / f"m{k}.wav", 0.5, 0.1)
+        est["memes"][f"m{k}"] = {"proprio": True, "nome": f"Som {k}", "tipo": "som", "arquivo": f"m{k}.wav", "tags": [],
+                                 "status": "aprovado", "duracao": 0.5}
+    memes._gravar_estado(est)
+    monkeypatch.setattr(midia_item, "_MEDIDAS", None)
+    medidas, real = [], midia_item._medir
+    monkeypatch.setattr(midia_item, "_medir", lambda a: medidas.append(a) or real(a))
+    r = acervo.buscar("", midia="som")
+    assert len(r["opcoes"]) == 60 and len(medidas) == 60
+    assert all(o["ganho_db"] == pytest.approx(1.0, abs=0.3) for o in r["opcoes"])
+    monkeypatch.setattr(midia_item, "_MEDIDAS", None)                    # abriu o app de novo: vale o que está gravado
+    assert acervo.buscar("", midia="som") == r and len(medidas) == 60

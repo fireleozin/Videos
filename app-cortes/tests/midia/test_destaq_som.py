@@ -615,3 +615,51 @@ def test_som_curto_no_video_todo_abre_um_ffmpeg_so(tmp_path, monkeypatch):
     assert len(abertos) == 1
     niveis = [_db(x[int(t * SR):int((t + 1) * SR)]) for t in range(1, 298, 7)]
     assert min(niveis) > max(niveis) - 3 and np.abs(np.diff(x[:, 0])).max() < 0.03
+
+
+def test_som_curtinho_no_video_todo_avisa(tmp_path, monkeypatch, app_isolado):
+    arq = _seno(tmp_path / "clique.wav", 900, 0.09)
+    monkeypatch.setattr(acervo, "caminho", lambda o, r, p=None: Path(arq))
+    monkeypatch.setattr(midia_item, "_MEDIDAS", None)
+    e = {"tipo": "midia", "video": "V1", "inicio": 0, "fim": 12, "inteiro": True, "origem": "meme", "ref": "s",
+         "midia": "som", "nome": "Clique"}
+    mist, avisos = efeitos.Mistura(12.0), []
+    assert midia_item.por_som(mist, {"edicoes": [e]}, UM, [], {}, tmp_path, avisos=avisos)
+    assert len(mist.itens) == 1 and not mist.fundos and "Clique" in avisos[0] and "uma vez" in avisos[0]
+    assert np.abs(_misturar(mist, tmp_path)[: int(0.1 * SR)]).max() > 0.01
+
+
+def test_pop_com_o_mesmo_pico_da_previa(tmp_path):
+    for n in ("pop", "ding", "whoosh"):
+        arq, g = str(sfx.caminho(n)), midia_item.ganho_item({"origem": "som", "ref": n, "midia": "som"})
+        r = subprocess.run([FFMPEG, "-v", "error", "-i", arq, "-f", "f32le", "-"], capture_output=True, check=True)
+        previa = 20 * np.log10(np.abs(np.frombuffer(r.stdout, np.float32)).max()) + g
+        mist = efeitos.Mistura(3.0, tmp_path)
+        mist.itens = [(arq, 1.0, 1.5, g, 0.0)]
+        x = _misturar(mist, tmp_path)
+        assert 20 * np.log10(np.abs(x).max()) == pytest.approx(previa, abs=0.4), n
+
+
+def test_curtinho_que_comeca_alto_nao_estala(tmp_path):
+    """Som cortado seco no pico (cosseno): a entrada de 1 ms ainda tira o degrau."""
+    arq = tmp_path / "seco.wav"
+    _ff(["-f", "lavfi", "-i", f"aevalsrc='0.5*cos(2*PI*300*t)|0.5*cos(2*PI*300*t)':s={SR}:d=0.2", arq])
+    mist = efeitos.Mistura(2.0, tmp_path)
+    mist.itens = [(str(arq), 0.5, 0.2, 0.0, 0.0)]
+    x = _misturar(mist, tmp_path)
+    assert np.abs(np.diff(x[:, 0])).max() < 0.05
+
+
+def test_arquivo_preso_avisa_uma_vez_so(tmp_path, monkeypatch, app_isolado):
+    arq = _seno(tmp_path / "s.wav", 700, 1.0)
+    monkeypatch.setattr(acervo, "caminho", lambda o, r, p=None: Path(arq))
+    monkeypatch.setattr(efeitos.time, "sleep", lambda s: None)
+    video = tmp_path / "v.mp4"
+    _ff(["-f", "lavfi", "-i", "color=s=64x64:d=3:r=30", "-f", "lavfi", "-i", f"anullsrc=r={SR}:cl=stereo", "-shortest",
+         "-c:a", "aac", video])
+    antes = video.read_bytes()
+    _preso(monkeypatch, 10 ** 6)
+    corte, avisos = {"edicoes": [{"tipo": "midia", "video": "V1", "origem": "meme", "ref": "s", "midia": "som",
+                                  "inicio": 1, "fim": 2}]}, []
+    midia_item.som_depois(video, {}, "x", [], 3.0, tmp_path / "t", 3.0, corte, UM, False, avisos)
+    assert avisos == [efeitos.AVISO_SONS] and video.read_bytes() == antes

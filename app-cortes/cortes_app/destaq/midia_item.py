@@ -220,19 +220,23 @@ def _medir(caminho: str) -> float | None:
     """LUFS do som como ele toca: o mono sai inteiro nos dois lados (3 dB acima da medida de um canal só). Curto
     demais para a medida normal (menos de 0,4 s): completa com silêncio, que é como o ouvido percebe um som curto
     (mais fraco que um longo do mesmo pico)."""
-    from .. import efeitos, midia
     import re
+    from .. import midia
+
+    def ler(filtro: str) -> tuple:
+        r = midia.rodar([midia.FFMPEG, "-hide_banner", "-nostats", "-t", "120", "-i", caminho, "-map", "0:a:0", "-af",
+                         filtro, "-f", "null", "-"], timeout=120)
+        txt = r.stderr.decode("utf-8", "replace")
+        m = re.findall(r"I:\s+(-?[\d.]+) LUFS", txt)
+        entrada = re.search(r"Stream #0:\d+[^\n]*Audio: [^\n]*", txt)
+        mono = bool(entrada and re.search(r", (mono|1 channels)\b", entrada.group()))
+        v = float(m[-1]) if m else -70.0
+        return (v if v > -69 else None), mono
     try:
-        r = midia.rodar([midia.FFPROBE, "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=channels",
-                         "-of", "default=nw=1:nk=1", caminho], timeout=60)
-        mono = 10 * math.log10(2) if r.stdout.decode("utf-8", "replace").split()[:1] == ["1"] else 0.0
-        v = efeitos.loudness(caminho)
-        if v is not None:
-            return v + mono
-        r = midia.rodar([midia.FFMPEG, "-hide_banner", "-nostats", "-i", caminho, "-vn", "-af",
-                         "aresample=48000,apad=whole_dur=0.5,ebur128=framelog=quiet", "-f", "null", "-"], timeout=60)
-        m = re.findall(r"I:\s+(-?[\d.]+) LUFS", r.stderr.decode("utf-8", "replace"))
-        return float(m[-1]) + mono if m and float(m[-1]) > -69 else None
+        v, mono = ler("ebur128=framelog=quiet")
+        if v is None:
+            v, mono = ler("aresample=48000,apad=whole_dur=0.5,ebur128=framelog=quiet")
+        return None if v is None else v + (10 * math.log10(2) if mono else 0.0)
     except Exception:  # noqa: BLE001
         return None
 
@@ -459,6 +463,10 @@ def por_som(mist, corte: dict, info_trechos: list, falas: list, cfg: dict, pasta
                     abaixar.append((t, fim, _num(e["abaixar_original_db"])))
             continue
         if e.get("inteiro"):
+            if 0 < efeitos.duracao_som(str(cam)) < efeitos.CURTINHO < mist.total:      # repetir viraria um zumbido
+                avisos.append(f"“{nome}” é curto demais para tocar o vídeo todo: tocou uma vez, no começo.")
+                itens.append((str(cam), 0.0, efeitos.CURTINHO, ganho, 0.0))
+                continue
             fundos.append((str(cam), ganho, 0.0, round(mist.total, 3)))
             continue
         ini = _num(e.get("inicio"))
@@ -540,5 +548,6 @@ def som_depois(arquivo, cfg: dict, semente: str, falas: list, total: float, past
     except Exception:  # noqa: BLE001
         pass
     efeitos.apagar_sobra(tmp)
-    avisos.append("Os sons e a música não entraram neste vídeo. Tente gerar de novo.")
+    if efeitos.AVISO_SONS not in avisos:                         # a mistura pode já ter avisado a mesma coisa
+        avisos.append(efeitos.AVISO_SONS)
     return None

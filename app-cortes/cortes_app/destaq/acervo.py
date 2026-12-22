@@ -73,7 +73,7 @@ ASSUNTOS = {
     "aplauso": {"fala": ["aplauso", "aplaudindo", "palmas", "palma", "plateia", "bate palma"],
                 "etiquetas": ["aplauso"], "app": [("emoji", "palmas")], "vizinho": "vitoria"},
     "transicao": {"fala": ["transição", "whoosh", "swoosh", "vush", "vuuush", "vento", "chicote"],
-                  "etiquetas": ["transicao", "whoosh"], "app": [("som", "whoosh")]},
+                  "etiquetas": ["whoosh", "transicao"], "app": [("som", "whoosh")]},
     "ideia": {"fala": ["ideia", "ding", "sino", "campainha", "plim", "blim", "notificação", "acertou", "certo"],
               "etiquetas": ["ding", "ideia", "acerto"], "app": [("som", "ding")]},
     "texto": {"fala": ["pop", "ploc", "clique", "click", "mouse", "estalo", "bolha"],
@@ -127,7 +127,8 @@ VAZIAS = set("a o as os um uma uns umas de da do das dos com sem que e em no na 
 # Erro de digitação só é adivinhado para estas: com a lista toda, "cadeira" virava caveira e "caminho", carinho.
 CORRIGIVEIS = ("risada gargalhada susto surpresa choque impacto vergonha constrangedor dinheiro registradora "
                "fracasso vitória parabéns comemoração torcida confusão suspense mistério aplauso palmas transição "
-               "whoosh explosão buzina campainha").split()
+               "whoosh swoosh vush explosão buzina campainha").split()
+ETIQUETA_FRACA = {"noite"}            # cenário do vídeo, não o assunto: "noite" trazia luzes de carro
 NAO_DIMINUTIVO = set("carinho caminho vizinho vizinha sozinho sozinha ninho golfinho galinha cozinha farinha rainha "
                      "campainha sardinha bainha marinha adivinha espinho moinho pinho focinho".split())
 
@@ -144,11 +145,13 @@ def _raiz(p: str) -> str:
     fica com a vogal ("cara", "caro" e "carro" são coisas diferentes) e "carinho", "galinha"... não são diminutivos."""
     if re.fullmatch(r"(k{2,}|(ha){2,}h?|(he){2,}h?|rs(rs)*)", p):
         return "kkk"
+    p = re.sub(r"([rs])\1{2,}", r"\1\1", p)                  # "errrou" -> errou
     p = re.sub(r"(.)\1{2,}", r"\1", p)                       # "riiisada", "vuuush"
     if len(p) > 4 and p.endswith("oes"):
         p = p[:-3] + "ao"
     elif len(p) > 3 and p.endswith("s") and not p.endswith("ss"):
         p = p[:-1]
+    p = "erro" if p == "error" else p                        # "windows error"
     if p in NAO_DIMINUTIVO:
         return p
     for fim in ("zinho", "zinha"):
@@ -174,11 +177,12 @@ def _raizes(txt) -> tuple:
 
 
 def _uma_letra(a: str, b: str) -> bool:
-    """As duas começam igual e diferem em uma letra (trocada, faltando ou sobrando)?"""
+    """As duas começam igual e diferem em uma letra (outra, faltando, sobrando) ou em duas vizinhas trocadas?"""
     if a[0] != b[0] or abs(len(a) - len(b)) > 1:
         return False
     i = next((k for k, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
-    return a[i + 1:] == b[i + 1:] or a[i:] == b[i + 1:] or a[i + 1:] == b[i:]
+    return a[i + 1:] == b[i + 1:] or a[i:] == b[i + 1:] or a[i + 1:] == b[i:] \
+        or (a[i:i + 2] == b[i:i + 2][::-1] and a[i + 2:] == b[i + 2:])
 
 
 def _tem(frase: tuple, dentro: tuple) -> bool:
@@ -284,7 +288,7 @@ def _nota(x: dict, p: dict) -> float:
     elif titulo and all(c in titulo for c in chaves):
         nota = 75.0
     etqs = [_raizes(e) for e in x["etiquetas"]]
-    if any(e[:1] and e[0] in chaves for e in etqs):
+    if any(e[:1] and e[0] in chaves and e[0] not in ETIQUETA_FRACA for e in etqs):
         nota = max(nota, 80.0)
     for k, assunto in enumerate(p["assuntos"]):
         d = ASSUNTOS[assunto]
@@ -323,10 +327,34 @@ def _publico(x: dict, com_ganho: bool = True) -> dict:
     return d
 
 
+TUDO_MAX = 60
+
+
+def _publicos(itens: list) -> list:
+    """Vários itens com o ganho. Som ainda não medido custa um ffmpeg: medem-se alguns ao mesmo tempo."""
+    if len(itens) < 2:
+        return [_publico(x) for x in itens]
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=4) as fila:
+        return list(fila.map(_publico, itens))
+
+
+def _neste_pc(midia: str | None, usados: set) -> list:
+    itens = [x for x in _todos() if x["baixado"] and x["status"] != "fora"
+             and (midia not in MIDIAS or x["midia"] == midia)]
+    itens.sort(key=lambda x: (x["ref"] in usados, x["origem"] not in ("meme", "pronto"), not x["proprio"],
+                              x["status"] != "aprovado"))
+    return _publicos(itens[:TUDO_MAX])
+
+
 def buscar(texto: str, midia: str | None = None, usados=(), limite: int = 3) -> dict:
     """{"q", "etiqueta", "opcoes": prontas para usar, "para_baixar": combinam mas não estão neste PC, "reserva": o que
     já vem no app sobre o assunto, "enviar": true}. midia: "som" | "video" | "imagem" (None = o que o texto pedir, ou
-    tudo). usados: o que o projeto já tem (desce na lista). O que foi recusado nunca aparece."""
+    tudo). usados: o que o projeto já tem (desce na lista). O que foi recusado nunca aparece.
+    Texto vazio: até TUDO_MAX itens que já estão neste PC, os da pessoa e os aprovados primeiro."""
+    if not _palavras(texto):
+        return dict(q=str(texto or ""), etiqueta=None, opcoes=_neste_pc(midia, _refs(usados)), para_baixar=[],
+                    reserva=[], enviar=True)
     p = _entender(texto)
     quer = midia if midia in MIDIAS else p["pede"]
     usados, limite = _refs(usados), max(int(limite), 0)
@@ -352,7 +380,7 @@ def buscar(texto: str, midia: str | None = None, usados=(), limite: int = 3) -> 
         (prontas if x["baixado"] else baixar).append((-nota, ordem, x))
     prontas.sort(key=lambda n: n[:2])
     baixar.sort(key=lambda n: n[:2])
-    opcoes = [_publico(x) for _, _, x in prontas[:limite]]
+    opcoes = _publicos([x for _, _, x in prontas[:limite]])
     ja = {(o["origem"], o["ref"]) for o in opcoes}
     reserva = []
     for a in p["assuntos"][:2]:
