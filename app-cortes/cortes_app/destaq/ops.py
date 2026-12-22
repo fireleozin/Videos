@@ -2135,6 +2135,22 @@ def _curto(s, n: int = 28) -> str:
     return s if len(s) <= n else s[:n - 1].rstrip() + "…"
 
 
+_CORES = {"branca": (255, 255, 255), "preta": (0, 0, 0), "cinza": (128, 128, 128), "cinza-clara": (186, 190, 196), "vermelha": (230, 40, 40), "laranja": (255, 140, 30),
+          "amarela": (255, 212, 0), "verde": (62, 229, 138), "verde-escura": (20, 110, 50), "azul-clara": (120, 210, 255), "azul": (40, 110, 240),
+          "rosa": (255, 110, 190), "roxa": (155, 93, 229), "lilás": (200, 162, 240), "marrom": (120, 70, 35), "bege": (235, 215, 180)}
+
+
+def nome_da_cor(cor) -> str:
+    """"#FFD400" -> "amarela": a mais parecida das cores que têm nome."""
+    h = str(cor or "").lstrip("#")
+    h = "".join(c * 2 for c in h) if len(h) == 3 else h
+    try:
+        rgb = [int(h[k:k + 2], 16) for k in (0, 2, 4)]
+    except ValueError:
+        return str(cor or "")
+    return min(_CORES, key=lambda n: sum(p * (a - b) ** 2 for p, a, b in zip((3, 4, 2), rgb, _CORES[n])))
+
+
 def frase(op: dict, proj: dict, quando=None) -> str:
     """Uma linha para "O que eu pedi". `proj`: o projeto ANTES da operação. `quando(video, s)` devolve o tempo no vídeo
     final, em segundos (None = cortado); sem ela, a frase sai sem o tempo."""
@@ -2213,6 +2229,8 @@ def frase(op: dict, proj: dict, quando=None) -> str:
                 if v.get("cor") or v.get("prefixo") else "Dinheiro sem R$ na legenda"
         if op["chave"] in ("legenda.hora", "legenda.numeros"):
             return f"{r} {'em número' if v == 'algarismo' else 'por extenso'}"
+        if op["chave"] in ("legenda.cor", "legenda.cor_destaque") and v:
+            return f"{r}: {nome_da_cor(v)}"
         if op["chave"] in ("legenda.altura", "legenda.tamanho"):        # o número sozinho não diz nada (90 é lá embaixo)
             de = next((g.get("valor") for g in proj["regras"] if g.get("chave") == op["chave"]), None)
             if op["chave"] == "legenda.tamanho":

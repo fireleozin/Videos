@@ -228,7 +228,8 @@ def test_cache_de_placas_antigo_apagado_com_seguranca(app_isolado):
     assert placas.limpar_caches_antigos() == 0
 
 
-def test_cache_sem_versao_da_173_passa_para_o_nome_novo(app_isolado, monkeypatch, tmp_path):
+def test_cache_de_versao_anterior_nao_vale_e_a_placa_e_procurada_de_novo(app_isolado, monkeypatch, tmp_path):
+    """A busca mudou (placa grande): o resultado guardado pela 1.7.3 deixaria a placa nítida."""
     import hashlib
     import json
     from cortes_app import placas
@@ -241,9 +242,11 @@ def test_cache_sem_versao_da_173_passa_para_o_nome_novo(app_isolado, monkeypatch
     pasta = config.CACHE / "placas"
     pasta.mkdir(parents=True, exist_ok=True)
     (pasta / f"{chave}.json").write_text(json.dumps([{"x": 0.1}]), encoding="utf-8")
-    monkeypatch.setattr(placas, "_placas_sem_cache", lambda *a, **k: pytest.fail("não devia procurar de novo"))
-    assert placas.placas_do_trecho(str(v), 0.0, 3.0) == [{"x": 0.1}]
-    assert (pasta / f"{chave}.v9.json").exists() and not (pasta / f"{chave}.json").exists()
+    procuras = []
+    monkeypatch.setattr(placas, "_placas_sem_cache", lambda *a, **k: (procuras.append(1) or [{"x": 0.2}], False))
+    for _ in range(2):                                   # a 2ª vez já sai do cache novo
+        assert placas.placas_do_trecho(str(v), 0.0, 3.0) == [{"x": 0.2}]
+    assert len(procuras) == 1 and len(list(pasta.glob(f"*.v{placas.VERSAO_CACHE}.json"))) == 1
 
 
 # ---------------------------------------------------------------- selo longo encolhe no motor

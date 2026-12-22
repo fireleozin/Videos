@@ -1183,7 +1183,7 @@ def _analisar_cortes(lote: str, dados: dict, videos: list, cfg: dict, regras: st
             ajustado = selecionar.ajustar_cortes([c], videos)
             if not ajustado:
                 continue
-            c = heuristica.finalizar(ajustado, videos, cfg)[0]
+            c = heuristica.finalizar(ajustado, videos, cfg, outros=cortes)[0]
             c.update(padrao, id=f"C{len(cortes) + 1}", aprovado=True)
             c["motivo"] = "Reposição: o revisor rejeitou um corte longo. " + c.get("motivo", "")
             _completar(c, videos_cam, trs, cfg)
@@ -1203,7 +1203,7 @@ def _analisar_cortes(lote: str, dados: dict, videos: list, cfg: dict, regras: st
             break
         if any(e["trechos"] == c["trechos"] for e in extras):
             continue
-        heuristica.finalizar([c], videos, cfg)
+        heuristica.finalizar([c], videos, cfg, outros=cortes + extras)
         c.update(padrao, id=f"S{len(extras) + 1}", aprovado=False, reserva=False, sugestao=True, horario="")
         c.setdefault("sugerido_por", "heuristica")
         _completar(c, videos_cam, trs, cfg, rapido=True)

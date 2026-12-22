@@ -23,6 +23,15 @@ from . import config, midia
 LARGURA = 960
 PROPORCAO = (2.0, 6.2)        # largura / altura do retângulo da placa (Mercosul 40x13 cm ≈ 3,1)
 LARG_FRAC = (0.025, 0.40)     # largura da placa em fração do quadro
+ALT_FRAC = 0.12               # altura máxima (fração do quadro): acima disso é quase sempre texto de tela
+# 1.7.4 (crítico visual): em 960 px a busca só junta as letras de placa de até ~12-16% da largura do quadro (~300 px em
+# 1080p deitado, ~160-200 em pé). A placa que já começa GRANDE na tela (parado atrás de um carro, o próprio carro em close)
+# nunca era achada e saía nítida. A mesma busca roda também na imagem reduzida; ali só vale nota alta (placa de verdade
+# dá 0,93-1,00): é o que segura o texto de celular, letreiro e afins
+ESCALAS_GRANDE = (1 / 2, 1 / 3, 1 / 5, 1 / 8)
+GRANDE_FRAC = (0.85, 0.30)    # largura e altura máximas da placa nessas escalas
+NOTA_GRANDE = 0.90
+NOTA_GRANDE_MAX = 0.96        # uma leitura sozinha não basta (montar_trilhas, `solo`): placa grande aparece em várias seguidas
 LETRAS = (5, 9)               # Mercosul e a antiga têm 7 caracteres; folga para hífen/sujeira
 NOTA_MIN = 0.45
 ANTES_DEPOIS = 1.75           # 1.4.1: a placa é borrada 1,75 s antes da 1ª detecção e depois da última (do 1º quadro)
@@ -131,8 +140,71 @@ def _letras(cv2, roi: np.ndarray) -> tuple[int, float]:
 def detectar_quadro(img: np.ndarray) -> list:
     """Placas prováveis num quadro BGR: [(x, y, w, h, nota)] em pixels do quadro."""
     cv2 = _cv()
-    H, W = img.shape[:2]
     cinza = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img
+    finais = _procurar(cinza, LARG_FRAC[1], ALT_FRAC)[:4]
+    # 1.7.4 (crítico visual): placa grande, perto da câmera: ver ESCALAS_GRANDE
+    grandes = []
+    for esc in ESCALAS_GRANDE:
+        for x, y, w, h, nota in _procurar(cv2.resize(cinza, None, fx=esc, fy=esc, interpolation=cv2.INTER_AREA), *GRANDE_FRAC):
+            a = (x / esc, y / esc, w / esc, h / esc, min(nota, NOTA_GRANDE_MAX))
+            if nota >= NOTA_GRANDE and _tem_moldura(cinza, a):
+                grandes.append(a)
+    for a in sorted(grandes, key=lambda a: -a[4]):
+        k = next((k for k, b in enumerate(finais) if _iou(a, b) >= 0.3 or _dentro(b, a) >= 0.7), None)
+        if k is None:
+            finais.append(a)
+        elif a[2] >= 1.1 * finais[k][2]:         # a busca normal achou só parte das letras: fica a caixa que cobre tudo
+            b = finais[k]
+            x0, y0 = min(a[0], b[0]), min(a[1], b[1])
+            x1, y1 = max(a[0] + a[2], b[0] + b[2]), max(a[1] + a[3], b[1] + b[3])
+            finais[k] = (x0, y0, x1 - x0, y1 - y0, max(a[4], b[4]))
+    return finais[:6]
+
+
+def _tem_moldura(cinza: np.ndarray, caixa: tuple) -> bool:
+    """O fundo claro acaba logo em volta das letras, nos 4 lados (a faixa azul, a moldura preta ou a lataria)? Separa a
+    placa grande do texto grande: o "R$ 214,80" da tela do celular está no meio de um fundo claro que continua."""
+    H, W = cinza.shape[:2]
+    x, y, w, h = (int(round(v)) for v in caixa[:4])
+    x0, y0, x1, y1 = max(x, 0), max(y, 0), min(x + w, W), min(y + h, H)
+    if x1 - x0 < 20 or y1 - y0 < 8:
+        return False
+    limite = float(np.percentile(cinza[y0:y1, x0:x1], 75)) - 35
+    dx, dy = int(0.3 * w), int(1.1 * h)
+    mx, my = (x1 - x0) // 8, (y1 - y0) // 5            # o miolo de cada lado: a placa torta e a curva do canto não atrapalham
+    fx, fy = (x1 - x0) // 19, (y1 - y0) // 8           # a margem que a caixa já tem em volta das letras (ver _procurar)
+    lados = (cinza[max(y0 - dy, 0):y0 + fy, x0 + mx:x1 - mx], cinza[y1 - fy:y1 + dy, x0 + mx:x1 - mx],
+             cinza[y0 + my:y1 - my, max(x0 - dx, 0):x0 + fx].T, cinza[y0 + my:y1 - my, x1 - fx:x1 + dx].T)
+    for k, lado in enumerate(lados):
+        encosta = (y0 <= 1, y1 >= H - 1, x0 <= 1, x1 >= W - 1)[k]          # a placa sai pela borda do quadro
+        if not encosta and (lado.size == 0 or float(np.median(lado, axis=1).min()) > limite):
+            return False
+    return True
+
+
+def letras_de_placa(cinza: np.ndarray, caixa: tuple) -> bool:
+    """1.7.4: a `caixa` (x, y, w, h em px, a placa inteira) tem de 5 a 9 letras escuras alinhadas em fundo claro? Confirma a
+    placa GRANDE do detector melhor (placas_ia.GRANDE), que também aponta botão e letreiro de tela."""
+    cv2 = _cv()
+    H, W = cinza.shape[:2]
+    x, y, w, h = caixa[:4]
+    x0, y0, x1, y1 = (int(v) for v in (max(x - 0.06 * w, 0), max(y - 0.1 * h, 0), min(x + 1.06 * w, W), min(y + 1.1 * h, H)))
+    if x1 - x0 < 40 or y1 - y0 < 12:
+        return False
+    rec = cinza[y0:y1, x0:x1]
+    for larg in (110, 140, 180):              # a busca junta as letras quando a placa tem ~100 a 200 px
+        esc = larg / max(w, 1.0)
+        p = rec if esc >= 1 else cv2.resize(rec, None, fx=esc, fy=esc, interpolation=cv2.INTER_AREA)
+        if any(a[2] >= 0.55 * min(esc, 1.0) * w for a in _procurar(p, 1.0, 1.0)):
+            return True
+    return False
+
+
+def _procurar(cinza: np.ndarray, larg_max: float, alt_max: float) -> list:
+    """A busca numa imagem cinza (ver o começo do arquivo), da nota maior para a menor, sem caixas repetidas. `larg_max` e
+    `alt_max`: tamanho máximo da placa em fração do quadro."""
+    cv2 = _cv()
+    H, W = cinza.shape[:2]
     k_bh = cv2.getStructuringElement(cv2.MORPH_RECT, (max(W // 70, 9), max(W // 200, 3)))
     bh = cv2.morphologyEx(cinza, cv2.MORPH_BLACKHAT, k_bh)
     gx = np.absolute(cv2.Sobel(bh, cv2.CV_32F, 1, 0, ksize=-1))
@@ -149,7 +221,7 @@ def detectar_quadro(img: np.ndarray) -> list:
     achados = []
     for c in contornos:
         x, y, w, h = cv2.boundingRect(c)
-        if h < 10 or not (LARG_FRAC[0] * W <= w <= LARG_FRAC[1] * W) or h > 0.12 * H:   # alta demais: texto de tela
+        if h < 10 or not (LARG_FRAC[0] * W <= w <= larg_max * W) or h > alt_max * H:    # alta demais: texto de tela
             continue
         if not (PROPORCAO[0] <= w / h <= PROPORCAO[1]):
             continue
@@ -159,8 +231,7 @@ def detectar_quadro(img: np.ndarray) -> list:
         roi = cinza[y0:y1, x0:x1]
         if roi.size == 0:
             continue
-        claro = float(np.percentile(roi, 75))
-        escuro = float(np.percentile(roi, 10))
+        claro, escuro = (float(v) for v in np.percentile(roi, (75, 10)))
         if claro < 110 or claro - escuro < 45:        # placa tem fundo claro e letra bem escura
             continue
         n, reg = _letras(cv2, roi)
@@ -175,7 +246,14 @@ def detectar_quadro(img: np.ndarray) -> list:
     for a in achados:
         if all(_iou(a, b) < 0.3 for b in finais):
             finais.append(a)
-    return finais[:4]
+    return finais
+
+
+def _dentro(a, b) -> float:
+    """Quanto da caixa `a` está dentro da `b` (0 a 1)."""
+    iw = max(0.0, min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0]))
+    ih = max(0.0, min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1]))
+    return iw * ih / max(a[2] * a[3], 1e-6)
 
 
 def _iou(a, b) -> float:
@@ -751,8 +829,8 @@ def detector_em_uso() -> str:
 
 
 # 1.7.4: versão do cache de placas (CACHE/placas/<chave>.v<N>.json). Subir quando a busca muda (o cache antigo vira
-# sobra e é apagado por limpar_caches_antigos).
-VERSAO_CACHE = 9
+# sobra e é apagado por limpar_caches_antigos). 10: a placa grande, perto da câmera, também é procurada.
+VERSAO_CACHE = 10
 SOBRA_DIAS = 30.0             # cache SEM versão no nome (1.7.3 e antes): apagado se ninguém usou há 30 dias (no
                               # Windows a data do último acesso costuma não ser atualizada: 7 dias era pouco)
 _NOME_CACHE = None
@@ -763,8 +841,7 @@ def limpar_caches_antigos(agora: float | None = None, maximo: int = 5000) -> int
     que ficava no disco para sempre). Só mexe em CACHE/placas, só em arquivo comum com o nome exato do cache
     (<20 hex>[.v<N>].json; nada de pasta, atalho ou outro arquivo), e:
     - com versão no nome diferente da atual: apaga;
-    - sem versão no nome (1.7.3 e antes; o da 1.7.3 ainda vale e passa para o nome novo quando é usado): apaga só se
-      ninguém usou há SOBRA_DIAS dias (no pior caso a placa é procurada de novo).
+    - sem versão no nome (1.7.3 e antes): apaga só se ninguém usou há SOBRA_DIAS dias (serve a quem voltar de versão).
     Nunca falha (erro = deixa o arquivo). Devolve quantos apagou."""
     import re   # noqa: PLC0415
     import stat as st_   # noqa: PLC0415
@@ -820,17 +897,6 @@ def placas_do_trecho(caminho: str, inicio: float, fim: float, passo: float | Non
     arq = pasta / f"{chave}.v{VERSAO_CACHE}.json"
     try:
         return json.loads(arq.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        pass
-    # 1.7.4: cache da 1.7.3 (mesma versão, nome sem a versão): passa para o nome novo e vale igual
-    antigo = pasta / f"{chave}.json"
-    try:
-        res_ant = json.loads(antigo.read_text(encoding="utf-8"))
-        try:
-            os.replace(antigo, arq)
-        except OSError:
-            pass
-        return res_ant
     except (OSError, ValueError):
         pass
     lido = {"inf": inf}
