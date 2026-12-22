@@ -571,7 +571,7 @@ def test_aqui_nao_em_outro_lugar_leva_o_item(proj):
     pr = _depois(proj, OI)
     _, r, resp = roda(pr, "na verdade, em 1:25", [op("texto.mudar", quando=em("tempo", tempo="T1"), do_pedido="em 1:25")])
     assert r.ops == [{"op": "texto.mudar", "id": r.ops[0]["id"], "video": "V1", "inicio": 85.0, "fim": 87.5}]
-    assert resp["linhas"] == ["Mudar texto “OI” em 1:25"]                       # sem alvo: o último mexido
+    assert resp["linhas"] == ["Levar texto “OI” de 0:22 para 1:25"]                       # sem alvo: o último mexido
     # "quando" só apontando para onde o item já está não o arrasta
     _, r, _ = roda(pr, "aumenta o OI", [op("texto.mudar", quando=em("fala", "F3", "o cara do posto"), alvo="I4",
                                              tamanho="maior", do_pedido="aumenta o OI")])
@@ -583,13 +583,16 @@ def test_aqui_nao_em_outro_lugar_leva_o_item(proj):
 def test_mais_da_legenda_segue_a_conversa(proj):
     pr = _depois(proj, BAIXA)
     _, r, _ = roda(pr, "Mais", [op("regra.definir", opcao="legenda.altura=baixo", do_pedido="Mais")])
-    assert r.ops[0]["valor"] == 75 and not r.avisos                            # 70 -> 80, no limite de 75
+    assert r.ops[0]["valor"] == 75 and not r.avisos                            # 70 -> 80, segura em 75
+    pr = _depois(pr, ("mais", [r.ops[0]], ""))
+    _, r, _ = roda(pr, "Mais", [op("regra.definir", opcao="legenda.altura=bem embaixo", do_pedido="Mais")])
+    assert r.ops[0]["valor"] == 80 and "TikTok" in r.avisos[0]                 # daí desce de 5 em 5, avisando
 
 
 # ---------------------------------------------------------------- aparência, duração e velocidade
 @pytest.mark.parametrize("opcao, antes, fica", [
     ("cima", 68, 58), ("baixo", 60, 70), ("bem em cima", 68, 25), ("bem no alto", 68, 25), ("bem embaixo", 40, 75),
-    ("meio", 68, 50), ("mais para cima", 68, 58), ("90", 68, None), ("baixo", 75, None), ("esquerda", 68, None)])
+    ("meio", 68, 50), ("mais para cima", 68, 58), ("90", 68, None), ("baixo", 75, 80), ("bem embaixo", 80, 85), ("baixo", 85, None), ("cima", 12, None), ("esquerda", 68, None)])
 def test_altura_da_legenda_e_lado_nao_numero(proj, opcao, antes, fica):
     pr = _depois(proj, ("x", [{"op": "regra.definir", "chave": "legenda.altura", "valor": antes}], ""))
     e, r, _ = roda(pr, "muda a legenda", [op("regra.definir", opcao=f"legenda.altura={opcao}", do_pedido="muda a legenda")])
@@ -731,3 +734,45 @@ def test_o_que_nao_deu_e_a_pergunta_aparecem_juntos(proj):
                                                               do_pedido="META BATIDA rosa")], mais={**dois, "atalho": "musica"})[2]
     assert r["tipo"] == "confirmar" and len(r["avisos"]) == 3 and "também perguntou" in r["avisos"][1]
     assert [b["id"] for b in r["botoes"]] == ["aplicar", "nao", "musica"]
+
+
+# ---------------------------------------------------------------- o cartão diz a troca inteira
+def test_cartao_diz_o_que_sai_e_o_que_entra(proj):
+    proj[0]["itens"][2].update(origem="meme", ref="g1", nome="Grilo")
+    _, r, resp = roda(proj, "tira o grilo e bota uma risada no lugar", [op("midia.mudar", alvo="I3", etiqueta="risada",
+                                                                             do_pedido="bota uma risada no lugar")])
+    assert r.ops[0]["ref"] == "r1" and resp["linhas"] == ["Trocar “Grilo” por “Risada do tio” em 0:30"]
+    assert "Trocar “Grilo” por “Risada do tio”" in resp["resumo"]
+    fogo = {"op": "midia.inserir", "video": "V1", "inicio": 22.4, "origem": "emoji", "ref": "fogo", "midia": "imagem", "nome": "fogo"}
+    pr = _depois(proj, ("emoji de fogo", [fogo], ""))
+    linhas = roda(pr, "muda pra um emoji de olhos maior", [op("midia.mudar", etiqueta="olhos", tamanho="maior",
+                                                               do_pedido="emoji de olhos")])[2]["linhas"]
+    assert linhas == ["Trocar “fogo” por “Olhos” (maior) em 0:22"]
+    linhas = roda(proj, "troca META BATIDA por DIA 31", [op("texto.mudar", alvo="I1", texto="DIA 31", cor="rosa",
+                                                           do_pedido="troca META BATIDA por DIA 31")])[2]["linhas"]
+    assert linhas == ["Trocar texto “META BATIDA” por “DIA 31” (cor rosa) em 0:12"]
+    linhas = roda(proj, "põe o zoom em 1:25", [op("efeito.mudar", alvo="I2", quando=em("tempo", tempo="T1"),
+                                                  do_pedido="põe o zoom em 1:25")])[2]["linhas"]
+    assert linhas == ["Levar zoom de 0:22 para 1:25"]
+
+
+@pytest.mark.parametrize("pedido, campos, muda", [
+    ("um pouco maior", {"opcao": "mais"}, {"pos": {"modo": "auto", "larg_pct": 46.0}}),
+    ("mais", {"opcao": "mais"}, {"pos": {"modo": "auto", "larg_pct": 52.0}}),
+    ("menor", {"opcao": "menos"}, {"pos": {"modo": "auto", "larg_pct": 28.0}}),
+    ("um pouco maior", {"tamanho": "um pouco maior"}, {"pos": {"modo": "auto", "larg_pct": 46.0}})])
+def test_maior_num_emoji_e_tamanho_nunca_volume(proj, pedido, campos, muda):
+    fogo = {"op": "midia.inserir", "video": "V1", "inicio": 22.4, "origem": "emoji", "ref": "fogo", "midia": "imagem", "nome": "Fogo"}
+    pr = _depois(proj, ("emoji de fogo", [fogo], ""))
+    _, r, _ = roda(pr, pedido, [op("midia.mudar", do_pedido=pedido, **campos)])
+    assert {k: v for k, v in r.ops[0].items() if k not in ("op", "id")} == muda
+
+
+def test_volume_em_imagem_vira_pergunta(proj):
+    fogo = {"op": "midia.inserir", "video": "V1", "inicio": 22.4, "origem": "emoji", "ref": "fogo", "midia": "imagem", "nome": "Fogo"}
+    pr = _depois(proj, ("emoji de fogo", [fogo], ""))
+    for ped, opc in (("aumenta o som dele", "mais"), ("deixa mudo", "mudo")):
+        resp = roda(pr, ped, [op("midia.mudar", opcao=opc, do_pedido=ped)])[2]
+        assert resp["tipo"] == "completar" and resp["pergunta"] == "“Fogo” não tem som. Quer mudar o tamanho?"
+    _, r, _ = roda(proj, "um pouco maior", [op("midia.mudar", alvo="I3", tamanho="maior", do_pedido="um pouco maior")])
+    assert r.ops[0]["volume_db"] == 4                                           # num som, "maior" é mais alto

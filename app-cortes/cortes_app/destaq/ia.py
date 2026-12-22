@@ -111,7 +111,8 @@ Operações e o campo "opcao":
 - efeito.mudar (alvo; opcao: suave, media, forte, lento ou rapido; valor como acima, ou "mais forte", "mais rapido"…)
 - meme.inserir e som.inserir (etiqueta: uma da lista "etiquetas"; som.inserir também: {', '.join(_acervo.SONS_APP)})
 - emoji.inserir (etiqueta: {', '.join(_acervo.EMOJIS)})
-- midia.mudar (alvo: meme, som ou emoji; opcao: mais, menos ou mudo é o volume; etiqueta: troca por outro)
+- midia.mudar (alvo: meme, som ou emoji; opcao: mais, menos ou mudo é o volume;
+  etiqueta: troca por outro). Emoji e imagem não têm som: "maior", "mais" e "menor" neles vão em tamanho
 - item.apagar (alvo). Para mudar um item de lugar: o "mudar" dele com "quando" novo, ou valor "mais cedo"/"mais tarde".
   Não preencha "quando" num "mudar" se ele fica onde está.
 - trecho.cortar (tira do vídeo, de quando até ate) · trecho.devolver (traz de volta) · fala.riscar (tira só as palavras)
@@ -216,6 +217,9 @@ def _nova_pos(v, agora: dict | None = None) -> dict:
     return {"modo": direto}
 
 
+ALTURA_MAX = 85      # 75 é o fim da área segura do app (1440 de 1920): passa dela só quem insiste, com aviso
+
+
 def _altura_da_legenda(v, agora: float) -> int:
     """legenda.altura conta de CIMA (68 = normal): a IA diz o lado e o app faz a conta a partir do valor de agora."""
     vert, _, jeito = _lugar(v)
@@ -225,6 +229,8 @@ def _altura_da_legenda(v, agora: float) -> int:
     if vert and jeito == "bem":
         novo = min(25, novo) if vert < 0 else max(75, novo)
     novo = int(min(75, max(12, novo)))
+    if vert > 0 and agora >= 75:                          # "mais", já embaixo: segue descendo de pouco em pouco
+        novo = int(min(ALTURA_MAX, agora + 5))
     if vert and (novo - agora) * vert <= 0:
         raise _Recusa(f"a legenda já está no lugar mais {'alto' if vert < 0 else 'baixo'}")
     return novo
@@ -766,8 +772,8 @@ class _Validador:
 
     def linha(self, op: dict) -> str:
         """Uma linha do cartão: o que VAI mudar (ainda não mudou), onde, e até onde."""
-        t = _vai(_ops.frase(op, self.agora)) + _detalhe(op, _ops.item(self.agora, op.get("id") or "") or {})
-        nome = op["op"]
+        nome, it = op["op"], _ops.item(self.agora, op.get("id") or "") or {}
+        t = self.troca(op, it) or _vai(_ops.frase(op, self.agora)) + _detalhe(op, it)
         if nome == "legenda.trocar" and op.get("todas"):
             return t + f" em todas as vezes ({len(_ocorrencias(self.ctx, op['de']))})"
         if nome in ("regra.definir", "pausas.definir"):
@@ -780,9 +786,27 @@ class _Validador:
         if nome in ("trecho.devolver", "item.apagar", "musica.apagar") or f is None:
             return t
         a, b = f
+        if t.endswith(" para"):
+            return f"{t} {_ops.relogio(a)}"
         if b - a < 5 and nome not in _POR_FAIXA:
             return f"{t} em {_ops.relogio(a)}"
         return f"{t} de {_ops.relogio(a)} a {_ops.relogio(b)}" + (" (o vídeo inteiro)" if self.tudo(b - a) else "")
+
+    def troca(self, op: dict, it: dict) -> str:
+        """"Trocar “Grilo” por “Risada”", "Levar texto “OI” de 0:22 para": o cartão diz o que sai e o que entra. O tempo
+        de chegada quem escreve é `linha`. "" = não é troca nem mudança de lugar."""
+        if op["op"] not in ("texto.mudar", "midia.mudar", "efeito.mudar"):
+            return ""
+        velho = _ops.frase({"op": "item.apagar", "id": it.get("id")}, self.agora).partition(" ")[2]
+        texto = op.get("texto") if op["op"] == "texto.mudar" and op.get("texto") != it.get("texto") else None
+        midia = "ref" in op and (op["ref"], op.get("origem")) != (it.get("ref"), it.get("origem"))
+        muda = {k: v for k, v in op.items() if k != "fim"} if midia else op      # a duração vem com o arquivo novo
+        if texto or midia:
+            novo = _ops._curto(texto or op.get("nome") or ("outro som" if op.get("midia") == "som" else "outra imagem"))
+            return f"Trocar {velho} por “{novo}”{_detalhe(muda, it)}"
+        saiu = "inicio" in op and (op.get("video") != it.get("video") or abs(op["inicio"] - it["inicio"]) > 0.05)
+        de = self.quando(it["video"], it["inicio"]) if saiu else None
+        return f"Levar {velho}{_detalhe(op, it)} de {_ops.relogio(de)} para" if de is not None else ""
 
     def regra_atual(self, chave: str) -> float:
         v = next((r.get("valor") for r in self.agora.get("regras") or [] if r.get("chave") == chave), None)
@@ -1010,6 +1034,7 @@ class _Validador:
             op.update({"estado": "pronto", **campos})
             if dur:
                 op["fim"] = round(float(it.get("inicio") or 0) + dur, 3)
+        o, opc = self._volume_ou_tamanho(o, it, opc)
         if opc == "mudo":
             op["mudo"] = True
         elif opc in ("mais", "menos"):
@@ -1020,6 +1045,22 @@ class _Validador:
         if len(op) == 2:
             raise _Recusa("a IA não disse o que mudar no meme")
         return [op]
+
+    def _volume_ou_tamanho(self, o: dict, it: dict, opc: str) -> tuple:
+        """"um pouco maior" num emoji é tamanho, num som é volume. Imagem não tem som: pergunta em vez de fingir."""
+        tam, pouco = str(o.get("tamanho") or "").strip(), "um pouco " if "pouco" in self.ped else ""
+        if it.get("midia") == "som":
+            if tam and not opc:
+                opc = "menos" if re.search(r"menor|menos|pequen|dimin", _norm(tam)) else "mais"
+            return dict(o, tamanho="", posicao=""), opc
+        fala_de_som = re.search(r"\bsom\b|volume|\balt[oa]\b|\bbaix[oa]\b|barulh|audio|\bmud[oa]\b", self.ped)
+        fala_de_tamanho = re.search(r"\bmaior|\bmenor|grande|pequen|tamanho", self.ped)
+        if it.get("midia") == "imagem" and (opc == "mudo" or opc and fala_de_som and not fala_de_tamanho):
+            self.r.pergunta = f"“{_ops._curto(it.get('nome') or 'Essa imagem')}” não tem som. Quer mudar o tamanho?"
+            raise _Recusa("imagem não tem som")
+        if opc in ("mais", "menos") and (it.get("midia") == "imagem" or fala_de_tamanho):
+            return dict(o, tamanho=tam or pouco + {"mais": "maior", "menos": "menor"}[opc]), ""
+        return o, opc
 
     def item_apagar(self, o: dict, avisos: list) -> list:
         it = self.item(o)
@@ -1144,6 +1185,8 @@ class _Validador:
             raise _Recusa("isso a IA não pode mudar")
         if chave == "legenda.altura":
             v = _altura_da_legenda(valor, self.regra_atual(chave))
+            if v > 75:
+                avisos.append("Tão embaixo assim, os botões do TikTok e do Reels podem cobrir a legenda.")
         elif chave == "legenda.tamanho":
             v = _tamanho(valor, self.regra_atual(chave), (10, 20, 40), (40, 200))
         else:
@@ -1344,7 +1387,7 @@ def validar(resp, envio: Envio, proj: dict, buscar_acervo=None) -> Resultado:
         if marca not in vistas:                           # a mesma coisa duas vezes conta uma
             vistas.add(marca)
             _uma(v, o)
-    r.pergunta = _frase_curta(resp.get("pergunta"), envio)
+    r.pergunta = _frase_curta(resp.get("pergunta"), envio) or r.pergunta
     r.nao_deu = _frase_curta(resp.get("nao_deu"), envio)
     r.atalho = resp.get("atalho") if resp.get("atalho") in list(ATALHOS) else ""
     r.ordem = _frase_da_ordem(resp.get("ordem"), proj)
