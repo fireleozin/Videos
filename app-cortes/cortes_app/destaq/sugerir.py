@@ -20,6 +20,7 @@ TETO = 30                  # nunca mais que isso, nem em 90 min: revisar 30 linh
 BLOCO_S = 300.0            # as ideias se espalham: cada 5 min tem a sua cota
 INICIO_S = {"zoom": 3.0, "texto": 3.0, "meme": 6.5, "comentario": 6.5}     # o gancho fica livre
 FIM_S = 2.0
+NOTICIA_S = 4.0            # "entrou 420... sobrou 350": dois valores que são notícia podem vir em seguida
 ENTRE_S = 6.0              # entre o começo de duas ideias quaisquer
 MESMO_S = {"zoom": 20.0, "texto": 15.0, "meme": 45.0, "comentario": 60.0}
 JANELA_S, POR_JANELA = 30.0, 3
@@ -32,8 +33,8 @@ PESSOAL = "pessoal"
 # o que combina com cada tipo de canal; "" = canal vazio ou desconhecido (neutro)
 PERFIS = {
     "": {"meme"},
-    "vlog": {"meme", "comentario"},
-    "motorista": {"meme", "comentario", "corrida"},
+    "vlog": {"meme", "comentario", "hora"},
+    "motorista": {"meme", "comentario", "corrida", "hora"},
     "games": {"meme", "comentario"},
     "podcast": set(), "receitas": set(), "fitness": set(),
 }
@@ -42,39 +43,64 @@ PERFIS = {
 # (frase, tipo). Só o que quase sempre é reação de verdade.
 REACOES = {
     "choque": ["caraca", "caramba", "meu deus", "meu deus do ceu", "eita", "nossa senhora", "mano do ceu",
-               "gente do ceu", "ce e louco",
-               "voce e louco", "ce ta louco", "voce ta louco", "nao acredito", "inacreditavel",
-               "surreal", "pelo amor de deus", "que susto", "olha isso"],
+               "gente do ceu", "ce e louco", "voce e louco", "ce ta louco", "voce ta louco", "nao acredito",
+               "inacreditavel", "surreal", "pelo amor de deus", "que susto", "olha isso"],
     "fail": ["deu ruim", "deu tudo errado", "errei", "errei tudo", "vacilei", "fiz besteira", "ferrou", "putz",
              "me ferrei", "travou tudo"],
     "vergonha": ["que vergonha", "passei vergonha", "que mico", "paguei mico"],
     "raiva": ["que raiva", "que odio", "nao aguento mais", "palhacada"],
+    "risada": ["ri demais", "ri muito", "comecei a rir", "chorei de rir", "morri de rir", "rachei de rir",
+               "nao parava de rir", "nao consigo parar de rir"],
+    "chamada": ["deixa eu contar", "deixa eu te contar", "deixa eu mostrar", "vou contar uma coisa", "presta atencao",
+                "escuta essa", "olha so", "se liga"],
     "vitoria": ["bati a meta", "batemos a meta", "consegui", "conseguimos", "deu certo", "ganhei", "ganhamos"],
 }
 # estas só valem sozinhas na frase ("consegui!", nunca "consegui dormir")
 SOZINHAS = {"consegui", "conseguimos", "deu certo", "ganhei", "ganhamos", "errei", "olha isso"}
-SO_ZOOM = {"olha isso"}
+SO_ZOOM = {"olha isso", *REACOES["chamada"]}
 VOCATIVO = {"mano", "cara", "gente", "galera", "familia", "velho", "moleque"}
 # estas são leves por natureza. As outras ("meu Deus", "que ódio", "deu ruim") servem para graça e para desgraça: sem
 # um sinal de graça por perto (ou canal de jogos), ganham no máximo o zoom. Lista de assunto sério nunca é completa.
 LEVES = {"que mico", "paguei mico", "passei vergonha", "errei", "errei tudo", "vacilei", "fiz besteira", "bati a meta",
-         "batemos a meta", "consegui", "conseguimos", "deu certo", "ganhei", "ganhamos", "travou tudo"}
-GRACA = re.compile(r"^(ri|rir|rindo|rimos|riu|risadas?|risos?|engracad\w*|k{2,}|(ha){2,}h?|(he){2,}|mico|zoando|zoeira|"
-                   r"brincando|brincadeira|pegadinha|piada|palhac\w+|bobeira|besteira|sorvete|festa|churrasco|gol)$")
+         "batemos a meta", "consegui", "conseguimos", "deu certo", "ganhei", "ganhamos", "travou tudo",
+         *REACOES["risada"]}
+GRACA = re.compile(r"^(ri|rir|rindo|rimos|riu|riram|risadas?|risos?|engracad\w*|k{2,}|(ha){2,}h?|(he){2,}|mico|zoeira|"
+                   r"pegadinha)$")          # só riso de verdade: festa, gol e sorvete não dizem se é graça
 GRACA_S = 12.0
 NEGA = {"nao", "nunca", "se", "quase", "sem", "nem", "quando"}
 MOTIVO = {"choque": "reagiu com surpresa", "fail": "contou que deu errado", "vergonha": "passou vergonha",
-          "raiva": "ficou com raiva", "vitoria": "comemorou"}
+          "raiva": "ficou com raiva", "vitoria": "comemorou", "risada": "deu risada",
+          "chamada": "chamou a atenção"}
 MOLDES = {
     "choque": ["Sério isso?", "Como assim?"], "fail": ["Quem nunca?", "Acontece..."],
     "vergonha": ["Quem nunca?", "Faz parte"], "raiva": ["Paciência..."], "vitoria": ["Mereceu!", "Isso aí!"],
+    "risada": ["Rindo até agora"],
 }
 # Assunto sério por perto: nada de brincadeira, de valor ou número pulando na tela, nem de zoom na reação. Procura no
 # texto sem acento, com "|" entre as frases. Primeiro saem as expressões inocentes; na dúvida, conta como sério.
 _GENTE = (r"(?:pai|mae|avo|vo|irmao|irma|filh[oa]s?|ti[oa]|prim[oa]|amig[oa]|marido|esposa|mulher|"
           r"namorad[oa]|cachorr[oa]|gat[oa]|sogr[oa]|espos[oa]|bebe|vizinh[oa]|colega|sobrinh[oa]|net[oa]|"
           r"familia|crianca|menin[oa])")
+_COISA_RUIM = r"(?:drog\w*|crack|cocaina|bebida|alcool|apostas?|bets?|remedios?|pornografia|cigarro)"
+_CLIENTE = (r"(?:passageir[oa]s?|clientes?|moc[oa]s?|senhor[a]?|enfermeir[oa]s?|medic[oa]s?|advogad[oa]s?|"
+            r"casal|gente|galera)")
+_LUGAR = r"(?:hospita\w+(?: d[aeo]s? \w+)?|delegacia|upa|pronto socorro|cemiterio|presidio|clinica|funeraria)"
 INOCENTE = re.compile(r"\b(?:" + "|".join([
+    # hospital e delegacia como endereço de corrida; com parente, "correndo" ou "mal" na frase, continua sério
+    r"(?:levei|deixei|peguei|busquei|levar|deixar|pegar|buscar|levando) (?:(?:um|uma|o|a|os|as|esse|essa|outro|"
+    r"outra) )?" + _CLIENTE + r" (?:n[oa]|pr[oa]|a[o]?|para [oa]|la n[oa]|em frente (?:a[o]?|d[oa])) " + _LUGAR,
+    r"(?:em frente|na porta|do lado|na frente|perto|ao lado) (?:a[o]?|d[oa]) " + _LUGAR,
+    r"(?:pass(?:ei|ar|o|ando)|corrida|viagem|pegar passageiro|peguei passageiro|destino|parei) (?:n[oa]|pr[oa]|"
+    r"pel[oa]|a[o]|para [oa]) " + _LUGAR,
+    r"viciad[oa]s? (?:em|n(?:o|a|isso|ess[ea]|est[ea])) (?!" + _COISA_RUIM + r")\w+",
+    r"(?:transito|calor|fila|preco|frio|sol|dor nas costas|sono|cheiro|delicia) de matar",
+    r"(?:to|tou|estou|cheguei|fiquei|ando|acordei|ficamos|tamo|sai) (?:todo |toda |meio |"
+    r"quase )?mort[oa]s?(?! por dentro)",
+    r"(?:gelad\w+|fri[oa]|quente|calor|susto|vergonha|sono)[^|]{0,30} (?:quase )?morri",
+    r"quase morri(?= (?:de|com))", r"cabelo[^|]{0,20} (?:tragedia|desastre)",
+    r"(?:cachorr[oa]|gat[oa]|gaivota|pombo|macac[oa]|passarinho) (?:\w+ )?roubou", r"mata(?:r|mos|ram)? a massa",
+    r"mat(?:ou|ei|ar|amos) (?:a|essa|minha) ideia", r"(?:uma|e) guerra (?:todo|pra|para)",
+    r"(?:chuva|vento|mar|onda) levou tudo(?= [^|]*(?:barraca|guarda|chapeu|cadeira|chinelo))",
     r"(?:quase )?(?:morr\w+|mort[oa]s?) d[eo] (?:rir|fome|sono|calor|frio|vergonha|medo|saudades?|vontade|cansaco|"
     r"sede|amor(?:es)?|tedio|inveja|raiva|cansad[oa]|coracao|tanto rir|preguica|ciumes|curiosidade)",
     r"(?:bateria|motor|celular|internet|assunto|carro|moto|notebook|planta|wifi) (?:ja )?(?:morreu|morto|morta)",
@@ -103,11 +129,13 @@ INOCENTE = re.compile(r"\b(?:" + "|".join([
     r"(?:perdi|perdeu) (?:o|a|meu) (?:chinelo|onibus|chave|hora|jogo|partida|aposta|voo)",
     r"apanh\w+ (?:do jogo|pra|para|dessa|desse|da) \w+", r"(?:live|festa|jogo|chat|pista|churrasco) pegou fogo",
 ]) + r")\b")
-# em canal de jogos isto é só a partida; o resto da lista (parente, doença, luto...) vale igual
+# em canal de jogos isto é só a partida, a não ser que a frase fale de parente ou do canal; o resto da lista (doença,
+# luto...) vale igual
 SERIO_ACAO = [
     r"tiros", r"tiroteio\w*", r"(?:um|deu|leve[iu]|levou|tom(?:ei|ou)|teve|de|a) tiro", r"bala(?: perdida|zio|co)",
     r"balead\w+", r"(?:uma|a|com|de|na) armas?", r"armad[oa]s?", r"revolver\w*", r"pistola", r"fuzil", r"esfaque\w+",
-    r"facadas?", r"(?:com|puxou|sacou|apont\w+|mostrou) (?:uma |a )?faca", r"cano na", r"na minha cabeca",
+    r"facadas?", r"(?:com|puxou|sacou|apont\w+|mostrou) (?:uma |a )?faca", r"cano (?:na|em)",
+    r"encost\w+ (?:o |um )?cano", r"coronhada", r"facao", r"paulada", r"pedrada", r"linch\w+", r"na minha cabeca",
     r"faca (?:na mao|no pescoco|na barriga)", r"mata(?:r|ram)", r"matou", r"morr(?:eu|er|eram|endo|ia|ido|e|em)",
     r"mort(?:e|es|o|os|a|as)", r"execut(?:ado|aram|ou)", r"assassin\w+", r"homicid\w+",
     r"corpos? (?:na|no|em|estendid\w|cai\w+|mort\w|jogad\w|ali|la)", r"cadaver\w*", r"defunt\w+", r"sangue",
@@ -115,27 +143,35 @@ SERIO_ACAO = [
     r"roubou (?:o|a|meu|minha|tudo)", r"furt\w+", r"ladr(?:ao|oes)", r"bandid\w+", r"assalt\w+", r"refe(?:m|ns)",
     r"bomba (?:explod\w+|caseira)", r"explosao", r"granada",
     r"(?:foi|ta|esta|ficou|fui|foram|levad[oa]|estava|tava) pres[oa]s?", r"prenderam", r"cadeia", r"prisao",
-    r"presidio", r"algem\w+", r"levaram (?:o |a |todo )?(?:meu|minha|nosso|nossa|tudo|dinheiro)", r"me render\w+",
-    r"rendid[oa]s?", r"arromb\w+", r"incendio", r"pegou fogo", r"ferid[oa]s?", r"feriu", r"guerra",
+    r"presidio", r"algem\w+", r"levaram (?:o |a |todo )?(?:moto|carro|celular|meu|minha|nosso|nossa|tudo|dinheiro)",
+    r"me render\w+", r"rendid[oa]s?", r"arromb\w+", r"incendio", r"pegou fogo", r"ferid[oa]s?", r"feriu", r"guerra",
 ]
 SERIO_SEMPRE = [
     # violência, abuso e crime
     r"me bat(?:eu|ia|eram|endo)", r"bat(?:eu|ia|endo|er) (?:em mim|n[oae] (?:\w+ )?" + _GENTE + r")",
     r"apanh(?:ei|ou|ava|ando)", r"espanc\w+", r"agress\w+", r"agredi\w*", r"(?:um|deu|levei|levou) (?:soco|murro)s?",
-    r"tapa na cara", r"bater(?:am|em) n[oae]s? (?:minha |meu |dela |dele )?" + _GENTE,
-    r"pass(?:ou|ava|aram) a mao em", r"tent(?:ou|aram) me", r"intimacao", r"estupr\w+", r"abus\w+",
-    r"coisas? horrive\w+", r"quebra(?:va)? tudo (?:em|dentro de) casa", r"padrasto", r"assedi\w+", r"pedofil\w+",
-    r"molest\w+", r"violen\w+", r"tortur\w+", r"ameac\w+", r"sequestr\w+", r"latrocini\w+", r"feminici\w+",
-    r"perseguid\w+", r"stalker", r"extor\w+", r"golpista", r"cai (?:no|num|em) golpe", r"trafic\w+", r"faccao",
-    r"milicia\w*", r"penitenciaria", r"(?:peg(?:ou|ar)|deu|levou|tomou) \w+ anos (?:de|para|pra)", r"juiz deu",
-    r"delegacia", r"medida protetiva",
+    r"tapa na cara", r"bat(?:eu|ia|er|endo) nel[ae]s?", r"tod[oa] roxo?a?", r"olho roxo", r"surra", r"a forca",
+    r"a mao (?:na|no|em) (?:minha|meu|mim)", r"me (?:agarrou|agarraram|trancou|trancaram|segurou a forca)",
+    r"importun\w+", r"conselho tutelar", r"mexia com (?:ela|ele|mim|a gente)",
+    r"bater(?:am|em) n[oae]s? (?:minha |meu |dela |dele )?" + _GENTE, r"pass(?:ou|ava|aram) a mao em",
+    r"tent(?:ou|aram) me", r"intimacao", r"estupr\w+", r"abus\w+", r"coisas? horrive\w+",
+    r"quebra(?:va)? tudo (?:em|dentro de) casa", r"padrasto", r"assedi\w+", r"pedofil\w+", r"molest\w+", r"violen\w+",
+    r"tortur\w+", r"ameac\w+", r"sequestr\w+", r"latrocini\w+", r"feminici\w+", r"perseguid\w+", r"stalker",
+    r"extor\w+", r"golpista", r"cai (?:no|num|em) golpe", r"trafic\w+", r"faccao", r"milicia\w*", r"penitenciaria",
+    r"(?:peg(?:ou|ar)|deu|levou|tomou) \w+ anos (?:de|para|pra)", r"juiz deu", r"delegacia", r"medida protetiva",
     # doença e saúde
     r"infart\w+", r"enfart\w+", r"avc", r"derrame cerebral", r"(?:um|teve|sofreu) derrame", r"cancer\w*", r"tumor\w*",
     r"leucemia", r"metasta\w+", r"quimio\w*", r"radioterapia", r"hemodialise", r"alzheimer", r"parkinson",
     r"convuls\w+", r"epilep\w+", r"aneurisma", r"(?:em|de|no|do) coma", r"covid", r"pneumonia", r"hiv", r"biopsia",
     r"cirurgi\w+", r"hospita\w+", r"ambulancia", r"samu", r"uti", r"upa", r"respirador", r"entubad\w+", r"intubad\w+",
     r"intern(?:ad[oa]s?|acao|aram|ou)", r"tetraplegic\w+", r"paraplegic\w+", r"amput\w+", r"overdose", r"doencas?",
-    r"doentes?", r"transplante", r"pass(?:ou|ei|ando|ar) mal", r"desmai\w+", r"fratur\w+",
+    r"doentes?", r"transplante", r"pass(?:ou|ei|ando|ar) mal", r"desmai\w+", r"piripaque", r"nao (?:me )?reconhece",
+    r"nao (?:acord|levant|respir)\w+(?: mais)?", r"adoec\w+", r"batimentos?",
+    r"nao (?:tem|tinha|ha) mais (?:o que|nada (?:a|pra|que)) \w+", r"queim\w+ (?:o rosto|a pele|o corpo)",
+    r"sobreviv\w+", r"me cort(?:ava|ei) escondid\w", r"posto de saude", r"emergencia",
+    r"bat\w+ (?:a|com a) (?:cabeca|nuca)", r"desacordad\w+", r"inconsciente", r"reanim\w+", r"ressuscit\w+",
+    r"massagem cardiaca", r"socorr(?:er|ido|ida|eram|ista)", r"resgat\w+", r"bombeiros?", r"doar sangue",
+    r"oncolog\w+", r"paralis\w+", r"vaquinha", r"eletrocut\w+", r"fratur\w+",
     r"quebr(?:ou|ei|aram) (?:a perna|o braco|a costela|a bacia|a coluna|o pescoco)", r"pronto socorro", r"cadeirante",
     r"(?:coracao|rins?|pulmao|figado) \w* ?par(?:ou|aram)", r"no coracao", r"nodulos?", r"malign[oa]s?", r"esperanca",
     r"sem respirar", r"aparelhos", r"nao (?:anda|andou|enxerga|reconhece|fala|mexe) mais", r"sequela\w*",
@@ -145,13 +181,16 @@ SERIO_SEMPRE = [
     r"acidentes?", r"acidentad\w+", r"machuc\w+", r"vitimas?", r"afog\w+", r"enchente", r"desab\w+", r"soterr\w+",
     r"desmoron\w+", r"desaparecid[oa]s?", r"queimaduras?", r"batida feia", r"tomb(?:ou|aram)", r"passou por cima",
     r"caiu d[oa] (?:ponte|predio|laje|telhado|moto|andar)", r"arrastad[oa]s?", r"fatal", r"inunda\w+", r"levou tudo",
-    r"bateu de frente",
+    r"bateu de frente", r"estirad[oa]s?",
+    r"nao (?:consegui|deu(?: tempo)?|deu pra|dava)(?: de| pra)? (?:frear|parar|desviar)",
+    r"embaixo d[oa] (?:carro|onibus|caminhao|moto)", r"(?:entrou|bateu) (?:embaixo|debaixo)",
     # morte e luto
     r"falec\w+", r"velorio\w*", r"enterr(?:o|ei|ar|amos|aram|ou)", r"sepult\w+", r"cemiterio", r"funeral",
     r"funeraria", r"caixao", r"(?:de|em|no|o|do|meu) luto", r"orfa\w*", r"viuv\w+", r"descans(?:e|ou) em paz",
     r"missa de setimo", r"foi pro ceu", r"ela? se foi", r"tumulo\w*", r"nunca mais \w+",
     _GENTE + r" (?:partiu|sumiu|desapareceu)", r"faz falta", r"in memoriam", r"ossada",
-    r"nao (?:resistiu|sobreviveu)", r"partiu (?:cedo|dessa)", r"nao ta mais (?:aqui|entre)",
+    r"nao (?:resistiu|sobreviveu)", r"partiu (?:cedo|dessa)", r"nao ta mais (?:aqui|entre)", _GENTE + r" descansou",
+    r"(?:nos|ja) deixou", r"nos deixaram", _GENTE + r"(?: que)? partiu", r"sem vida",
     r"sacrific(?:ar|aram|amos|ad\w)",
     r"(?:perdi|perdeu|perdemos|perderam|perder|perda d[oae]) (?:\w+ ){0,2}(?:" + _GENTE + r"|emprego|casa)",
     _GENTE + r"[^|]{0,25} (?:morr\w+|mort[oae])", r"(?:morr\w+|mort[oae])[^|]{0,20} " + _GENTE,
@@ -160,19 +199,23 @@ SERIO_SEMPRE = [
     r"(?:sair|levantar) da cama", r"ansiedade", r"panico", r"burnout", r"surt(?:ou|ei|o|ando)", r"psiquiatr\w+",
     r"automutil\w+", r"crise de choro", r"(?:nao|sem) (?:quer\w*|vontade de) (?:mais )?viver",
     r"vontade de (?:sumir|morrer)", r"anorexia", r"bulimia", r"bipolar", r"esquizofren\w+", r"trauma\w*",
-    r"(?:acabar|acabo) com (?:tudo|a minha vida)", r"desist\w+ d[ae] vida", r"remedio controlado", r"terapia",
+    r"(?:acabar|acabo) com (?:tudo|a minha vida)", r"desist\w+ d[ae] vida", r"remedio controlado",
     r"(?:usa|usar|usava|usando|de) drogas?", r"drogas", r"crack", r"cocaina", r"viciad[oa]s?", r"alcoolatra",
-    r"alcoolismo", r"recaida", r"clinica de recuperacao",
+    r"alcoolismo", r"recaida", r"volt(?:ou|ei|ar) a (?:beber|usar|fumar)", r"beb\w+ (?:todo dia|demais)",
+    r"comprimidos?", r"dependente quimic\w+", r"reabilitacao", r"se (?:jogou|enforc\w+)", r"pul(?:ou|ar) da ponte",
+    r"cort\w+ os pulsos", r"nao val\w+ (?:mais )?a pena (?:mais )?(?:estar aqui|viver|continuar)",
+    r"clinica de recuperacao",
     # família, gravidez e trabalho
-    r"divorci\w+", r"separacao", r"(?:me|nos|se) separ\w+", r"separei d[aeo]", r"me traiu",
-    r"tra(?:id[oa]|icao|indo|ia)", r"casamento acabou", r"acabou o casamento", r"me (?:deixou|largou|abandonou)",
-    r"nao vejo (?:mais )?(?:meu|minha|meus|minhas)", r"foi embora com", r"divorcio",
-    r"termin(?:ei|ou|amos|aram) (?:comigo|o namoro|o casamento|o noivado|meu namoro|meu casamento)",
+    r"divorci\w+", r"separacao", r"(?:me|nos|se) separ\w+", r"separei d[aeo]", r"me traiu", r"outra familia",
+    r"saiu de casa", r"tra(?:id[oa]|icao|indo|ia)", r"casamento acabou", r"acabou o casamento",
+    r"me (?:deixou|largou|abandonou)", r"nao vejo (?:mais )?(?:meu|minha|meus|minhas)", r"foi embora com",
+    r"divorcio", r"termin(?:ei|ou|amos|aram) (?:comigo|o namoro|o casamento|o noivado|meu namoro|meu casamento)",
     r"pensao alimenticia", r"guarda d(?:o|a|os|as) \w+", r"abandon\w+", r"abort\w+", r"prematur\w+",
     r"gravidez de risco", r"incubadora", r"eclampsia", r"sangramento", r"natimort\w+", r"demiti\w+", r"demiss\w+",
     r"(?:me )?mand(?:ado|ada|aram|ou) (?:\w+ )?embora", r"desempreg\w+", r"(?:pass\w+|com|a) fome com",
     r"passa\w* fome", r"passei fome", r"me dispens\w+", r"sem (?:nada|teto|emprego|casa)", r"firma fechou",
-    r"empresa (?:fechou|quebrou)", r"morador\w* de rua",
+    r"empresa (?:fechou|quebrou)", r"morador\w* de rua", r"perd(?:i|eu|emos) tudo",
+    r"sumiu com (?:o|meu|todo o) dinheiro", r"pedi(?:u|ram) a casa", r"leilao", r"orfanato",
     # dívida
     r"agiota\w*", r"endividad\w+", r"dividas?", r"devendo", r"nome sujo", r"banco (?:vai|quer) tomar",
     r"perder a casa", r"(?:aluguel|parcela|conta)s? atrasad\w+", r"cortaram (?:a|minha) (?:luz|agua)",
@@ -200,22 +243,32 @@ def _uniao(partes: list) -> re.Pattern:
 
 
 _RX_SERIO = _uniao(SERIO_SEMPRE + SERIO_ACAO)
+_RX_SERIO_ACAO = _uniao(SERIO_ACAO)
 _RX_SERIO_JOGO = _uniao(SERIO_SEMPRE)
+_RX_VIDA_REAL = re.compile(r"\b(?:" + _GENTE + r"|lives?|canal|mods?|moderador\w*|inscrit[oa]s?|"
+                           r"seguidor\w*|parceir[oa]|"
+                           r"rua|bairro|vida real|minha casa|aqui em casa|de verdade)\b")
+_RX_PARTIDA = re.compile(r"\b(?:boss|chef(?:e|ao)|inimig\w+|bots?|npcs?|zumbis?|monstros?|sniper|adversari\w+|"
+                         r"time|squad)"
+                         r"[^|]{0,30}(?:espanc|humilh|mat|surr|agred|atropel|persegu)\w+|"
+                         r"\b(?:que humilhacao|me humilh\w+)\b")
 _RX_DELICADO = _uniao(DELICADO)
 _RX_DELICADO_JOGO = _uniao(DELICADO[2:])               # "morri" e "matei" são a partida
 # dado da própria pessoa: o valor dito junto da conta, do saldo ou da senha não vai para a tela
 _RX_CONTA = _uniao([r"(?:minha|numero da|da|na) conta (?:e|numero) \w+", r"agencia", r"senha", r"saldo", r"cpf", r"rg"])
 SERIO_ANTES, SERIO_DEPOIS, DELICADO_S = 20.0, 45.0, 12.0     # o assunto continua depois da palavra
-# de que valor a pessoa está falando: estes são a notícia do vídeo e valem mesmo pequenos
-ASSUNTO = re.compile(r"^(metas?|recordes?|total|fatur\w+|fechei|fechamos|fechou|sobrou|lucr\w+|rendeu|gorjetas?|"
-                     r"guard(ei|ar)|juntei|juntar|investi\w*)$")
-PEQUENO = 20.0
+# de que valor a pessoa está falando: estes são a notícia do vídeo e entram primeiro
+ASSUNTO = re.compile(r"^(metas?|recordes?|total|fatur\w+|fechei|fechamos|fechou|fiz|fizemos|deu|entrou|entraram|sobrou|"
+                     r"sobraram|lucr\w+|rendeu|gorjetas?|guard(ei|ar)|juntei|juntar|investi\w*)$")
+PEQUENO = 20.0             # abaixo disso, só meta, recorde ou total
+ASSUNTO_PEQUENO = re.compile(r"^(metas?|recordes?|total)$")
 # "!" de cumprimento ou de chamada não é ênfase
 SOCIAL = {"dia", "tarde", "noite", "valeu", "obrigado", "obrigada", "tchau", "falou", "inscreve", "like", "link",
           "beijo", "galera", "pessoal", "oi", "ola", "bemvindos", "comenta", "salve", "familia"}
 FORNO = {"forno", "assar", "assa", "assando", "preaquecer", "preaquecido", "temperatura"}
 PREPARO = FORNO | {"geladeira", "descansar", "descansando", "cozinhar", "cozinhando", "sova", "sovar", "fogo", "ferver"}
 MOEDA = re.compile(r"^(reais|real|contos?|pilas?|mangos?|mangotes?|pratas|paus?)$")
+PERIODO = {"manha": "MANHÃ", "tarde": "TARDE", "noite": "NOITE", "madrugada": "MADRUGADA"}
 RODANDO = re.compile(r"^(rua|rod(ei|ando|ar)|trabalh\w+|dirigi\w*|online|ligado|corre)$")
 
 
@@ -353,13 +406,24 @@ class _Fala:
             partes.append(peca)
             p += len(peca)
         texto = INOCENTE.sub(lambda m: "#" * len(m[0]), "".join(partes))
+        if jogo:
+            texto = _RX_PARTIDA.sub(lambda m: "#" * len(m[0]), texto)
         self.serio = self._quando(_RX_SERIO_JOGO if jogo else _RX_SERIO, texto)
+        if jogo:                        # "meu irmão foi baleado" na live não é a partida
+            for m in _RX_SERIO_ACAO.finditer(texto):
+                a, b = texto.rfind("|", 0, m.start()) + 1, texto.find("|", m.end())
+                if _RX_VIDA_REAL.search(texto, a, b if b >= 0 else len(texto)):
+                    self.serio.append(self._na(m.start()))
         self.delicado = self._quando(_RX_DELICADO_JOGO if jogo else _RX_DELICADO, texto)
         self.graca = [w[0] for w, x in zip(ws, self.toks) if GRACA.match(x)]
         self.conta = self._quando(_RX_CONTA, texto)
 
     def _quando(self, rx: re.Pattern, texto: str) -> list:
-        return [self.ws[bisect.bisect_right(self.lugar, m.start()) - 1][0] for m in rx.finditer(texto)]
+        return [self._na(m.start()) for m in rx.finditer(texto)]
+
+    def _na(self, onde: int) -> float:
+        """Letra do texto corrido -> segundo em que a palavra foi dita."""
+        return self.ws[bisect.bisect_right(self.lugar, onde) - 1][0]
 
     def fim(self, i: int) -> float:
         """Fim plausível da palavra (o Whisper às vezes a estica por cima do silêncio)."""
@@ -378,14 +442,16 @@ class _Fala:
     def tem_graca(self, t: float) -> bool:
         return any(abs(t - x) < GRACA_S for x in self.graca)
 
-    def assunto(self, i: int) -> bool:
+    def assunto(self, i: int, rx: re.Pattern = ASSUNTO) -> bool:
         """O valor da palavra i é o assunto da frase (meta, total do dia, gorjeta, recorde)?"""
         a = b = i
         while a > 0 and self.frase[a - 1] == self.frase[i]:
             a -= 1
         while b + 1 < len(self.ws) and self.frase[b + 1] == self.frase[i]:
             b += 1
-        return any(ASSUNTO.match(x) for x in self.toks[max(a, i - 8):min(b, i + 8) + 1])
+        # "hoje deu 380" é o resultado do dia; "ela me deu cem reais" não
+        return any(rx.match(x) and not (x == "deu" and k and self.toks[k - 1] in ("me", "te", "ela", "ele", "nos"))
+                   for k, x in enumerate(self.toks[max(a, i - 8):min(b, i + 8) + 1], max(a, i - 8)))
 
     def perto(self, i: int, antes: int, depois: int) -> set:
         return set(self.toks[max(0, i - antes):i + depois + 1])
@@ -479,6 +545,40 @@ def _medidas(f: _Fala, corrida: bool) -> list:
         elif un in ("minutos", "horas") and 1 <= v <= 240 and PREPARO & f.perto(i0, 5, 5):
             out.append((i0, f"{v} {'MIN' if un == 'minutos' else 'HORAS'}", "falou o tempo de preparo"))
     return out
+
+
+def _horas(f: _Fala) -> list:
+    """[(i, "10:30 DA MANHÃ")] de "são dez e meia da manhã": marca a passagem do dia no vlog e no corre."""
+    out = []
+    for i, tk in enumerate(f.toks):
+        if tk != "sao" or f.fecha[i]:
+            continue
+        j = next(k for k in range(i, len(f.toks)) if f.fecha[k])
+        ws = f.ws[i:min(j, i + 8) + 1]
+        toks = f.toks[i:i + len(ws)]
+        lidos = numeros.converter_palavras(ws, so_extenso=False, hora_algarismo=True)
+        achou = next((x for x in lidos if x[0] == 1), None)
+        if not achou or min(w[3] for w in ws[1:achou[1] + 1]) < 0.5:
+            continue
+        depois = toks[achou[1] + 1:achou[1] + 3]
+        if re.fullmatch(r"([01]?\d|2[0-3])(h|:[0-5]\d)", achou[2]) and depois[:1] == ["da"] \
+                and depois[-1] in PERIODO:
+            out.append((i + 1, f"{achou[2].upper()} DA {PERIODO[depois[1]]}"))
+    return out
+
+
+def _porcentos(f: _Fala) -> list:
+    """[(i, "20%")] de "vinte por cento" e "20%"."""
+    out = []
+    for x in numeros.numeros_no_texto(_num_toks(f), dinheiro=False):
+        d = x.i1 + 1
+        if (f.toks[d:d + 2] == ["por", "cento"] or f.toks[d:d + 1] == ["porcento"]) and f.frase[x.i0] == f.frase[d]:
+            out.append((x.i0, x.valor))
+    for i, w in enumerate(f.ws):
+        m = re.fullmatch(r"(\d{1,3})%[.,!?;:]*", w[2])
+        if m:
+            out.append((i, float(m[1])))
+    return [(i, f"{int(v)}%") for i, v in sorted(out) if 2 <= v <= 99 and v == int(v) and f.ws[i][3] >= 0.5]
 
 
 # ------------------------------------------------------------------ reações, voz e pausas
@@ -608,14 +708,17 @@ def _candidatos(vid: str, f: _Fala, db, perfil: set, longo: bool, jogo: bool = F
         t, importa = f.ws[i][0], f.assunto(i)
         if f.eh_delicado(t) or any(abs(t - x) < DELICADO_S for x in f.conta):
             continue
-        if v < PEQUENO and not importa and not txt.startswith("MENOS"):
+        if v < PEQUENO and not f.assunto(i, ASSUNTO_PEQUENO) and not txt.startswith("MENOS"):
             continue
         por("texto", 3.2 + (v >= 50) * 0.1 if importa else 2.5 if v >= 50 else 2.1, t, "falou de dinheiro", texto=txt,
             estilo="dinheiro", importa=importa)
-    for i, txt, motivo in _medidas(f, corrida):
+    medidas = _medidas(f, corrida) + [(i, x, "falou uma porcentagem") for i, x in _porcentos(f)]
+    if "hora" in perfil:
+        medidas += [(i, x, "falou que horas são") for i, x in _horas(f)]
+    for i, txt, motivo in medidas:
         if f.eh_serio(f.ws[i][0]):
             continue
-        por("texto", 2.4, f.ws[i][0], motivo, texto=txt, estilo="contorno")
+        por("texto", 2.0 if motivo == "falou que horas são" else 2.4, f.ws[i][0], motivo, texto=txt, estilo="contorno")
     for i, j, tipo, fr in _reacoes(f):
         t, fim = f.ws[i][0], f.fim(j)
         if f.eh_serio(t):
@@ -660,10 +763,10 @@ class _Ocupado:
     """Tudo o que uma ideia nova precisa respeitar. As regras só apertam conforme entram ideias; por isso rodar de novo
     com as ideias já no projeto não acrescenta nada."""
 
-    def __init__(self, proj: dict, mapa: _Mapa, limite: int):
-        self.mapa, self.limite = mapa, limite
+    def __init__(self, proj: dict, mapa: _Mapa, limite: int, corrida: bool = False):
+        self.mapa, self.limite, self.corrida = mapa, limite, corrida
         self.fixos, self.recusados, self.mudos, self.sem_legenda = [], [], [], []
-        self.postos, self.textos, self.refs = [], set(), set()       # postos: [(k, [posições])]
+        self.postos, self.textos, self.refs = [], set(), set()       # postos: [(k, [posições], notícia?)]
         self.dinheiro = 0
         self.contagem = {"zoom": 0, "texto": 0, "meme": 0, "comentario": 0}
         self.blocos: dict = {}
@@ -676,7 +779,7 @@ class _Ocupado:
             self._lembrar(i)
             pos = mapa.onde(i.get("video"), a)
             if pos and b - a <= LONGO_S:
-                self.postos.append((k, pos))
+                self.postos.append((k, pos, False))
             if i.get("por") == "sugestao":
                 self._contar(k, pos)
                 self.dinheiro += k == "texto" and i.get("estilo") == "dinheiro"
@@ -708,15 +811,18 @@ class _Ocupado:
         return sum(self.contagem.values()) >= self.limite
 
     def cota_dinheiro(self, fim: bool) -> int:
-        """Quantos "R$" cabem. Primeiro só os 3 mais importantes; os outros no fim, sem passar do número das demais
-        ideias mais um, para o vídeo não virar uma sequência de valores."""
-        teto_r = max(1, math.ceil(self.limite * 0.3))
+        """Quantos "R$" cabem. Primeiro só os mais importantes; os outros no fim, conforme o número das demais ideias,
+        para o vídeo não virar uma sequência de valores. No canal de motorista o dinheiro é o assunto: até a metade."""
         outras = sum(self.contagem.values()) - self.dinheiro
-        return min(teto_r, max(2, outras + 1)) if fim else min(teto_r, 3)
+        if self.corrida:
+            maximo, primeiros, resto = math.ceil(self.limite * 0.5), 6, max(4, outras + 2)
+        else:
+            maximo, primeiros, resto = max(1, math.ceil(self.limite * 0.3)), 3, max(2, outras + 1)
+        return min(maximo, resto if fim else primeiros)
 
     def cabe(self, c: dict, pos: list, fim: bool = False) -> bool:
         k, vid, a, b = c["k"], c["video"], c["ini"], c["fim"]
-        maximo = {"zoom": math.ceil(self.limite * 0.5), "texto": math.ceil(self.limite * 0.5),
+        maximo = {"zoom": math.ceil(self.limite * 0.5), "texto": math.ceil(self.limite * 0.65),
                   "meme": min(6, max(1, self.limite // 4)), "comentario": min(4, max(1, self.limite // 5))}[k]
         if self.cheio() or self.contagem[k] >= maximo or self.blocos.get(int(pos[0] // BLOCO_S), 0) >= self.cota:
             return False
@@ -734,10 +840,13 @@ class _Ocupado:
         if any(v == vid and x < b and a < y for v, x, y in self.mudos + (self.sem_legenda if k == "texto" else [])):
             return False
         perto = []
-        for kx, ps in self.postos:
+        for kx, ps, noticia in self.postos:
             dist = min(abs(p - q) for p in pos for q in ps)
             igual = kx == k or {kx, k} == {"texto", "comentario"}
-            if dist < (MESMO_S["texto"] if igual and kx != k else MESMO_S[k] if igual else ENTRE_S):
+            if noticia and c.get("importa"):
+                if dist < NOTICIA_S:
+                    return False
+            elif dist < (MESMO_S["texto"] if igual and kx != k else MESMO_S[k] if igual else ENTRE_S):
                 return False
             if dist < JANELA_S:
                 perto += ps
@@ -748,7 +857,7 @@ class _Ocupado:
         return True
 
     def por(self, c: dict, pos: list):
-        self.postos.append((c["k"], pos))
+        self.postos.append((c["k"], pos, bool(c.get("importa"))))
         self._contar(c["k"], pos)
         self.dinheiro += c.get("estilo") == "dinheiro"
         self._lembrar(c)
@@ -879,12 +988,12 @@ def sugerir(ctx: dict, cfg: dict | None = None) -> list:
         fila += [(n, -c["peso"], b * 0.618034 % 1.0, b, c) for n, c in enumerate(ordenado)]
     fila.sort(key=lambda x: x[:4])
 
-    oc, acervo = _Ocupado(proj, mapa, limite), _Acervo(ctx.get("buscar_acervo"))
+    oc, acervo = _Ocupado(proj, mapa, limite, "corrida" in perfil), _Acervo(ctx.get("buscar_acervo"))
     vao_vale, escolhidas = jeito == "manter" and regra is None, []
     # duas voltas: primeiro os valores que são notícia e todo o resto; depois os valores comuns, se couberem
     comum = [x[4].get("importa") is False for x in fila]
-    for n, (volta, (_, _, _, _, c)) in enumerate([(0, x) for x, y in zip(fila, comum) if not y] + [(1,
-                                                                                                    x) for x in fila]):
+    voltas = [(0, x[4]) for x, y in zip(fila, comum) if not y] + [(1, x[4]) for x in fila]
+    for n, (volta, c) in enumerate(voltas):
         if oc.cheio() or (n % 200 == 0 and _parou(ctx)):
             break
         if c.get("posta") or (volta and "importa" not in c):

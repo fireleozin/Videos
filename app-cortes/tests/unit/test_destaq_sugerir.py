@@ -116,8 +116,11 @@ def conferir(ops, ctx):
         assert any(a <= o["inicio"] and o["fim"] <= b + 0.02 for a, b, _ in mapa.pedacos[o["video"]])
         pos = mapa.onde(o["video"], o["inicio"])
         assert min(pos) >= 3.0 and max(pos) <= mapa.total - 2.0
-        assert all(abs(p - q) >= S.ENTRE_S - 0.02 for p in pos for q in postos), "ideias grudadas"
-        postos += pos
+        grana = o.get("estilo") == "dinheiro"
+        for p in pos:
+            for q, outra in postos:
+                assert abs(p - q) >= (S.NOTICIA_S if grana and outra else S.ENTRE_S) - 0.02, "ideias grudadas"
+        postos += [(p, grana) for p in pos]
         for i in ctx["projeto"]["itens"]:
             if i["video"] == o["video"] and i["fim"] - i["inicio"] <= S.LONGO_S:
                 assert o["fim"] <= i["inicio"] or o["inicio"] >= i["fim"], "por cima do que já existe"
@@ -292,10 +295,11 @@ def test_meme_so_o_que_ja_esta_no_pc():
 @pytest.mark.parametrize("fala,quer", [
     ("Paguei R$ 1.250,90 no conserto.", ["R$ 1.250,90"]), ("Deu mil e quinhentos reais.", ["R$ 1.500"]),
     ("Foram trinta reais e cinquenta.", ["R$ 30,50"]), ("Faturou dois milhões de reais.", ["R$ 2 milhões"]),
-    ("Custa trezentos e poucos reais.", ["R$ 300+"]), ("Gorjeta de 8,50 reais.", ["R$ 8,50"]), ("Custa 8,50 reais.",
-                                                                                                []),
+    ("Custa trezentos e poucos reais.", ["R$ 300+"]), ("Faltou 8,50 reais pra meta.", ["R$ 8,50"]),
+    ("Custa 8,50 reais.", []),
     ("Foi cem conto.", ["R$ 100"]),
-    ("De cada cem reais sobra pouco.", []), ("São 11:30 da manhã.", []), ("Chegou a 50% de tudo.", []),
+    ("De cada cem reais sobra pouco.", []), ("São 11:30 da manhã.", []), ("Chegou a 50% de tudo.", ["50%"]),
+    ("Fica vinte por cento.", ["20%"]),
     ("Nem por mil reais eu vou.", []), ("Em dois mil e vinte eu parei.", []), ("Ganhei 340 seguidores.", []),
     ("Meu cpf é 123.456.789-09 anota.", []), ("Liga onze nove zero zero zero zero um dois.", []),
 ])
@@ -595,10 +599,181 @@ def test_valor_em_assunto_serio_ou_pessoal_nao_vai_para_a_tela(fala):
 def test_motorista_nao_vira_so_valor():
     falas = [(20 + 25 * k, f"Paguei {60 + 7 * k} reais.") for k in range(16)]
     falas += [(445, "A meta é 400 reais."), (470, "Olha esse trânsito."), (495, "Rodei 143 quilômetros."),
+
+
+
               (520, "Paguei mico.")]
-    falas += [(545, "Um café de doze reais."), (570, "Ganhei dez reais de gorjeta.")]
+    falas += [(545, "Um café de doze reais."), (570, "Ganhei dez reais de gorjeta."), (595, "Gorjeta de 25 reais.")]
     ops = S.sugerir(medidor.montar_ctx(_c("corre", 620, *falas)), CFG)
     grana = [x for x in textos(ops) if x.startswith("R$")]
-    assert {"R$ 400", "R$ 10"} <= set(grana) and "R$ 12" not in grana
-    assert len(grana) <= math.ceil(S.teto(620) * 0.3) and len(grana) <= len(ops) - len(grana) + 1
+    assert {"R$ 400", "R$ 25"} <= set(grana) and not {"R$ 12", "R$ 10"} & set(grana)
+    assert len(grana) <= math.ceil(S.teto(620) * 0.5) and len(grana) <= max(4, len(ops) - len(grana) + 2)
     assert any(o["motivo"] == "mandou olhar" for o in ops)
+
+
+def test_motorista_o_que_faturou_entra_primeiro():
+    falas = [(20, "Já fiz trezentos conto e ainda tem a noite inteira."), (60, "Peguei dez reais de gorjeta.")]
+    falas += [(100, "Entrou quatrocentos e vinte reais no total."), (105, "Tirando a gasolina sobrou 350.")]
+    falas += [(140, "Coloquei 50 reais de gasolina."), (220, "Hoje deu 380.")]
+    t = textos(S.sugerir(medidor.montar_ctx(_c("corre", 400, *falas)), CFG))
+    assert {"R$ 300", "R$ 420", "R$ 350", "R$ 380"} <= set(t) and "R$ 10" not in t
+
+
+def test_mais_tipos_de_ideia():
+    """Hora do dia (vlog e motorista), porcentagem, risada contada e "deixa eu contar"."""
+    falas = [(20, "São dez e meia da manhã."), (60, "O app fica com vinte por cento."), (100, "Chorei de rir."),
+             (103, "Bora."), (140, "Mano, deixa eu contar uma coisa pra vocês."), (180, "São dez pessoas da firma.")]
+    ops = S.sugerir(medidor.montar_ctx(_c("dia", 300, *falas)), CFG)
+    assert {"10:30 DA MANHÃ", "20%"} <= set(textos(ops)) and not any("10H" in x for x in textos(ops))
+    assert {"falou que horas são", "falou uma porcentagem", "deu risada", "chamou a atenção"} <= {
+        o["motivo"] for o in ops}
+    assert "10:30 DA MANHÃ" not in textos(S.sugerir(medidor.montar_ctx(_c("papo", 300, *falas)), CFG))
+
+
+# segunda rodada do crítico e a minha terceira leva: "canal|frase"
+SERIAS_2 = """
+corre|Um passageiro teve um piripaque no banco de trás e eu corri pro posto de saúde
+corre|O motoqueiro ficou estirado no asfalto e ninguém ajudava
+corre|O cara encostou o cano em mim e pediu o celular
+corre|Meu parceiro de corre levou dois tiros ontem
+corre|Uma moça entrou no carro chorando toda roxa porque o namorado bateu nela
+corre|O menino passou na frente e eu não consegui frear
+corre|O passageiro começou a passar a mão na minha perna
+corre|Tô com três meses de aluguel atrasado e a dona pediu a casa
+dia|A gente perdeu o bebê com oito semanas
+dia|O resultado voltou e é maligno
+dia|Meu avô descansou essa madrugada
+dia|A gente vai ter que desligar os aparelhos da vó
+dia|Meu pai voltou a beber e quebrou a casa toda
+dia|Minha filha nasceu com um problema no coração
+dia|Eu tomei um monte de comprimido naquele dia
+dia|Hoje faz um ano que ele nos deixou
+papo|Eu fiquei seis meses sem conseguir levantar da cama
+papo|Meu sócio sumiu com o dinheiro e eu perdi tudo
+papo|Eu cresci vendo meu pai bater na minha mãe
+papo|Eu cheguei a pensar que não valia mais a pena estar aqui
+forno|Essa receita era da minha mãe que partiu ano passado
+forno|Eu comecei a cozinhar depois que perdi meu marido
+play|Gente vou parar a live porque meu irmão foi baleado
+play|O mod do canal tirou a própria vida semana passada
+play|Minha mãe caiu no banheiro e bateu a cabeça tá na emergência
+play|Galera desculpa a demora é que assaltaram minha casa
+play|Meu primo levou um tiro na porta da escola
+play|O moderador da live foi atropelado hoje cedo
+play|Meu pai tá sangrando muito vou ter que sair
+play|Meu amigo de infância foi assassinado
+play|Minha irmã apanhou do marido ontem
+play|Tô jogando pra não pensar na morte do meu filho
+play|Um inscrito do canal morreu essa semana
+corre|A passageira começou a ter contração e tava perdendo sangue
+corre|Um cara armado entrou no banco de trás
+corre|O rapaz caiu da moto e não levantava mais
+corre|Tinha um senhor caído na calçada sem respirar
+corre|Levaram a moto do meu cunhado na mão grande
+corre|A menina disse que o tio mexia com ela
+corre|Rodo doente porque não tenho como pagar o tratamento
+corre|O oficial de justiça bateu na minha porta
+dia|Meu pai não me reconhece
+dia|O velho não acordou mais
+dia|A doutora falou que não tem mais o que fazer
+dia|Fizemos o ultrassom e não tinha batimento
+dia|Meu marido saiu de casa e não voltou
+dia|Eu me cortava escondido no banheiro
+dia|Descobri que ele tem outra família
+papo|Fiquei internado num sanatório
+papo|A empresa quebrou e deixei quarenta famílias na mão
+papo|Meu tio foi torturado na ditadura
+forno|Minha avó fazia esse bolo antes de adoecer
+forno|O forno explodiu e queimou o rosto dela
+dia|O avião caiu e não teve sobrevivente
+dia|Meu gato sumiu e achei ele sem vida
+""".strip().splitlines()
+INOCENTES_2 = """
+corre|Peguei um trânsito de matar na marginal hoje
+corre|Essa gasolina tá um roubo rapaziada
+corre|O passageiro dormiu e babou no banco inteiro
+corre|Levei um tombo na calçada na frente do shopping
+corre|Rodei a noite inteira e tô morto
+corre|O cara esqueceu a marmita no banco de trás
+corre|Passei em frente ao hospital das clínicas pra pegar passageiro
+corre|Deixei a cliente na delegacia onde ela trabalha
+corre|Meu carro tá na oficina trocando a embreagem
+dia|A água do mar tava tão gelada que eu quase morri
+dia|O cachorro roubou meu pastel na areia
+dia|A gente se perdeu na trilha e deu risada
+dia|Meu cabelo hoje tá uma tragédia
+dia|Eu tô viciada nesse açaí
+dia|Que saudade que eu tava desse lugar
+dia|O bebê deu os primeiros passos hoje
+dia|A chuva levou tudo embora a barraca o guarda sol
+papo|A concorrência é uma guerra todo dia
+papo|A gente matou a ideia e começou outra do zero
+papo|Eu faço terapia e recomendo pra todo mundo
+forno|Mata a massa se colocar água quente demais
+forno|Quebra os ovos e bate bem na batedeira
+forno|Deixa o frango descansar em paz na geladeira
+play|O boss me espancou de novo que humilhação
+play|Tomei um tiro na cabeça do sniper e morri na hora
+play|O chefão me matou pela décima vez
+play|Roubaram meu loot de novo
+play|O time inimigo atropelou a gente
+play|Morri de queda igual um bobo
+play|Peguei a pistola e a granada
+corre|Corrida pro hospital regional deu doze minutos
+corre|Peguei um passageiro na delegacia do centro
+corre|Tô morto de cansado rapaziada
+corre|O pneu furou bem na subida
+corre|Tomei uma fechada de um ônibus
+corre|Esqueci de abastecer e parei na avenida
+corre|O passageiro pediu pra tocar pagode
+dia|Tô viciada nessa série nova
+dia|Quebrei a unha arrumando a mala
+dia|O cachorro comeu meu chinelo
+dia|Fui pagar e o cartão não passou
+dia|A escada rolante parou comigo no meio
+dia|Queimei a língua no café
+dia|A gente se perdeu procurando o hotel
+dia|Meu cabelo tá um desastre hoje
+dia|Que calor de matar nessa cidade
+dia|Dormi e perdi a hora do passeio
+corre|O GPS me mandou pra rua errada
+play|O cara me humilhou no um contra um
+play|Caí do mapa sozinho
+""".strip().splitlines()
+CANAL = {"papo": "dia", "forno": "dia"}         # podcast e receita nunca brincam: mede no vlog, que brinca
+
+
+def test_serias_da_segunda_rodada():
+    errou = {}
+    for linha in SERIAS_2:
+        canal, f = linha.split("|")
+        r = []
+        for reacao in ("Meu Deus!", "Que ódio.", "Deu ruim.", "Caraca, mano!", "Não acredito.", "Que mico!"):
+            r += enfeites(CANAL.get(canal, canal), (30, f), (39, reacao), (48, "Custou 200 reais."), (100, "Fim."))
+        if r:
+            errou[linha] = r
+    assert not errou
+
+
+def test_inocentes_da_segunda_rodada():
+    calou = []
+    for linha in INOCENTES_2:
+        canal, f = linha.split("|")
+        if not enfeites(CANAL.get(canal, canal), (30, f), (39, "Que mico!"), (100, "Fim.")):
+            calou.append(linha)
+    assert not calou
+
+
+def test_corrida_para_o_hospital_e_inocente_mas_levar_parente_nao():
+    for f in ("Deixei a passageira no hospital.", "Peguei um cliente na delegacia.", "Corrida pro hospital central."):
+        assert enfeites("corre", (30, f), (36, "Paguei mico."), (60, "Bora.")), f
+    for f in ("Levei minha mãe pro hospital.", "Corri pro hospital com ela.",
+              "Peguei um passageiro baleado no hospital.", "Tô viciado em bebida."):
+        assert not enfeites("corre", (30, f), (36, "Paguei mico."), (60, "Bora.")), f
+
+
+def test_festa_e_gol_nao_provam_que_e_graca():
+    for f in ("A gente saiu da festa.", "Foi no churrasco.", "Teve gol.", "Caiu o sorvete.", "Que besteira."):
+        assert not enfeites("dia", (30, f), (36, "Que ódio."), (60, "Fim.")), f
+    for f in ("Todo mundo rindo.", "Kkkkk", "Era pegadinha.", "Que engraçado."):
+        assert enfeites("dia", (30, f), (36, "Que ódio."), (60, "Fim.")), f
