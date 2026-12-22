@@ -602,6 +602,7 @@ def test_motorista_nao_vira_so_valor():
 
 
 
+              
               (520, "Paguei mico.")]
     falas += [(545, "Um café de doze reais."), (570, "Ganhei dez reais de gorjeta."), (595, "Gorjeta de 25 reais.")]
     ops = S.sugerir(medidor.montar_ctx(_c("corre", 620, *falas)), CFG)
@@ -624,10 +625,10 @@ def test_mais_tipos_de_ideia():
     falas = [(20, "São dez e meia da manhã."), (60, "O app fica com vinte por cento."), (100, "Chorei de rir."),
              (103, "Bora."), (140, "Mano, deixa eu contar uma coisa pra vocês."), (180, "São dez pessoas da firma.")]
     ops = S.sugerir(medidor.montar_ctx(_c("dia", 300, *falas)), CFG)
-    assert {"10:30 DA MANHÃ", "20%"} <= set(textos(ops)) and not any("10H" in x for x in textos(ops))
+    assert {"10:30", "20%"} <= set(textos(ops)) and not any("10H" in x for x in textos(ops))
     assert {"falou que horas são", "falou uma porcentagem", "deu risada", "chamou a atenção"} <= {
         o["motivo"] for o in ops}
-    assert "10:30 DA MANHÃ" not in textos(S.sugerir(medidor.montar_ctx(_c("papo", 300, *falas)), CFG))
+    assert "10:30" not in textos(S.sugerir(medidor.montar_ctx(_c("papo", 300, *falas)), CFG))
 
 
 # segunda rodada do crítico e a minha terceira leva: "canal|frase"
@@ -777,3 +778,19 @@ def test_festa_e_gol_nao_provam_que_e_graca():
         assert not enfeites("dia", (30, f), (36, "Que ódio."), (60, "Fim.")), f
     for f in ("Todo mundo rindo.", "Kkkkk", "Era pegadinha.", "Que engraçado."):
         assert enfeites("dia", (30, f), (36, "Que ódio."), (60, "Fim.")), f
+
+
+@pytest.mark.parametrize("fala", [
+    "O médico deu dez por cento de chance.", "Meu irmão não voltou pra casa. Só tem vinte por cento de chance.",
+    "Tinha um carro me seguindo por 30 quilômetros.", "Achei um caroço no peito, vinte por cento é grave.",
+    "Tô sem dinheiro pra comprar leite, falta vinte por cento.", "A pensão das crianças é trinta por cento.",
+    "Meu celular tá com dez por cento de bateria.", "A bateria caiu pra 15%."])
+def test_medida_calada_em_assunto_delicado_e_bateria(fala):
+    assert enfeites("corre", (30, fala), (60, "Bora.")) == []
+
+
+@pytest.mark.parametrize("fala,quer", [
+    ("São nove horas da noite.", "21H"), ("São três e meia da tarde.", "15:30"), ("São oito horas da manhã.", "8H"),
+    ("São duas horas da madrugada.", "2H")])
+def test_hora_do_dia_em_24_horas(fala, quer):
+    assert enfeites("dia", (30, fala), (60, "Bora.")) == [quer]

@@ -152,7 +152,7 @@ SERIO_SEMPRE = [
     r"apanh(?:ei|ou|ava|ando)", r"espanc\w+", r"agress\w+", r"agredi\w*", r"(?:um|deu|levei|levou) (?:soco|murro)s?",
     r"tapa na cara", r"bat(?:eu|ia|er|endo) nel[ae]s?", r"tod[oa] roxo?a?", r"olho roxo", r"surra", r"a forca",
     r"a mao (?:na|no|em) (?:minha|meu|mim)", r"me (?:agarrou|agarraram|trancou|trancaram|segurou a forca)",
-    r"importun\w+", r"conselho tutelar", r"mexia com (?:ela|ele|mim|a gente)",
+    r"importun\w+", r"conselho tutelar", r"(?:me|nos) seguindo", r"me seguiu", r"mexia com (?:ela|ele|mim|a gente)",
     r"bater(?:am|em) n[oae]s? (?:minha |meu |dela |dele )?" + _GENTE, r"pass(?:ou|ava|aram) a mao em",
     r"tent(?:ou|aram) me", r"intimacao", r"estupr\w+", r"abus\w+", r"coisas? horrive\w+",
     r"quebra(?:va)? tudo (?:em|dentro de) casa", r"padrasto", r"assedi\w+", r"pedofil\w+", r"molest\w+", r"violen\w+",
@@ -165,13 +165,13 @@ SERIO_SEMPRE = [
     r"convuls\w+", r"epilep\w+", r"aneurisma", r"(?:em|de|no|do) coma", r"covid", r"pneumonia", r"hiv", r"biopsia",
     r"cirurgi\w+", r"hospita\w+", r"ambulancia", r"samu", r"uti", r"upa", r"respirador", r"entubad\w+", r"intubad\w+",
     r"intern(?:ad[oa]s?|acao|aram|ou)", r"tetraplegic\w+", r"paraplegic\w+", r"amput\w+", r"overdose", r"doencas?",
-    r"doentes?", r"transplante", r"pass(?:ou|ei|ando|ar) mal", r"desmai\w+", r"piripaque", r"nao (?:me )?reconhece",
-    r"nao (?:acord|levant|respir)\w+(?: mais)?", r"adoec\w+", r"batimentos?",
-    r"nao (?:tem|tinha|ha) mais (?:o que|nada (?:a|pra|que)) \w+", r"queim\w+ (?:o rosto|a pele|o corpo)",
-    r"sobreviv\w+", r"me cort(?:ava|ei) escondid\w", r"posto de saude", r"emergencia",
-    r"bat\w+ (?:a|com a) (?:cabeca|nuca)", r"desacordad\w+", r"inconsciente", r"reanim\w+", r"ressuscit\w+",
-    r"massagem cardiaca", r"socorr(?:er|ido|ida|eram|ista)", r"resgat\w+", r"bombeiros?", r"doar sangue",
-    r"oncolog\w+", r"paralis\w+", r"vaquinha", r"eletrocut\w+", r"fratur\w+",
+    r"doentes?", r"transplante", r"pass(?:ou|ei|ando|ar) mal", r"desmai\w+", r"piripaque", r"carocos? (?:no|na|nos)",
+    r"nao volt(?:ou|aram) (?:pra|para) casa", r"nao (?:me )?reconhece", r"nao (?:acord|levant|respir)\w+(?: mais)?",
+    r"adoec\w+", r"batimentos?", r"nao (?:tem|tinha|ha) mais (?:o que|nada (?:a|pra|que)) \w+",
+    r"queim\w+ (?:o rosto|a pele|o corpo)", r"sobreviv\w+", r"me cort(?:ava|ei) escondid\w", r"posto de saude",
+    r"emergencia", r"bat\w+ (?:a|com a) (?:cabeca|nuca)", r"desacordad\w+", r"inconsciente", r"reanim\w+",
+    r"ressuscit\w+", r"massagem cardiaca", r"socorr(?:er|ido|ida|eram|ista)", r"resgat\w+", r"bombeiros?",
+    r"doar sangue", r"oncolog\w+", r"paralis\w+", r"vaquinha", r"eletrocut\w+", r"fratur\w+",
     r"quebr(?:ou|ei|aram) (?:a perna|o braco|a costela|a bacia|a coluna|o pescoco)", r"pronto socorro", r"cadeirante",
     r"(?:coracao|rins?|pulmao|figado) \w* ?par(?:ou|aram)", r"no coracao", r"nodulos?", r"malign[oa]s?", r"esperanca",
     r"sem respirar", r"aparelhos", r"nao (?:anda|andou|enxerga|reconhece|fala|mexe) mais", r"sequela\w*",
@@ -210,8 +210,9 @@ SERIO_SEMPRE = [
     r"saiu de casa", r"tra(?:id[oa]|icao|indo|ia)", r"casamento acabou", r"acabou o casamento",
     r"me (?:deixou|largou|abandonou)", r"nao vejo (?:mais )?(?:meu|minha|meus|minhas)", r"foi embora com",
     r"divorcio", r"termin(?:ei|ou|amos|aram) (?:comigo|o namoro|o casamento|o noivado|meu namoro|meu casamento)",
-    r"pensao alimenticia", r"guarda d(?:o|a|os|as) \w+", r"abandon\w+", r"abort\w+", r"prematur\w+",
-    r"gravidez de risco", r"incubadora", r"eclampsia", r"sangramento", r"natimort\w+", r"demiti\w+", r"demiss\w+",
+    r"pensao (?:alimenticia|d[aeo]s? (?:crianca|filh|menin|bebe)\w*)", r"sem (?:dinheiro|grana) (?:pra|para|nem)",
+    r"guarda d(?:o|a|os|as) \w+", r"abandon\w+", r"abort\w+", r"prematur\w+", r"gravidez de risco", r"incubadora",
+    r"eclampsia", r"sangramento", r"natimort\w+", r"demiti\w+", r"demiss\w+",
     r"(?:me )?mand(?:ado|ada|aram|ou) (?:\w+ )?embora", r"desempreg\w+", r"(?:pass\w+|com|a) fome com",
     r"passa\w* fome", r"passei fome", r"me dispens\w+", r"sem (?:nada|teto|emprego|casa)", r"firma fechou",
     r"empresa (?:fechou|quebrou)", r"morador\w* de rua", r"perd(?:i|eu|emos) tudo",
@@ -268,7 +269,7 @@ SOCIAL = {"dia", "tarde", "noite", "valeu", "obrigado", "obrigada", "tchau", "fa
 FORNO = {"forno", "assar", "assa", "assando", "preaquecer", "preaquecido", "temperatura"}
 PREPARO = FORNO | {"geladeira", "descansar", "descansando", "cozinhar", "cozinhando", "sova", "sovar", "fogo", "ferver"}
 MOEDA = re.compile(r"^(reais|real|contos?|pilas?|mangos?|mangotes?|pratas|paus?)$")
-PERIODO = {"manha": "MANHÃ", "tarde": "TARDE", "noite": "NOITE", "madrugada": "MADRUGADA"}
+PERIODO = {"manha", "tarde", "noite", "madrugada"}
 RODANDO = re.compile(r"^(rua|rod(ei|ando|ar)|trabalh\w+|dirigi\w*|online|ligado|corre)$")
 
 
@@ -548,7 +549,7 @@ def _medidas(f: _Fala, corrida: bool) -> list:
 
 
 def _horas(f: _Fala) -> list:
-    """[(i, "10:30 DA MANHÃ")] de "são dez e meia da manhã": marca a passagem do dia no vlog e no corre."""
+    """[(i, "10:30")] de "são dez e meia da manhã" e "21H" de "são nove da noite" (a passagem do dia)."""
     out = []
     for i, tk in enumerate(f.toks):
         if tk != "sao" or f.fecha[i]:
@@ -563,8 +564,15 @@ def _horas(f: _Fala) -> list:
         depois = toks[achou[1] + 1:achou[1] + 3]
         if re.fullmatch(r"([01]?\d|2[0-3])(h|:[0-5]\d)", achou[2]) and depois[:1] == ["da"] \
                 and depois[-1] in PERIODO:
-            out.append((i + 1, f"{achou[2].upper()} DA {PERIODO[depois[1]]}"))
+            h, resto = re.match(r"(\d+)(.*)", achou[2]).groups()
+            h = int(h)
+            if depois[-1] in ("tarde", "noite"):
+                h = h + 12 if h < 12 else 0 if depois[-1] == "noite" and h == 12 else h
+            out.append((i + 1, f"{h}{resto.upper()}"))
     return out
+
+
+APARELHO = {"bateria", "celular", "carregador", "carregar", "carga", "telefone"}      # "tô com 10% de bateria"
 
 
 def _porcentos(f: _Fala) -> list:
@@ -578,7 +586,8 @@ def _porcentos(f: _Fala) -> list:
         m = re.fullmatch(r"(\d{1,3})%[.,!?;:]*", w[2])
         if m:
             out.append((i, float(m[1])))
-    return [(i, f"{int(v)}%") for i, v in sorted(out) if 2 <= v <= 99 and v == int(v) and f.ws[i][3] >= 0.5]
+    return [(i, f"{int(v)}%") for i, v in sorted(out) if 2 <= v <= 99 and v == int(v) and f.ws[i][3] >= 0.5
+            and not APARELHO & f.perto(i, 10, 8)]
 
 
 # ------------------------------------------------------------------ reações, voz e pausas
@@ -716,7 +725,7 @@ def _candidatos(vid: str, f: _Fala, db, perfil: set, longo: bool, jogo: bool = F
     if "hora" in perfil:
         medidas += [(i, x, "falou que horas são") for i, x in _horas(f)]
     for i, txt, motivo in medidas:
-        if f.eh_serio(f.ws[i][0]):
+        if f.eh_delicado(f.ws[i][0]):
             continue
         por("texto", 2.0 if motivo == "falou que horas são" else 2.4, f.ws[i][0], motivo, texto=txt, estilo="contorno")
     for i, j, tipo, fr in _reacoes(f):
