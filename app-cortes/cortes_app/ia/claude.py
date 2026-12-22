@@ -4,14 +4,16 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
 
 from .. import config
-from . import ErroIA, Resposta, relogio, uso
+from . import ErroIA, Resposta, contar_letras, filtro, programa, relogio, uso
 
 _SEM_JANELA = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 FORA_DO_FORMATO = "O Claude devolveu uma resposta fora do formato esperado. Tente analisar de novo."
@@ -75,19 +77,23 @@ def ambiente(max_tokens: int, chat: bool, com_imagem: bool) -> dict:
     return env
 
 
-def _matar(p: subprocess.Popen) -> None:
-    """Mata o programa e os filhos. No Windows o `claude` do PATH pode ser um .cmd, que abre outro processo."""
+_NOSSOS = re.compile(r"sistema\.txt|imagem_\d+\.jpg")
+
+
+def _limpar_sobras(trabalho: Path, horas: float = 6.0) -> None:
+    """Pastas que ficaram de um pedido que caiu. Só apaga pasta velha que tenha SÓ arquivos nossos; atalho e arquivo
+    estranho não são tocados."""
     try:
-        if os.name == "nt":
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True, timeout=15,
-                           creationflags=_SEM_JANELA)
-        else:
-            import signal
-            os.killpg(p.pid, signal.SIGKILL)
-    except (OSError, subprocess.SubprocessError):
-        pass
-    try:
-        p.kill()
+        for d in trabalho.iterdir():
+            if not d.name.startswith(("ia_", "tmp")) or d.is_symlink() or not d.is_dir():
+                continue
+            if time.time() - d.stat().st_mtime < horas * 3600:
+                continue
+            arqs = list(d.iterdir())
+            if all(_NOSSOS.fullmatch(a.name) and a.is_file() and not a.is_symlink() for a in arqs):
+                for a in arqs:
+                    a.unlink()
+                d.rmdir()
     except OSError:
         pass
 
@@ -115,9 +121,10 @@ def assinatura(cfg: dict, sistema: str, pedido, schema: dict, *, modelo: str, es
                                   "(Acesso ao Claude).")
     trabalho = config.DADOS / "claude_trabalho"
     trabalho.mkdir(parents=True, exist_ok=True)
+    _limpar_sobras(trabalho)
     t = time.monotonic()
-    # (no Windows a pasta pode continuar presa um instante depois do kill: a sobra não vira erro)
-    with tempfile.TemporaryDirectory(dir=trabalho, ignore_cleanup_errors=True) as tmp:
+    # (no Windows a pasta pode continuar presa um instante depois do kill: a sobra sai na próxima limpeza)
+    with tempfile.TemporaryDirectory(prefix="ia_", dir=trabalho, ignore_cleanup_errors=True) as tmp:
         tmp = Path(tmp)
         texto, usa_imagem = _texto_e_imagens(pedido, tmp)
         (tmp / "sistema.txt").write_text(sistema, encoding="utf-8")
@@ -129,28 +136,22 @@ def assinatura(cfg: dict, sistema: str, pedido, schema: dict, *, modelo: str, es
         if modelo:   # mesma escolha de modelo da configuração (opus/sonnet/haiku), usando o limite da assinatura
             args += ["--model", modelo]
         try:
-            p = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                 cwd=str(tmp), env=ambiente(max_tokens, chat, usa_imagem), creationflags=_SEM_JANELA,
-                                 start_new_session=(os.name != "nt"))
+            codigo, saida, erro = programa.rodar(args, texto.encode("utf-8"), str(tmp),
+                                                 ambiente(max_tokens, chat, usa_imagem), limite_s, cancelar)
         except OSError as e:
             raise ErroIA("falhou", f"Não consegui abrir o Claude Code ({type(e).__name__}). Rode o instalador de "
                                    "novo.") from None
-        try:
-            saida, erro = relogio.esperar(lambda: p.communicate(texto.encode("utf-8")), limite_s, cancelar,
-                                          lambda: _matar(p))
         except ErroIA as e:
             if e.codigo == "demorou" and not chat:
                 raise ErroIA("demorou", "O Claude demorou demais para responder. Tente de novo com menos vídeos no "
                                         "lote.") from None
             raise
-        finally:
-            if p.poll() is None:
-                _matar(p)
     saida, erro = saida.decode("utf-8", "replace").strip(), erro.decode("utf-8", "replace").strip()
     d = _ultimo_json(saida)
     quem, gasto = _quem_respondeu(d, modelo), _uso_assinatura(d)
-    base = {"modelo": quem, "entrada": gasto[0], "saida": gasto[1], "usd": d.get("total_cost_usd"), "via": "assinatura"}
-    if p.returncode != 0 or d.get("is_error"):
+    usd = _numero(d.get("total_cost_usd"))
+    base = {"modelo": quem, "entrada": gasto[0], "saida": gasto[1], "usd": usd, "via": "assinatura"}
+    if codigo != 0 or d.get("is_error"):
         e = _erro_assinatura(d, saida, erro)
         e.uso = base if gasto[0] else None
         raise e
@@ -161,38 +162,50 @@ def assinatura(cfg: dict, sistema: str, pedido, schema: dict, *, modelo: str, es
         dados = _json_no_texto(d.get("result"))
     if dados is None:
         raise ErroIA("formato", FORA_DO_FORMATO, uso=base)
-    return Resposta(dados, quem, gasto[0], gasto[1], d.get("total_cost_usd") or 0.0, "assinatura",
+    return Resposta(dados, quem, gasto[0], gasto[1], usd, "assinatura",
                     round(time.monotonic() - t, 2))
 
 
 def _ultimo_json(saida: str) -> dict:
+    """A última linha que é um JSON de resultado (depois dela pode vir um aviso de atualização). Só "\\n" separa linha:
+    o texto da resposta pode ter outros separadores (U+2028, U+0085)."""
+    for linha in reversed(saida.split("\n")):
+        if linha.lstrip().startswith("{"):
+            d = _ler_json(linha)
+            if isinstance(d, dict) and ("result" in d or "structured_output" in d or "is_error" in d):
+                return d
+    return {}
+
+
+def _ler_json(texto: str):
     try:
-        d = json.loads(saida.splitlines()[-1] if saida else "{}")
-    except ValueError:
-        return {}
-    return d if isinstance(d, dict) else {}
+        return json.loads(texto)
+    except (ValueError, RecursionError):                  # RecursionError: JSON com milhares de níveis
+        return None
 
 
 def _json_no_texto(texto) -> dict | None:
     s = str(texto or "")
-    try:
-        d = json.loads(s[s.find("{"): s.rfind("}") + 1])
-    except ValueError:
-        return None
+    d = _ler_json(s[s.find("{"): s.rfind("}") + 1])
     return d if isinstance(d, dict) else None
+
+
+def _numero(v) -> float:
+    """Número que veio de fora, ou 0."""
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v < 1e12 else 0.0
 
 
 def _uso_assinatura(d: dict) -> tuple:
     u = d.get("usage") if isinstance(d.get("usage"), dict) else {}
-    return (sum(int(u.get(k) or 0) for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")),
-            int(u.get("output_tokens") or 0))
+    return (int(sum(_numero(u.get(k)) for k in ("input_tokens", "cache_read_input_tokens",
+                                                "cache_creation_input_tokens"))), int(_numero(u.get("output_tokens"))))
 
 
 def _quem_respondeu(d: dict, pedido: str) -> str:
     """O modelo que escreveu a resposta: o que mais escreveu em `modelUsage` (pode haver um ajudante pequeno)."""
     m = d.get("modelUsage")
     if isinstance(m, dict) and m:
-        return str(max(m, key=lambda k: (m[k] or {}).get("outputTokens") or 0 if isinstance(m[k], dict) else 0))
+        return str(max(m, key=lambda k: _numero(m[k].get("outputTokens")) if isinstance(m[k], dict) else 0.0))
     return pedido or "claude-opus-5-5"
 
 
@@ -202,8 +215,9 @@ def _erro_assinatura(d: dict, saida: str, erro: str) -> ErroIA:
     status, fim = d.get("api_error_status"), str(d.get("terminal_reason") or d.get("subtype") or "")
     texto = " ".join([str(d.get("result") or d.get("errors") or ""), saida[-600:], erro[-600:]]).lower()
     passageiro = "not your usage limit" in texto
-    if status in (401, 403) or (status is None and any(k in texto for k in (
-            "please run /login", "not logged", "authenticat", "unauthorized", "invalid api key", "oauth token"))):
+    if status in (401, 403) or (status is None and re.search(
+            r"run /login|not logged in|unauthorized|invalid api key|oauth token|"
+            r"authentication[ _](?:error|failed|required)", texto)):
         return ErroIA("sem_login", SEM_LOGIN)
     if not passageiro and any(k in texto for k in ("usage limit", "limit reached", "hit your limit", "5-hour",
                                                    "weekly limit", "session limit")):
@@ -218,7 +232,8 @@ def _erro_assinatura(d: dict, saida: str, erro: str) -> ErroIA:
     if any(k in texto for k in ("connection error", "enotfound", "econnrefused", "econnreset", "getaddrinfo",
                                 "fetch failed", "network error")):
         return ErroIA("sem_rede", "Sem conexão com o Claude. Verifique a internet.")
-    return ErroIA("falhou", f"O Claude Code falhou: {str(d.get('result') or erro or saida)[-500:]}")
+    # o texto do programa pode trazer caminho, nome de usuário e chave
+    return ErroIA("falhou", f"O Claude Code falhou: {filtro.apagar(str(d.get('result') or erro or saida)[-500:])}")
 
 
 # ---------------------------------------------------------------- chave (SDK)
@@ -231,6 +246,10 @@ def _cliente(anthropic, cfg: dict, chat: bool, caixa: dict):
                 caixa["soquete"] = info["return_value"].get_extra_info("socket")
             except Exception:  # noqa: BLE001
                 pass
+            if caixa["parou"].is_set():                   # cancelaram enquanto conectava
+                relogio.soltar(caixa.get("soquete"))
+        elif evento.endswith("send_request_headers.started"):
+            caixa["enviou"] = True
 
     def antes(req) -> None:
         req.extensions["trace"] = anotar
@@ -240,8 +259,7 @@ def _cliente(anthropic, cfg: dict, chat: bool, caixa: dict):
     tempo = anthropic.Timeout(45.0, connect=10.0) if chat else anthropic.Timeout(900.0, connect=30.0)
     chave = str(cfg.get("anthropic_api_key") or "").strip()
     http = anthropic.DefaultHttpxClient(event_hooks={"request": [antes]}, timeout=tempo)
-    return anthropic.Anthropic(**({"api_key": chave} if chave else {}), timeout=tempo, max_retries=1 if chat else 2,
-                               http_client=http)
+    return anthropic.Anthropic(**({"api_key": chave} if chave else {}), timeout=tempo, max_retries=0, http_client=http)
 
 
 def chave(cfg: dict, sistema: str, pedido, schema: dict, *, modelo: str, esforco: str, max_tokens: int, limite_s: float,
@@ -252,10 +270,9 @@ def chave(cfg: dict, sistema: str, pedido, schema: dict, *, modelo: str, esforco
     except ImportError:
         raise ErroIA("falhou", "Falta a peça que conversa com o Claude neste aparelho. Rode o instalador de "
                                "novo.") from None
-    t, caixa = time.monotonic(), {}
+    t, caixa = time.monotonic(), {"parou": threading.Event(), "enviou": False}
     # se o modelo recusar, o próprio servidor tenta outro. O Haiku não tem reserva (a recusa continua recusa)
-    reserva = {} if modelo.startswith("claude-haiku") else {"betas": ["server-side-fallback-2026-07-01"],
-                                                           "fallbacks": "default"}
+    reserva = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"} if uso.tem_reserva(modelo) else {}
     instrucoes = {"type": "text", "text": sistema}
     if not chat:                                          # o crítico relê as mesmas regras minutos depois
         instrucoes["cache_control"] = {"type": "ephemeral"}
@@ -270,19 +287,51 @@ def chave(cfg: dict, sistema: str, pedido, schema: dict, *, modelo: str, esforco
                 caixa["fluxo"] = fluxo
                 return fluxo.get_final_message()
 
+    def insistir():
+        """A repetição é nossa, não do SDK: soltar o soquete no cancelar parecia "a conexão caiu", e o SDK pedia (e
+        cobrava) tudo de novo sem ninguém esperando. Só repete o que o servidor recusou antes de começar."""
+        for vez in range(1 if chat else 2):
+            try:
+                return pedir()
+            except anthropic.APIStatusError as e:
+                caixa["enviou"], espera = False, _espera(e) or 2 ** vez      # recusou antes de começar: não cobrou
+                if not _vale_repetir(e) or espera > (5 if chat else 60) or not relogio.dormir(espera, caixa["parou"]):
+                    raise
+            except anthropic.APIConnectionError as e:
+                if caixa["enviou"] or isinstance(e, anthropic.APITimeoutError) or not relogio.dormir(1, caixa["parou"]):
+                    raise
+        return pedir()
+
+    def parar() -> None:
+        caixa["parou"].set()
+        relogio.soltar(caixa.get("soquete"))
+
     def ja_gasto() -> dict | None:
-        try:
-            return _uso_api(caixa["fluxo"].current_message_snapshot, modelo)
-        except Exception:  # noqa: BLE001  (a resposta nem começou: nada a registrar)
+        """O que a chamada interrompida gastou: a conta do servidor, ou a nossa quando a resposta nem começou."""
+        if caixa.get("fluxo") is not None:
+            try:
+                parcial = caixa["fluxo"].current_message_snapshot
+                g = _uso_api(parcial, modelo)
+                escrito = round(contar_letras(*[getattr(b, "text", "") or "" for b in parcial.content]) / 2.5)
+                if escrito > g["saida"]:
+                    g.update(saida=escrito, usd=uso.custo(g["modelo"], g["entrada"], escrito), estimado=True)
+                return g
+            except Exception:  # noqa: BLE001  (não chegou nem o começo da mensagem)
+                pass
+        if not caixa["enviou"]:
             return None
+        entrada = round(contar_letras(sistema, pedido, schema) / 2.5)
+        return {"modelo": modelo, "entrada": entrada, "saida": 0, "usd": uso.custo(modelo, entrada, 0), "via": "api",
+                "estimado": True}
     try:
-        resp = relogio.esperar(pedir, limite_s, cancelar, lambda: relogio.soltar(caixa.get("soquete")))
+        resp = relogio.esperar(insistir, limite_s, cancelar, parar)
     except ErroIA as e:
         e.uso = ja_gasto()
         raise
     except Exception as e:  # noqa: BLE001
         erro = _erro_api(anthropic, e)
-        erro.uso = ja_gasto()
+        # o servidor respondeu que não: nada foi cobrado
+        erro.uso = None if isinstance(e, anthropic.APIStatusError) and caixa.get("fluxo") is None else ja_gasto()
         raise erro from None
     gasto = _uso_api(resp, modelo)
     if resp.stop_reason == "refusal":
@@ -296,7 +345,7 @@ def chave(cfg: dict, sistema: str, pedido, schema: dict, *, modelo: str, esforco
         try:
             dados = json.loads(s)
             break
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
     if not isinstance(dados, dict) or resp.stop_reason == "schema_enforcement_failed":
         raise ErroIA("formato", FORA_DO_FORMATO, uso=gasto)
@@ -339,7 +388,7 @@ def _erro_api(anthropic, e: Exception) -> ErroIA:
         if e.status_code >= 500:
             return ErroIA("ocupado", f"O Claude está com problema agora ({e.status_code}). Tente de novo em alguns "
                                      "minutos.", _espera(e) or 60)
-        return ErroIA("falhou", f"Erro da API da Anthropic ({e.status_code}): {str(e.message)[:300]}")
+        return ErroIA("falhou", f"Erro da API da Anthropic ({e.status_code}): {filtro.apagar(str(e.message)[:300])}")
     # sem chave nenhuma o SDK nem chega a chamar: cada versão reclama de um jeito
     if type(e).__name__ == "CredentialsError" or (isinstance(e, (TypeError, anthropic.AnthropicError))
                                                   and "authentication" in str(e).lower()):
@@ -347,6 +396,14 @@ def _erro_api(anthropic, e: Exception) -> ErroIA:
     if isinstance(e, ValueError):                         # o SDK não conseguiu ler o JSON que chegou
         return ErroIA("formato", FORA_DO_FORMATO)
     return ErroIA("falhou", f"O Claude não respondeu ({type(e).__name__}).")
+
+
+def _vale_repetir(e) -> bool:
+    """Muita gente ou servidor fora do ar passa; chave errada, pedido errado e limite de gasto não."""
+    dica = str(e.response.headers.get("x-should-retry") or "")
+    if dica == "false" or _codigo_detalhe(e) == "enforced_spend_limit_reached":
+        return False
+    return e.status_code in (408, 409, 429) or e.status_code >= 500
 
 
 def _espera(e) -> int:

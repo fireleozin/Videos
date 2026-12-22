@@ -268,6 +268,119 @@ def test_teto_recusa_antes_de_chamar(servidor):
     assert chama(cfg_api(limite_mensal_usd=1.01)).dados == {"ok": "sim"}      # cabe: chama
 
 
+def test_cinco_chamadas_juntas_nao_furam_o_teto(servidor):
+    servidor.saida = 2000
+    maximo = ia.estimar("claude-haiku-5-5", ia.contar_letras("sistema", "pedido", SCHEMA), 2000)["usd_max"]
+    res = []
+
+    def uma():
+        try:
+            res.append(chama(cfg_api(limite_mensal_usd=maximo * 1.2)).via)
+        except ia.ErroIA as e:
+            res.append(e.codigo)
+    ts = [threading.Thread(target=uma) for _ in range(5)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert uso.uso_do_mes()["usd_api"] <= maximo * 1.2 and res.count("api") == len(servidor.pedidos) >= 1
+    assert json.loads(uso._reservas().read_text()) == []                      # ninguém deixou reserva presa
+
+
+def test_reserva_solta_no_erro_e_vence_sozinha(servidor):
+    servidor.cenario = "401"
+    with pytest.raises(ia.ErroIA):
+        chama(cfg_api(limite_mensal_usd=1.0))
+    assert json.loads(uso._reservas().read_text()) == []
+    uso._reservas().write_text(json.dumps([{"id": "caiu", "usd": 0.99, "ate": time.time() + 60}]))
+    servidor.cenario = "ok"
+    with pytest.raises(ia.ErroIA) as e:
+        chama(cfg_api(limite_mensal_usd=1.0, ia_chat={"modelo": "claude-opus-5-5"}))
+    assert e.value.codigo == "teto" and "andamento" in str(e.value)
+    uso._reservas().write_text(json.dumps([{"id": "caiu", "usd": 0.99, "ate": time.time() - 1}]))
+    assert chama(cfg_api(limite_mensal_usd=1.0)).via == "api"
+
+
+@pytest.mark.parametrize("escrito, vale", [("10,00", 10.0), ("US$ 10", 10.0), ("0,01", 0.01), ("1.000,50", 1000.5), ("10.5", 10.5),
+                                           (7, 7.0), ("", 0.0), (None, 0.0), (0, 0.0), ("0", 0.0)])
+def test_limite_escrito_de_qualquer_jeito(escrito, vale):
+    assert uso.ler_limite(escrito) == vale
+
+
+@pytest.mark.parametrize("ruim", [float("nan"), "nan", -1, "dez", "10,0,0", float("inf"), True, [10]])
+def test_limite_que_nao_da_para_entender_nao_gasta(servidor, ruim):
+    with pytest.raises(ia.ErroIA) as e:
+        chama(cfg_api(limite_mensal_usd=ruim))
+    assert e.value.codigo == "teto" and "limite" in str(e.value) and not servidor.pedidos
+
+
+@pytest.mark.parametrize("lixo", ["{estragado", "{}", "", "[[["])
+def test_arquivo_de_gastos_estragado(servidor, lixo):
+    uso.registrar_uso("claude-opus-5-5", 0, 0, 5.0, "api")
+    uso._arquivo_uso().write_text(lixo)
+    assert uso.uso_do_mes()["usd_api"] == 5.0                                 # a cópia segura a conta
+    with pytest.raises(ia.ErroIA) as e:
+        chama(cfg_api(limite_mensal_usd=5.0))
+    assert e.value.codigo == "teto" and not servidor.pedidos
+    chama(cfg_api())                                                          # e volta a registrar
+    assert uso.uso_do_mes()["chamadas"] == 2 and list(config.DADOS.glob("uso_ia.estragado-*"))
+
+
+def test_sem_nem_a_copia_nao_gasta_calado(servidor):
+    uso._arquivo_uso().write_text("{estragado")
+    with pytest.raises(ia.ErroIA) as e:
+        chama(cfg_api(limite_mensal_usd=5.0))
+    assert "perdi a conta" in str(e.value) and not servidor.pedidos
+
+
+def test_gasto_nan_nao_zera_a_conta(app_isolado):
+    mes = time.strftime("%Y-%m")
+    uso._arquivo_uso().write_text(f'[{{"mes":"{mes}","usd":NaN,"via":"api"}},{{"mes":"{mes}","usd":50,"via":"api"}},7]')
+    assert uso.uso_do_mes()["usd_api"] == 50.0
+
+
+@pytest.mark.parametrize("modelo", ["claude-opus-5-5", "claude-sonnet-5-5"])
+def test_maximo_conta_a_tentativa_da_reserva(modelo):
+    e = ia.estimar(modelo, 2500, 16000)
+    assert e["usd_max"] >= uso.custo(modelo, 1000, 16000) + uso.custo("claude-opus-4-8", 1000, 16000)
+    assert ia.estimar("claude-haiku-5-5", 2500, 16000)["usd_max"] < 0.01      # sem reserva
+
+
+# ---------------------------------------------------------------- repetição
+@pytest.mark.parametrize("cenario", ["mudo", "lento"])
+@pytest.mark.parametrize("origem", ["chat", "lote"])
+def test_parar_nunca_pede_de_novo_e_fica_registrado(servidor, cenario, origem):
+    servidor.cenario = cenario
+    with pytest.raises(ia.ErroIA) as e:
+        chama(cfg_api(), limite_s=0.8, origem=origem)
+    assert e.value.codigo == "demorou"
+    time.sleep(2.5)                                                           # o SDK repetia depois de ~0,5 a 2 s
+    d = registros()
+    assert len(servidor.pedidos) == 1 and len(d) == 1 and d[0]["usd"] > 0 and d[0]["origem"] == origem
+    assert d[0].get("estimado", False) is (cenario == "mudo")
+    assert not [t for t in threading.enumerate() if t.name == "ia-chamada"]
+
+
+def test_cancelar_na_espera_da_repeticao(servidor, monkeypatch):
+    servidor.cenario, ev = "429", threading.Event()
+    monkeypatch.setattr(claude, "_vale_repetir", lambda e: True)
+    monkeypatch.setattr(claude, "_espera", lambda e: 4)
+    threading.Timer(0.6, ev.set).start()
+    with pytest.raises(ia.ErroIA) as e:
+        chama(cfg_api(), cancelar=ev)
+    time.sleep(0.5)
+    assert e.value.codigo == "cancelado" and len(servidor.pedidos) == 1 and not registros()      # recusado: não cobrou
+
+
+def test_repete_o_que_o_servidor_recusou(servidor, monkeypatch):
+    monkeypatch.setattr(claude, "_vale_repetir", lambda e: True)
+    monkeypatch.setattr(claude, "_espera", lambda e: 0.01)
+    servidor.cenario = "529"
+    for origem, vezes in (("chat", 2), ("lote", 3)):
+        servidor.pedidos.clear()
+        with pytest.raises(ia.ErroIA) as e:
+            chama(cfg_api(), origem=origem)
+        assert e.value.codigo == "ocupado" and len(servidor.pedidos) == vezes
+
+
 def test_uso_do_mes_soma_toda_via_paga(app_isolado):
     for via, usd in (("api", 1.0), ("outra_paga", 2.0), ("assinatura", 4.0), ("local", 8.0)):
         uso.registrar_uso("m", 1, 1, usd, via, origem="chat")
@@ -311,6 +424,25 @@ erros = {{
   "solto": dict(result='```json\\n{{"ok": "solto"}}\\n```'),
   "solto_errado": dict(result='{{"outra": 1}}'),
   "conversa": dict(result="Claro! Vou fazer.")}}
+if cen in ("u2028", "nel"):
+    d["structured_output"] = {{"ok": "a" + ("\\u2028" if cen == "u2028" else "\\x85") + "b"}}
+    sys.stdout.buffer.write(json.dumps(d, ensure_ascii=False).encode("utf-8")); sys.exit(0)
+if cen == "depois":
+    print(json.dumps(dict(d, structured_output={{"ok": "sim"}}))); print("Update available: 2.2.0"); sys.exit(0)
+if cen == "fundo":
+    print('{{"type":"result","structured_output":' + '{{"ok":' * 20000 + '1' + '}}' * 20000 + '}}'); sys.exit(0)
+if cen == "tipos":
+    d.update(structured_output={{"ok": "sim"}}, usage={{"input_tokens": "muitos", "output_tokens": None}}, total_cost_usd="caro",
+             modelUsage={{"a": {{"outputTokens": "x"}}, "b": {{"outputTokens": 3}}, "c": 5}})
+    print(json.dumps(d)); sys.exit(0)
+if cen == "enxurrada":
+    while True: sys.stdout.buffer.write(b"z" * 1000000)
+if cen == "neto":
+    f = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    (pasta / "pids").write_text(f"{{os.getpid()}} {{f.pid}}")
+    print(json.dumps(dict(d, structured_output={{"ok": "sim"}}))); sys.exit(0)
+if cen == "vaza":
+    print(json.dumps(dict(d, is_error=True, result="ENOENT C:\\\\Users\\\\Fulana\\\\x " + "-".join(["sk", "ant", "abc12345678"])))); sys.exit(1)
 d.update(erros[cen])
 print("aviso qualquer")
 print(json.dumps(d))
@@ -397,6 +529,71 @@ def test_erros_da_assinatura(claude_falso, cenario, codigo):
 def test_texto_solto_no_formato_certo_e_aceito(claude_falso):
     claude_falso.cenario("solto")
     assert chama(ASSINATURA).dados == {"ok": "solto"}
+
+
+@so_posix
+@pytest.mark.parametrize("cenario, texto", [("u2028", "a\u2028b"), ("nel", "a\x85b"), ("depois", "sim"), ("tipos", "sim")])
+def test_saida_estranha_do_claude_e_lida(claude_falso, cenario, texto):
+    claude_falso.cenario(cenario)
+    assert chama(ASSINATURA).dados == {"ok": texto} and len(registros()) == 1
+
+
+@so_posix
+def test_json_fundo_demais_e_erro_de_formato(claude_falso):
+    claude_falso.cenario("fundo")
+    with pytest.raises(ia.ErroIA) as e:
+        chama(ASSINATURA)
+    assert e.value.codigo == "formato"
+
+
+def test_erro_cru_de_provedor_vira_erroia(servidor, monkeypatch):
+    monkeypatch.setattr(claude, "chave", lambda *a, **k: 1 / 0)
+    with pytest.raises(ia.ErroIA) as e:
+        chama(cfg_api(limite_mensal_usd=5))
+    assert e.value.codigo == "falhou" and json.loads(uso._reservas().read_text()) == []
+
+
+@so_posix
+def test_mensagem_de_erro_nao_mostra_caminho_nem_chave(claude_falso):
+    claude_falso.cenario("vaza")
+    with pytest.raises(ia.ErroIA) as e:
+        chama(ASSINATURA)
+    assert "•••" in str(e.value) and "Fulana" not in str(e.value) and "abc123" not in str(e.value)
+
+
+@so_posix
+def test_saida_sem_fim_nao_enche_a_memoria(claude_falso):
+    import resource
+    claude_falso.cenario("enxurrada")
+    antes = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    with pytest.raises(ia.ErroIA) as e:
+        chama(ASSINATURA, limite_s=2)
+    assert e.value.codigo == "demorou" and resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - antes < 150_000      # KB
+
+
+@so_posix
+def test_filho_esquecido_nao_segura_a_resposta_e_morre(claude_falso):
+    claude_falso.cenario("neto")
+    t = time.monotonic()
+    assert chama(ASSINATURA).dados == {"ok": "sim"} and time.monotonic() - t < 4
+    time.sleep(0.2)
+    assert not _vivo(claude_falso.pids[1])
+
+
+@so_posix
+def test_limpa_so_as_sobras_velhas_e_nossas(claude_falso):
+    trab = config.DADOS / "claude_trabalho"
+    velho = time.time() - 24 * 3600
+    for nome, arqs in (("ia_velha", ["sistema.txt", "imagem_0.jpg"]), ("tmpantiga", ["sistema.txt"]), ("ia_nova", ["sistema.txt"]),
+                       ("ia_estranha", ["sistema.txt", "foto da familia.jpg"]), ("outra", ["sistema.txt"])):
+        (trab / nome).mkdir(parents=True)
+        for a in arqs:
+            (trab / nome / a).write_text("x")
+        if nome != "ia_nova":
+            os.utime(trab / nome, (velho, velho))
+    (trab / "ia_atalho").symlink_to(trab / "outra")
+    chama(ASSINATURA)
+    assert sorted(p.name for p in trab.iterdir()) == ["ia_atalho", "ia_estranha", "ia_nova", "outra"]
 
 
 def _vivo(pid):
@@ -538,22 +735,59 @@ def test_esquema_confere_e_limpa():
 
 # ---------------------------------------------------------------- filtro de dado pessoal
 FONE = "11 9" + "8765-4321"
-SAI = [FONE, "(11) 9 8765" + "-4321", "+55 " + FONE, "119" + "87654321", "11 3456" + "-7890",
-       "onze nove oito sete meia cinco quatro três dois um", "123.456.789" + "-09", "ABC1D23", "ABC-1234", "01234" + "-567",
-       "Rua das Flores, 120", "fulano.x@exemplo.com.br", "@fulano_x", "D:\\Meus vídeos\\Corrida da Ana.mp4",
-       "https://exemplo.com/a?b=1", "golpe.com", CHAVE]
-FICA = ["[92345.6-92350.2] fala", "[99990-99999] (ninguém aparece na câmera)", "fiz R$ 1.500,00 hoje", "fiz 90000 1500 reais",
-        "faturei 95000 2025 foi bom", "R$ 912345678", "meta de 30.000 reais", "das 9h às 18h30", "BMW 2015 linda",
-        "rodei 98765 4321 km", "nove oito sete seis cinco quatro três dois um", "de 2:10 a 2:40", "2025-2026",
-        "vinte e cinco vinte e três vinte e dois vinte e um", "peguei corridas de 25 40 e 60 reais", "foi mal. mas tá bom",
-        "12345678901 visualizações", "um dois três quatro cinco seis sete oito"]
+SAI = [  # telefone escrito
+    FONE, "(11) 9 8765" + "-4321", "+55 " + FONE, "119" + "87654321", "11 3456" + "-7890", "11 3456" + " 7890",
+    "8765" + "-4321", "11, 98765" + ", 4321", "11.98765" + ".4321", "11 98 76" + " 54 32 10", "1 1 9 8 7 6 5 " + "4 3 2 1",
+    "11\u00a098765" + "\u20114321", "11 98765" + "\u20134321", "\uff11\uff11 98765" + "-4321", "_119" + "87654321_",
+    "0800 777" + " 1234", FONE + " mil vezes",
+    # telefone falado
+    "onze nove oito sete meia cinco quatro três dois um",
+    "onze noventa e oito setenta e seis cinquenta e quatro trinta e dois dez",
+    "onze noventa e oito mil setecentos e sessenta e cinco quarenta e três vinte e um",
+    "nove oito sete meia né cinco quatro três dois", "onze... nove oito sete meia... cinco quatro três dois",
+    # documentos e cartão
+    "123.456.789" + "-09", "123 456 789" + " 09", "12345678" + "909", "12.345.678" + "/0001-90", "RG 12.345.678" + "-9",
+    "4111 1111" + " 1111 1111", "41111111" + "11111111",
+    "cento e vinte e três quatrocentos e cinquenta e seis setecentos e oitenta e nove zero nove",
+    "01234" + "-567", "01234" + "567", "01.234" + "-567", "zero um dois três quatro cinco seis sete",
+    # placa
+    "ABC1D23", "ABC-1234", "abc1d23", "abc-1234", "ABC 1D 23", "ABC\u20221D23", "A, B, C, 1, D, 2, 3",
+    "á bê cê um dê dois três", "alfa bravo charlie um delta dois três",
+    # endereço
+    "Rua das Flores, 120", "rua das flores 120", "Rua das Flores número 120", "Rua das Flores, nº 120",
+    "Rua das Flores cento e vinte", "R. das Flores, 120", "Rua 7 de Setembro, 120",
+    # nome dito pelo aplicativo é testado à parte; e-mail, @, link
+    "fulano.x@exemplo.com.br", "fulano @ gmail . com", "fulano ponto silva arroba gmail ponto com", "@fulano_x",
+    "arroba fulano underline silva", "https://exemplo.com/a?b=1", "golpe.com", "golpe.shop", "golpe ponto com ponto br",
+    "wa.me/55119", "192.168" + ".0.10",
+    # caminho, arquivo, chave
+    "D:\\Meus vídeos\\Corrida da Ana.mp4", "C:\\Users\\João Silva\\Meus Vídeos\\corre.mp4", "Aniversario da Bia.mp4", "Ana.heic",
+    "%USERPROFILE%\\Ana", "file:///C:/Users/Ana%20Souza/x", CHAVE, "eyJhbGciOi" + "JIUzI1NiJ9.eyJzdWIiOiIx.abc"]
+FICA = """fiz R$ 1.500,00 hoje|fiz 90000 1500 reais|faturei 95000 2025 foi bom|R$ 912345678|meta de 30.000 reais|das 9h às 18h30
+    BMW 2015 linda|GTA 2025|EUA 2026|TOP 10 CARROS 2024|FIZ 3000 HOJE|DEU 1200 REAIS|TEM 4500 AQUI|SAO 1500 KM|BATI A META 30000
+    rodei 98765 4321 km|de 2:10 a 2:40|entre 1998 e 2004|2025-2026|2500-3000 por mês|R$ 98.765-4321|12345678901 visualizações
+    nove oito sete seis cinco quatro três dois um|um dois três quatro cinco seis sete oito|um dois um dois um dois três quatro
+    cinco seis sete oito cinco seis sete oito|sete um, sete dois, oito zero, nove um|oito e meia, nove e meia, dez e meia, onze e meia
+    às sete, às oito, às nove, às dez e às onze|vinte e cinco vinte e três vinte e dois vinte e um|onze e quarenta e doze e dez
+    cento e vinte cento e trinta cento e quarenta por hora|corrida de doze reais, quinze, dezoito, vinte e dois e trinta e um
+    segunda 230, terça 310, quarta 280, quinta 190, sexta 400|25 a 23, 21 a 25, 25 a 19 e 15 a 12|25-18 25-20 25-22
+    500 g de farinha 250 ml de leite 3 ovos 180 graus 40 minutos|peguei corridas de 25 40 e 60 reais|3840x2160 30 fps
+    parcelas de 11x 98,50|1 2 3 4 5 6 7 8 9 10|48 vezes de 1.299|pneu 175/70 R14|320i 2019 por 189.900
+    avenida Brasil 80 km por hora|Avenida Brasil 3 vezes|rua Augusta 2024|rodovia Anhanguera km 48|a rua tava cheia 20 carros
+    na rua da feira tinha 15 pessoas|fui pela estrada de terra 12 km|passei na avenida Paulista
+    passageira Linda demais|passageiro Muito gente boa|buscar Uber na rua|desembarque no terminal 2|embarque imediato no portão 14
+    foi mal. mas tá bom|valeu galera.me segue|foi legal.co|bati o ponto com atraso|desceu no ponto com a filha
+    a arroba do boi tá 300 reais|vinte arrobas de boi|dá um like @todos|km/h|e/ou|opção A:/B|texto 50\\50|e\\ou""".replace("\n    ", "|").split("|")
 
 
 @pytest.mark.parametrize("dado", SAI)
 def test_dado_pessoal_vira_ficha_e_volta(dado):
     f, frase = filtro.Filtro(), f"olha só {dado} tá bom"
     s = f.esconder(frase)
-    assert dado not in s and "DADO1" in s and not filtro.vaza(s) and filtro.vaza(frase)
+    assert "DADO1" in s and not filtro.vaza(s) and filtro.vaza(frase)
+    # nenhum pedaço reconhecível do dado sobra (número de 3 ou mais algarismos, ou metade das palavras)
+    sobra = [p for p in dado.replace("-", " ").split() if len(p) > 2 and p in s.split() and p not in ("mil", "vezes")]
+    assert not sobra, s
     assert f.devolver({"a": [s]}) == {"a": [frase]} and f.esconder(s) == s
 
 
@@ -563,6 +797,39 @@ def test_numero_comum_nao_vira_ficha(frase):
     assert f.esconder(frase) == frase and not f.mapa and not filtro.vaza(frase)
 
 
+@pytest.mark.parametrize("frase", ["embarque de Fulano Beltrano agora", "desembarque de ana paula", "EMBARQUE DE ANA PAULA",
+                                   "Embarcar Ana Paula", "passageira Mariana tá aqui"])
+def test_nome_dito_pelo_aplicativo(frase):
+    s = filtro.Filtro().esconder(frase)
+    assert "DADO1" in s and not {"ana", "paula", "fulano", "beltrano", "mariana"} & set(s.lower().split())
+
+
+def test_falas_de_exemplo_so_escondem_o_que_e_dado():
+    """As falas inventadas dos testes do intérprete (285) têm 5 telefones ditados; nada mais pode sumir. E nenhum dos
+    pedidos de exemplo perde uma palavra."""
+    pasta = Path(__file__).resolve().parents[1] / "dados" / "destaq"
+    ctx = json.loads((pasta / "contextos.json").read_text(encoding="utf-8"))
+    mexidas = []
+    for c in ctx.values():
+        ts = [x["texto"] for x in c["falas"]]
+        mexidas += [a for a, b in zip(ts, filtro.Filtro().frases(ts)) if a != b]
+    assert len(mexidas) == 5 and all("onze nove zero" in t for t in mexidas)
+    for x in json.loads((pasta / "frases.json").read_text(encoding="utf-8")):
+        assert filtro.Filtro().esconder(x["frase"]) == x["frase"]
+
+
+@pytest.mark.parametrize("pedaco", ["a.", "a-", "1 ", "1.", "um ", "a@", "A B ", "rua a ", "C:\\a\\", "embarque a ", "a ponto com ", "\\"])
+def test_filtro_e_linear(pedaco):
+    from cortes_app.ia import pessoais
+
+    def mede(n):
+        t = time.perf_counter()
+        pessoais.achar((pedaco * n)[:n])
+        return time.perf_counter() - t
+    # o melhor de três, com folga: a máquina de teste divide os núcleos (antes: 6,6 s em 16 mil letras)
+    assert min(mede(16_000) for _ in range(3)) < 2.0
+
+
 def test_ficha_escrita_pela_pessoa_nao_troca_de_dono():
     f = filtro.Filtro()
     s = f.esconder(f"DADO2 e {FONE} e DADO1")
@@ -570,9 +837,13 @@ def test_ficha_escrita_pela_pessoa_nao_troca_de_dono():
 
 
 def test_barreira_do_chat_nao_deixa_sair(servidor):
-    with pytest.raises(ia.ErroIA):
-        ia.chamar(cfg_api(), "s", f"liga no {FONE}", SCHEMA, origem="chat")
+    for ped in (f"liga no {FONE}", json.dumps({"falas": {"F1": f"liga no {FONE}"}})):
+        with pytest.raises(ia.ErroIA):
+            ia.chamar(cfg_api(), "s", ped, SCHEMA, origem="chat")
     assert not servidor.pedidos
+    # a barreira olha os textos, não o JSON escrito: "A:\n" não é um caminho
+    ia.chamar(cfg_api(), "s", json.dumps({"pedido": "escreve A:\nbeleza e\\ou 50\\50"}), SCHEMA, origem="chat")
+    assert len(servidor.pedidos) == 1
 
 
 # ---------------------------------------------------------------- lotes
@@ -602,6 +873,49 @@ def test_transcricao_sem_dado_pessoal_sai_igual():
     assert "[90000.0-" in txt
 
 
+REGRAS_COM_DADO = "- Canal @canal_da_ana, zap 11 9" + "1234-5678\n- Priorize histórias.\n"
+
+
+def test_lote_sem_dado_pessoal_nao_muda_nada(monkeypatch):
+    visto = []
+    monkeypatch.setattr(selecionar, "chamar_claude", lambda c, s, p, e, max_tokens=0: visto.append((s, p)) or {"cortes": []})
+    with pytest.raises(RuntimeError):
+        selecionar.escolher([_video(LIMPAS, "GH010001.MP4")], {"pedido": "foca no dinheiro", "canal": "danilo"}, "REGRAS\n- a\n")
+    sistema, texto = visto[0]
+    assert "\nREGRAS\n- a\n" in sistema and "DADO" not in sistema.replace("DADOS", "") + texto and "escondid" not in texto
+
+
+@pytest.mark.parametrize("nome, vai", [("GH010001.MP4", True), ("20251220_180311.mp4", True), ("IMG_1234.MOV", True),
+                                       ("119" + "87654321.mp4", False), ("Corrida da Ana.mp4", False),
+                                       ("55119" + "87654321.mp4", False)])
+def test_nome_de_arquivo_nos_lotes(nome, vai):
+    assert (nome in selecionar.montar_transcricoes([_video(LIMPAS, nome)])) is vai
+
+
+def test_nota_estranha_da_ia_vira_zero():
+    v = _video(LIMPAS)
+    c = {"trechos": [{"video": "V1", "inicio": 0, "fim": 9}], "nota_gancho": float("nan"), "nota_arco": "x", "nota_emocao": 500}
+    c = selecionar._cortes_validos({"cortes": [c]}, [v])[0]
+    assert (c["nota_gancho"], c["nota_arco"], c["nota_emocao"]) == (0, 0, 100)
+
+
+def test_referencias_saem_sem_contato_de_ninguem(app_isolado, monkeypatch):
+    from types import SimpleNamespace as N
+    from cortes_app import referencias as R
+    pasta = R.PASTA / "x"
+    pasta.mkdir(parents=True)
+    (pasta / "ref.json").write_text(json.dumps({"id": "x", "links": ["https://www.youtube.com/@canal"]}), encoding="utf-8")
+    monkeypatch.setattr(R, "_expandir", lambda link: ["https://www.youtube.com/watch?v=abc"])
+    monkeypatch.setattr(R, "_yt", lambda a, timeout=0: N(
+        returncode=0 if "--flat-playlist" in a else 1, stderr=b"",
+        stdout=f"Contato {FONE} fulano@exemplo.com|60|10\n".encode() if "--flat-playlist" in a else b""))
+    saiu = []
+    monkeypatch.setattr(R, "chamar_claude", lambda c, s, b, e: saiu.append(json.dumps(b)) or {"guia": "liga DADO1", "resumo": "r"})
+    R.analisar("x")
+    assert "8765" not in saiu[0] and "exemplo.com" not in saiu[0] and "Contato DADO" in saiu[0]
+    assert json.loads((pasta / "ref.json").read_text(encoding="utf-8"))["guia"] == "liga •••"
+
+
 def test_lote_sai_sem_dado_e_volta_com_ele(monkeypatch):
     v = _video(LIMPAS + [f"me chama no {FONE} que eu busco.", "minha placa é ABC1D23 pode anotar.", "foi um dia bom demais."])
     visto = {}
@@ -612,19 +926,22 @@ def test_lote_sai_sem_dado_e_volta_com_ele(monkeypatch):
         if "avaliacoes" in schema["properties"]:
             return {"avaliacoes": [{"id": "C1", "veredito": "aprovar", "nota": 80, "problemas": [f"fala {cod}"],
                                     "trechos_corrigidos": []}, "lixo"]}
-        return {"cortes": [{"titulo_gancho": "ME CHAMA", "fala_chave": f"me chama no {cod} que eu busco", "motivo": "x",
-                            "descricao": "d", "trechos": [{"video": "V1", "inicio": 0, "fim": 40}], "nota_gancho": 90}],
+        return {"cortes": [{"titulo_gancho": f"ME CHAMA {cod}", "fala_chave": f"me chama no {cod} que eu busco", "motivo": "x",
+                            "descricao": f"liga {cod}", "trechos": [{"video": "V1", "inicio": 0, "fim": 40}], "nota_gancho": 90}],
                 "aviso_pedido": ""}
     monkeypatch.setattr(selecionar, "chamar_claude", falso)
     cfg = {"pedido": f"usa a parte do {FONE}", "canal": "danilo"}
-    cortes = selecionar.escolher([copy.deepcopy(v)], cfg, "regras")
+    cortes = selecionar.escolher([copy.deepcopy(v)], cfg, REGRAS_COM_DADO)
     assert FONE in cortes[0]["fala_chave"] and cortes[0]["fala_chave_ok"] is True
     cortes[0]["id"] = "C1"
-    crit = selecionar.criticar(cortes, [copy.deepcopy(v)], cfg, "regras")
-    assert crit["C1"]["problemas"] == [f"fala {FONE}"]
+    crit = selecionar.criticar(cortes, [copy.deepcopy(v)], cfg, REGRAS_COM_DADO)
+    assert crit["C1"]["problemas"] == ["fala •••"]
+    for campo in ("titulo_gancho", "descricao"):                              # o que pode ser publicado nunca leva o dado
+        assert cortes[0][campo].endswith("•••")
     for saiu in visto["tudo"]:
-        for dado in (FONE, "8765", "ABC1D23", "Corrida da Ana"):
+        for dado in (FONE, "8765", "ABC1D23", "Corrida da Ana", "canal_da_ana", "1234-5678"):
             assert dado not in saiu
+        assert "são dados pessoais escondidos" in saiu
         assert "(DADO PESSOAL: telefone" in saiu                              # o aviso de sempre continua
 
 

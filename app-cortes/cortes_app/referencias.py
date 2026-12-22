@@ -403,7 +403,7 @@ def analisar(rid: str) -> None:
         resumo_videos.append(dados)
         assistidos += 1
         # o que sai para o Claude vai sem telefone, e-mail e link de ninguém; o que fica guardado no PC é o original
-        limpos = dict(dados, primeiros_15s=filtro.esconder(inicio), descricao=filtro.esconder(dados["descricao"]))
+        limpos = {k: filtro.esconder(x) if isinstance(x, str) else x for k, x in dados.items()}
         blocos.append({"type": "text", "text": f"VÍDEO {i + 1}: " + json.dumps(limpos, ensure_ascii=False)})
         blocos.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
                                                    "data": base64.standard_b64encode(mosaico.read_bytes()).decode()}})
@@ -428,14 +428,15 @@ def analisar(rid: str) -> None:
             raise RuntimeError("Não consegui ler nada destes links daqui (perfil privado ou o site pediu login). "
                                "Tente com links de vídeos públicos do YouTube.")
         blocos.append({"type": "text", "text": "ANÁLISE LEVE (sem acesso aos vídeos, só títulos e durações):\n"
-                       + json.dumps(resumo_videos[:60], ensure_ascii=False)})
+                       + json.dumps([{k: filtro.esconder(x) if isinstance(x, str) else x for k, x in v.items()}
+                                     for v in resumo_videos[:60]], ensure_ascii=False)})
 
     _status(rid, "escrevendo", "O Claude está escrevendo o guia de estilo…")
     blocos.append({"type": "text", "text": "Escreva o guia de estilo a partir desses vídeos."})
     from .selecionar import SemIA
     try:
         try:
-            res = filtro.devolver(chamar_claude(cfg, analista(cfg, rid), blocos, SCHEMA_GUIA))
+            res = filtro.ocultar(chamar_claude(cfg, analista(cfg, rid), blocos, SCHEMA_GUIA))
         except SemIA:
             raise
         except Exception as e:

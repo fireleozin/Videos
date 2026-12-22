@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import re
 import time
+import uuid
 from pathlib import Path
 
 from .. import config
@@ -47,49 +48,180 @@ def custo(modelo: str, entrada: int, saida: int, relido: int = 0, escrita: int =
     return (cheios * pe + saida * ps) / 1e6
 
 
+def tem_reserva(modelo: str) -> bool:
+    """O servidor tenta outro modelo quando este recusa? (o Haiku não tem reserva: recusou, recusou)"""
+    return not _base(modelo).startswith("claude-haiku")
+
+
+RESERVA_MAIS_CARA = (5.0, 25.0)        # a reserva é escolhida pelo servidor e cobrada ALÉM da primeira tentativa
+
+
+def custo_maximo(modelo: str, entrada: int, saida: int) -> float:
+    """O pior caso de uma chamada: tudo gravado no cache, resposta no limite e, se houver, a reserva inteira também."""
+    total = custo(modelo, 0, saida, escrita=entrada)
+    if tem_reserva(modelo):
+        total += (entrada * GRAVAR_CACHE * RESERVA_MAIS_CARA[0] + saida * RESERVA_MAIS_CARA[1]) / 1e6
+    return total
+
+
+# ------------------------------------------------------------------ registro do mês
 def _arquivo_uso() -> Path:
     return config.DADOS / "uso_ia.json"
 
 
-def registrar_uso(modelo: str, entrada: int, saida: int, usd: float | None, via: str, origem: str = "lote") -> None:
-    """Guarda o gasto de cada chamada (para o medidor de gastos e o limite mensal). Nunca levanta."""
-    if usd is None:
-        usd = custo(modelo, entrada, saida)
+def _copia() -> Path:
+    return config.DADOS / "uso_ia.copia.json"
+
+
+def _reservas() -> Path:
+    return config.DADOS / "uso_ia.reservas.json"
+
+
+def _num(v) -> float:
+    """Número de verdade, ou 0 (NaN, infinito, texto e negativo não contam)."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return 0.0
+    v = float(v)
+    return v if 0 <= v < float("inf") else 0.0
+
+
+def ler_limite(v) -> float:
+    """O limite do mês em US$ (0 = sem limite). Aceita "10,00" e "US$ 10". O que não dá para entender levanta ErroIA: na
+    dúvida o app não gasta."""
+    from . import ErroIA
+    if v is None or v is False or isinstance(v, str) and not v.strip():
+        return 0.0
+    n = v
+    if isinstance(v, str):
+        t = re.sub(r"(?i)us\$|r\$|\$|usd|\s", "", v)
+        if re.fullmatch(r"\d{1,3}(\.\d{3})+(,\d+)?|\d+,\d+", t):       # 1.000,50 · 10,00
+            t = t.replace(".", "").replace(",", ".")
+        n = float(t) if re.fullmatch(r"\d+(\.\d+)?", t) else None
+    if isinstance(n, bool) or not isinstance(n, (int, float)) or not 0 <= n < float("inf"):
+        raise ErroIA("teto", "Não entendi o limite de gasto do mês com a IA. Arrume em Configurações (só o número, em "
+                             "dólar) e tente de novo.")
+    return float(n)
+
+
+def _json(arq: Path) -> list | None:
+    """A lista do arquivo; [] se ele não existe; None se está estragado (depois de insistir: pode ser antivírus)."""
+    for k in range(5):
+        try:
+            d = json.loads(arq.read_text(encoding="utf-8"))
+            return [x for x in d if isinstance(x, dict)] if isinstance(d, list) else None
+        except FileNotFoundError:
+            return []
+        except (ValueError, RecursionError):
+            if k == 4:
+                return None
+        except OSError:
+            if k == 4:
+                raise
+        time.sleep(0.1)
+    return None
+
+
+def _ler_ou_recuperar() -> tuple:
+    """(registros, a conta se perdeu?). Arquivo estragado vai para o lado e volta a cópia. Só chamar com a trava."""
+    dados = _json(_arquivo_uso())
+    if dados is not None:
+        return dados, False
+    try:
+        _arquivo_uso().replace(_arquivo_uso().with_name(f"uso_ia.estragado-{time.strftime('%Y%m%d-%H%M%S')}.json"))
+    except OSError:
+        pass
+    copia = _json(_copia()) if _copia().exists() else None
+    config.gravar_atomico(_arquivo_uso(), json.dumps(copia or [], ensure_ascii=False))
+    return copia or [], copia is None
+
+
+def _somar(dados: list, mes: str) -> float:
+    return sum(_num(d.get("usd")) for d in dados if d.get("mes") == mes and d.get("via") not in SEM_COBRANCA)
+
+
+def reservar(cfg: dict, usd_max: float) -> str:
+    """Separa o máximo que a chamada pode custar, junto com o que outras chamadas em andamento já separaram (o lote é
+    outro processo). Levanta ErroIA("teto") se não couber. Devolve o recibo para `registrar_uso` ("" = sem limite)."""
+    from . import ErroIA
+    limite = ler_limite(cfg.get("limite_mensal_usd"))
+    if limite <= 0:
+        return ""
+    agora, recibo = time.time(), uuid.uuid4().hex
     try:
         with config.trava(_arquivo_uso()):
-            dados = _ler()
-            if dados is None:
-                return          # não consegui ler: melhor perder este registro do que apagar o histórico do mês
-            dados.append({"quando": time.time(), "mes": time.strftime("%Y-%m"), "modelo": modelo,
-                          "entrada": int(entrada), "saida": int(saida), "usd": round(float(usd), 7), "via": via,
-                          "origem": origem})
-            mes = dados[-1]["mes"]    # o mês atual fica inteiro (o teto depende dele); do resto, só o recente
-            velhos = [d for d in dados if not isinstance(d, dict) or d.get("mes") != mes][-2000:]
-            dados = velhos + [d for d in dados if isinstance(d, dict) and d.get("mes") == mes]
-            config.gravar_atomico(_arquivo_uso(), json.dumps(dados, ensure_ascii=False))
-    except Exception:  # noqa: BLE001  (o registro nunca derruba a resposta que já chegou)
+            dados, perdeu = _ler_ou_recuperar()
+            vivas = [r for r in _json(_reservas()) or [] if _num(r.get("ate")) > agora]
+            gasto, separado = _somar(dados, time.strftime("%Y-%m")), sum(_num(r.get("usd")) for r in vivas)
+            if perdeu:
+                raise ErroIA("teto", "O arquivo com os gastos da IA estragou e perdi a conta deste mês. Confira o "
+                                     "gasto no site da Anthropic antes de tentar de novo: a conta recomeça do zero.")
+            if gasto >= limite:
+                raise ErroIA("teto", f"O limite de gasto do mês com a IA (US$ {limite:.2f}) foi atingido")
+            if gasto + separado + usd_max > limite:
+                outra = " e há outro pedido em andamento" if separado else ""
+                raise ErroIA("teto", f"Este pedido pode passar do limite de gasto do mês com a IA (US$ {limite:.2f}; "
+                                     f"já foram US$ {gasto:.2f}{outra})")
+            vivas.append({"id": recibo, "usd": usd_max, "ate": agora + 7200})       # 2 h: se o app cair, solta sozinha
+            config.gravar_atomico(_reservas(), json.dumps(vivas))
+    except ErroIA:
+        raise
+    except Exception:  # noqa: BLE001  (sem conseguir ler a conta, não gasta)
+        raise ErroIA("teto", "Não consegui conferir o gasto do mês com a IA (o arquivo está em uso). Tente de "
+                             "novo.") from None
+    return recibo
+
+
+def soltar(recibo: str) -> None:
+    """Desfaz a reserva de uma chamada que terminou."""
+    if not recibo:
+        return
+    try:
+        with config.trava(_arquivo_uso()):
+            _tirar_reserva(recibo)
+    except Exception:  # noqa: BLE001  (vence sozinha)
         pass
 
 
-def _ler() -> list | None:
-    if not _arquivo_uso().exists():
-        return []
-    for _ in range(5):
-        try:
-            d = json.loads(_arquivo_uso().read_text(encoding="utf-8"))
-            return d if isinstance(d, list) else None
-        except (ValueError, OSError):
-            time.sleep(0.1)
-    return None
+def _tirar_reserva(recibo: str) -> None:
+    vivas = [r for r in _json(_reservas()) or [] if r.get("id") != recibo and _num(r.get("ate")) > time.time()]
+    config.gravar_atomico(_reservas(), json.dumps(vivas))
+
+
+def registrar_uso(modelo: str, entrada: int, saida: int, usd: float | None, via: str, origem: str = "lote",
+                  estimado: bool = False, recibo: str = "") -> None:
+    """Guarda o gasto de cada chamada (para o medidor de gastos e o limite mensal) e solta a reserva. Nunca levanta.
+    `estimado`: a chamada foi interrompida e o gasto é a conta do app, não a do servidor."""
+    if usd is None or usd != usd:
+        usd = custo(modelo, entrada, saida)
+    try:
+        with config.trava(_arquivo_uso()):
+            dados, _perdeu = _ler_ou_recuperar()
+            novo = {"quando": time.time(), "mes": time.strftime("%Y-%m"), "modelo": modelo, "entrada": int(entrada),
+                    "saida": int(saida), "usd": round(_num(usd), 7), "via": via, "origem": origem}
+            dados.append(dict(novo, estimado=True) if estimado else novo)
+            # o mês atual fica inteiro (o teto depende dele); do resto, só o recente
+            velhos = [d for d in dados if d.get("mes") != novo["mes"]][-2000:]
+            texto = json.dumps(velhos + [d for d in dados if d.get("mes") == novo["mes"]], ensure_ascii=False)
+            config.gravar_atomico(_arquivo_uso(), texto)
+            config.gravar_atomico(_copia(), texto)
+            if recibo:
+                _tirar_reserva(recibo)
+    except Exception:  # noqa: BLE001  (o registro nunca derruba a resposta que já chegou)
+        pass
 
 
 def uso_do_mes(mes: str | None = None) -> dict:
     """`usd_api` soma TODA via paga (não só a chave da Anthropic): é o número que o teto do mês olha."""
     mes = mes or time.strftime("%Y-%m")
-    do_mes = [d for d in _ler() or [] if isinstance(d, dict) and d.get("mes") == mes]
+    try:
+        dados = _json(_arquivo_uso())
+        dados = _json(_copia()) if dados is None else dados
+    except OSError:
+        dados = []
+    do_mes = [d for d in dados or [] if d.get("mes") == mes]
     return {"mes": mes, "chamadas": len(do_mes),
-            "usd_api": round(sum(float(d.get("usd") or 0) for d in do_mes if d.get("via") not in SEM_COBRANCA), 4),
-            "usd_assinatura_equivalente": round(sum(float(d.get("usd") or 0) for d in do_mes
+            "usd_api": round(_somar(do_mes, mes), 4),
+            "usd_assinatura_equivalente": round(sum(_num(d.get("usd")) for d in do_mes
                                                     if d.get("via") == "assinatura"), 4)}
 
 

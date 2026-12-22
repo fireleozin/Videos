@@ -44,3 +44,8 @@ def soltar(sock) -> None:
         sock.shutdown(socket.SHUT_RDWR)
     except (OSError, AttributeError, ValueError):
         pass
+
+
+def dormir(segundos: float, parou: threading.Event) -> bool:
+    """Espera antes de tentar de novo. False = cancelaram no meio (e aí não se tenta mais nada)."""
+    return not parou.wait(max(0.0, segundos))

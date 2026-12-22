@@ -156,18 +156,45 @@ def chamar_claude(cfg: dict, sistema: str, pedido, schema: dict, max_tokens: int
 _FILTRO: ContextVar = ContextVar("filtro_ia", default=None)
 
 
-def _pedir_filtrado(cfg: dict, sistema: str, montar, schema: dict, max_tokens: int = 16000) -> dict:
-    """Monta o texto com `montar(filtro)`, passa a última barreira, pergunta e põe os dados de volta na resposta.
-    `sistema` também pode ser função do filtro (o pedido da pessoa vai dentro dele)."""
+_FICHAS = ("\n(DADO1, DADO2… no texto são dados pessoais escondidos, como telefone e endereço: evite esses trechos e não use "
+           "essas palavras em título, descrição nem comentário. Em \"fala_chave\", copie a palavra como está.)")
+_TEMPO_DA_LINHA = re.compile(r"\[[\d.]+(?:-[\d.]+)?\] ")
+
+
+def _pedir_filtrado(cfg: dict, sistema, montar, schema: dict, max_tokens: int = 16000) -> dict:
+    """Monta o texto com `montar(filtro)`, passa a última barreira e pergunta. `sistema` também é função do filtro (as
+    regras do canal e o pedido da pessoa vão dentro dele).
+
+    Na volta, só a `fala_chave` recebe o dado de novo: ela serve para achar a fala no vídeo. Título, descrição e o resto
+    podem ser publicados, e ficam com "•••"."""
     f = _filtro.Filtro()
     marca = _FILTRO.set(f)
     try:
-        # linha a linha: um dado nunca se forma juntando duas linhas. O "### V1 — GH010001.MP4" é escrito pelo app
-        texto = "\n".join(ln if ln.startswith("### V") else f.esconder(ln) for ln in montar(f).split("\n"))
-        sistema = sistema(f) if callable(sistema) else sistema
+        texto = "\n".join(_barrar_linha(ln, f) for ln in montar(f).split("\n"))
+        sistema = sistema(f)
     finally:
         _FILTRO.reset(marca)
-    return f.devolver(chamar_claude(cfg, sistema, texto, schema, max_tokens=max_tokens))
+    if f.mapa:                                            # sem dado pessoal, o pedido é igual ao de sempre
+        texto += _FICHAS
+    return _devolver(chamar_claude(cfg, sistema, texto, schema, max_tokens=max_tokens), f)
+
+
+def _barrar_linha(linha: str, f) -> str:
+    """O tempo "[12.3-15.0] " e o "### V1 — GH010001.MP4" são escritos pelo app: não são dado de ninguém."""
+    if linha.startswith("### V"):
+        return linha
+    m = _TEMPO_DA_LINHA.match(linha)
+    return m.group(0) + f.esconder(linha[m.end():]) if m else f.esconder(linha)
+
+
+def _devolver(v, f, campo: str = ""):
+    if isinstance(v, dict):
+        return {k: _devolver(x, f, k) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_devolver(x, f, campo) for x in v]
+    if isinstance(v, str):
+        return f.devolver(v) if campo == "fala_chave" else f.ocultar(v)
+    return v
 
 
 _MARCA_LIXO = {"gps": "[GPS/APP] ", "oracao": "[ORAÇÃO] ", "cortesia": "[CORTESIA] "}
@@ -181,18 +208,22 @@ def _linhas_frases(tr: dict) -> list:
     except Exception:  # noqa: BLE001
         fs = []
     fs = fs or tr["segmentos"]
-    textos = (_FILTRO.get() or _filtro.Filtro()).frases([(f["ini"], f["fim"], f["texto"]) for f in fs],
-                                                        tr.get("palavras") or [])
+    textos = (_FILTRO.get() or _filtro.Filtro()).frases([f["texto"] for f in fs])
     return [(f["ini"], f"[{f['ini']:.1f}-{f['fim']:.1f}] {_MARCA_LIXO.get(f.get('lixo') or '', '')}{t}")
             for f, t in zip(fs, textos)]
 
 
 # nome que a câmera ou o celular deu ("GH010001.MP4", "20251220_180311.mp4"): não conta nada da pessoa
+_DATA_HORA = re.compile(r"(?<!\d)(?:19|20)\d{6}[_-]\d{6}(?!\d)")
 _NOME_DE_CAMERA = re.compile(r"(?:(?:GH|GX|GP|GOPR|IMG|VID|DSC|DSCN|MVI|MOV|PXL|DJI)[_-]?)?[\d_-]+\.\w{2,4}", re.I)
 
 
 def _nome_para_ia(nome) -> str:
-    return f" — {nome}" if _NOME_DE_CAMERA.fullmatch(str(nome or "")) else ""
+    """O nome do vídeo só vai se for de câmera; "11987654321.mp4" (áudio de contato) é o telefone de alguém."""
+    nome = str(nome or "")
+    raiz = nome.rsplit(".", 1)[0]
+    comum = _NOME_DE_CAMERA.fullmatch(nome) and (not _filtro.vaza(raiz) or _DATA_HORA.search(raiz))
+    return f" — {nome}" if comum else ""
 
 
 # 1.7.2 (P10): os textos acima são os do tipo de canal "Motorista de app" (iguais aos da 1.7.1, para o canal do
@@ -287,7 +318,7 @@ def escolher(videos: list, cfg: dict, regras: str) -> list:
               f"pausas (se o material permitir, sem encher linguiça); os demais entre 20 e 60 s.\n\n")
     from . import pedido as _pedido          # 1.4.1: "O que você quer neste vídeo?" (prioridade de conteúdo)
     extra = _pedido.bloco(cfg.get("pedido", ""))
-    res = _pedir_filtrado(cfg, lambda f: prompt_base(cfg) + regras + tarefa_cortes(cfg) + f.esconder(extra),
+    res = _pedir_filtrado(cfg, lambda f: prompt_base(cfg) + _limpar(regras, f) + tarefa_cortes(cfg) + _limpar(extra, f),
                           lambda f: ordem + montar_transcricoes(videos),
                           _pedido.com_aviso(SCHEMA_CORTES) if extra else SCHEMA_CORTES,
                           max_tokens=min(32000, 16000 + 1000 * extras))
@@ -331,10 +362,7 @@ def _cortes_validos(res, videos: list) -> list:
             if not isinstance(c.get(k), type(padrao)):
                 c[k] = padrao
         for k in ("nota_gancho", "nota_arco", "nota_emocao", "nota_autonomia"):
-            try:
-                c[k] = int(max(0, min(100, float(c.get(k, 0)))))
-            except (TypeError, ValueError):
-                c[k] = 0
+            c[k] = int(max(0, min(100, _num_finito(c.get(k)) or 0)))
         out.append(c)
     if not out:
         raise RuntimeError("O Claude devolveu uma resposta fora do formato esperado (nenhum corte válido).")
@@ -475,7 +503,7 @@ def escolher_edicao(videos: list, cfg: dict, regras: str) -> dict:
     ordem = f"Duração alvo do vídeo final: {alvo} (se o material permitir).\n\n"
     from . import pedido as _pedido          # 1.4.1: "O que você quer neste vídeo?" (prioridade de conteúdo)
     extra = _pedido.bloco(cfg.get("pedido", ""))
-    res = _pedir_filtrado(cfg, lambda f: prompt_base(cfg) + regras + tarefa_edicao(cfg) + f.esconder(extra),
+    res = _pedir_filtrado(cfg, lambda f: prompt_base(cfg) + _limpar(regras, f) + tarefa_edicao(cfg) + _limpar(extra, f),
                           lambda f: ordem + montar_transcricoes(videos),
                           _pedido.com_aviso(SCHEMA_EDICAO) if extra else SCHEMA_EDICAO, max_tokens=32000)
     if extra:
@@ -489,11 +517,16 @@ def criticar(cortes: list, videos: list, cfg: dict, regras: str) -> dict:
                  {"duracao_s": c.get("duracao"), "fala_chave": c.get("fala_chave", "")} for c in cortes]
     from . import pedido as _pedido
     extra = _pedido.bloco(cfg.get("pedido", ""), critico=True)
-    res = _pedir_filtrado(cfg, lambda f: prompt_critico(cfg) + regras + f.esconder(extra),
+    res = _pedir_filtrado(cfg, lambda f: prompt_critico(cfg) + _limpar(regras, f) + _limpar(extra, f),
                           lambda f: ("PROPOSTAS DE CORTE:\n" + json.dumps(_esconder_textos(propostas, f),
                                                                           ensure_ascii=False, indent=1)
                                      + "\n\nTRANSCRIÇÃO ORIGINAL:\n" + montar_transcricoes(videos)), SCHEMA_CRITICA)
     return {a["id"]: a for a in res["avaliacoes"] if isinstance(a, dict) and a.get("id")}
+
+
+def _limpar(texto: str, f) -> str:
+    """Um texto comprido (regras do canal, guia de referência), linha a linha."""
+    return "\n".join(f.esconder(ln) for ln in texto.split("\n"))
 
 
 def _esconder_textos(v, f):

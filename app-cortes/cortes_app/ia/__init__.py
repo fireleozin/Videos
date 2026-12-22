@@ -59,7 +59,7 @@ def estimar(modelo: str, caracteres: int, max_tokens: int, saida_tipica: int = 8
     entrada = round(caracteres / 2.5)                     # medido em 24 transcrições: 2,45 letras por token
     pior = int(caracteres / 1.7) + 400                    # texto cheio de número e sinal rende mais tokens
     return {"entrada": entrada, "usd": uso.custo(modelo, entrada, min(saida_tipica, max_tokens)),
-            "usd_max": uso.custo(modelo, 0, max_tokens, escrita=pior)}
+            "usd_max": uso.custo_maximo(modelo, pior, max_tokens)}
 
 
 def chamar(cfg: dict, sistema: str, pedido, schema: dict, *, max_tokens: int = 16000, limite_s: float = 1800.0,
@@ -83,50 +83,65 @@ def chamar(cfg: dict, sistema: str, pedido, schema: dict, *, max_tokens: int = 1
     modelo = modelo or provedores.modelo(cfg, pid, origem)
     comum = {"modelo": modelo, "esforco": esforco or cfg.get("esforco") or "medium", "max_tokens": max_tokens,
              "limite_s": limite_s, "cancelar": cancelar, "chat": chat}
+    recibo = ""
     if p["preco"] == "pago":
-        _conferir_teto(cfg, estimar(modelo, contar_letras(sistema, pedido, schema), max_tokens)["usd_max"])
+        recibo = uso.reservar(cfg, estimar(modelo, contar_letras(sistema, pedido, schema), max_tokens)["usd_max"])
     try:
-        if p["tipo"] == "assinatura":
-            from . import claude
-            r = claude.assinatura(cfg, sistema, pedido, schema, **comum)
-        elif p["tipo"] == "chave":
-            from . import claude
-            r = claude.chave(cfg, sistema, pedido, schema, **comum)
-        else:
-            from . import compat
-            r = compat.chamar(provedores.base(cfg, pid), provedores.chave(cfg, pid), sistema, pedido, schema, **comum)
+        r = _perguntar(cfg, pid, p, sistema, pedido, schema, comum)
+        uso.registrar_uso(r.modelo, r.entrada, r.saida, r.usd, r.via, origem=origem, recibo=recibo)
     except ErroIA as e:
         if e.uso:                                         # recusou, cortou ou foi cancelada: o que já gastou conta
-            uso.registrar_uso(origem=origem, **e.uso)
+            uso.registrar_uso(origem=origem, recibo=recibo, **e.uso)
+        else:
+            uso.soltar(recibo)
         raise
-    uso.registrar_uso(r.modelo, r.entrada, r.saida, r.usd, r.via, origem=origem)
+    except BaseException:
+        uso.soltar(recibo)
+        raise
     dados, erro = esquema.conferir(r.dados, schema, fundo=chat)
     if erro:
         raise ErroIA("formato", "A IA devolveu uma resposta fora do formato esperado. Tente de novo.")
     return Resposta(dados, r.modelo, r.entrada, r.saida, r.usd, r.via, r.segundos)
 
 
-def _conferir_teto(cfg: dict, usd_max: float) -> None:
-    """O teto do mês conta o que já foi gasto MAIS o máximo que este pedido pode custar."""
-    from . import uso
+def _perguntar(cfg: dict, pid: str, p: dict, sistema: str, pedido, schema: dict, comum: dict) -> Resposta:
+    """Chama o provedor. Só sai ErroIA daqui: resposta estranha de um programa de fora não vira erro cru na tela."""
+    from . import provedores
     try:
-        limite = float(cfg.get("limite_mensal_usd") or 0)
-    except (TypeError, ValueError):
-        limite = 0.0
-    if limite <= 0:
-        return
-    gasto = uso.uso_do_mes()["usd_api"]
-    if gasto >= limite:
-        raise ErroIA("teto", f"O limite de gasto do mês com a IA (US$ {limite:.2f}) foi atingido")
-    if gasto + usd_max > limite:
-        raise ErroIA("teto", f"Este pedido pode passar do limite de gasto do mês com a IA (US$ {limite:.2f}; já foram "
-                             f"US$ {gasto:.2f})")
+        if p["tipo"] == "assinatura":
+            from . import claude
+            return claude.assinatura(cfg, sistema, pedido, schema, **comum)
+        if p["tipo"] == "chave":
+            from . import claude
+            return claude.chave(cfg, sistema, pedido, schema, **comum)
+        from . import compat
+        return compat.chamar(provedores.base(cfg, pid), provedores.chave(cfg, pid), sistema, pedido, schema, **comum)
+    except ErroIA:
+        raise
+    except Exception as e:  # noqa: BLE001
+        raise ErroIA("falhou", f"A IA não respondeu direito ({type(e).__name__}). Tente de novo.") from None
+
+
+def _textos(v) -> list:
+    """Todos os textos de uma estrutura."""
+    if isinstance(v, str):
+        return [v]
+    if isinstance(v, dict):
+        return [t for k, x in v.items() for t in ([str(k)] if len(str(k)) > 8 else []) + _textos(x)]
+    return [t for x in v for t in _textos(x)] if isinstance(v, list) else []
 
 
 def _barrar_dado_pessoal(pedido) -> None:
-    """Última barreira do chat: se sobrou telefone, placa, caminho ou chave no texto, ele não sai do PC."""
+    """Última barreira do chat: se sobrou telefone, placa, caminho ou chave no texto, ele não sai do PC. O pedido é um
+    JSON: olha os textos de dentro, não o JSON escrito ("A:\\nbeleza" não é um caminho)."""
+    import json
     from . import filtro
-    textos = [pedido] if isinstance(pedido, str) else [str((b or {}).get("text") or "") for b in pedido or []]
+    textos = _textos(pedido)
+    if isinstance(pedido, str):
+        try:
+            textos = _textos(json.loads(pedido)) or textos
+        except (ValueError, RecursionError):
+            pass
     if any(filtro.vaza(t) for t in textos):
         raise ErroIA("falhou", "Achei um dado pessoal no texto que ia sair do seu PC, então não enviei. "
                                "Tire o dado do pedido e tente de novo.")
