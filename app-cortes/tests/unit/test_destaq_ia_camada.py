@@ -364,9 +364,10 @@ def test_registro_com_a_trava_presa_nao_segura_nem_se_perde(app_isolado, monkeyp
         t = time.monotonic()
         uso.registrar_uso("claude-opus-5-5", 0, 0, 1.5, "api")
         assert 1.5 < time.monotonic() - t < 3 and uso.uso_do_mes()["usd_api"] == 0
+        # com a trava ainda presa: depois de solta, a gravação pode terminar antes de alguém olhar
+        fundo = [x for x in threading.enumerate() if x.name == "ia-registro"]
     finally:
         preso.__exit__()
-    fundo = [x for x in threading.enumerate() if x.name == "ia-registro"]
     assert fundo and not fundo[0].daemon
     fundo[0].join(5)
     assert uso.uso_do_mes()["usd_api"] == 1.5 and uso.uso_do_mes()["chamadas"] == 1
