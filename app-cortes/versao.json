@@ -3,10 +3,9 @@
   "commit": "a88d1b10b880f648f12b788665d9fff3da89f0fb",
   "data": "2026-12-21",
   "novidades": [
-    "O Estúdio de Cortes agora se chama Destaq: na próxima abertura o nome e o ícone mudam. É o mesmo app, com os seus lotes e canais.",
-    "Placa borrada desde o primeiro quadro em que aparece, inclusive placa grande perto da câmera e trechos longos de estrada.",
-    "Desafio do canal (antes \"Meta do ano\"): selo DIA, EP ou meta, com prévia no celular. O do Danilo continua igual e continua contando.",
-    "Estilo Podcast novo (coral); quem usava o roxo continua com ele como \"Podcast roxo\".",
-    "A primeira geração de cada lote depois de atualizar pode demorar um pouco mais (o app refaz a busca de placas)."
+    "Destaq (antes \"Estúdio de Cortes\"): canal novo começa simples. Só o nome de outras pessoas já sai com bipe; placas, bipe no palavrão e rostos você liga em Privacidade.",
+    "Vídeo longo sem IA: nos canais novos, os títulos e a descrição saem do que foi dito no vídeo.",
+    "Vale também nos canais já criados: placa bem perto da câmera sai borrada, borrão do rosto mais suave e bipe no celular falado com o 9 separado (“11 9 8765…”).",
+    "A primeira geração de cada lote depois de atualizar pode demorar um pouco mais (o app procura as placas de novo)."
   ]
 }
