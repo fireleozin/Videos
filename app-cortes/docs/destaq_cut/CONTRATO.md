@@ -139,7 +139,8 @@ Tudo em quadros **inteiros**; segundo, só na entrada e na saída. `Q(v) = round
 8. **Final:** o montado é dividido nas pontas das faixas dos passos 5 a 7. Passada de `n` quadros a `vel` vira `max(1, round(n/vel))` quadros. Acima de 4x, sem som.
 
 **Vídeo ainda sendo ouvido (1.1).** O que não foi ouvido não é silêncio: com `infos[V].ouvido` (segundos; N‑A põe quando a fala está `ouvindo`), as pausas daquele vídeo param ali, como se ele acabasse
-em `ouvido`: vale `min(dur, ouvido)`. Só as pausas: os trechos continuam até `dur`. Sem a chave, o vídeo já foi ouvido inteiro. Um caso em `tempo.json`. Dono da conta: motor (M1).
+em `ouvido`: vale `min(dur, ouvido)`. Só as pausas: os trechos continuam até `dur`. Sem a chave, o vídeo já foi ouvido inteiro. Um caso em `tempo.json`. Dono da conta: motor (M1). `renderizar_janela` não recebe `infos`: ali vai em `corte["ouvido"] = {"V1": s}` (N‑A põe os dois).
+- Ao olhar e ao converter: `enquadrar(…, modo=base.modo_para_olhar(corte, V))`, e `base.com_a_mao(corte, V)` como a base de `placa_no_ponto` e `area_na_origem`; sem isso o recorte feito à mão não entra na conta.
 
 **Pausas** (`tempo.achar_pausas`): palavras em ordem; vídeo com menos de 3 não tem pausa. Fim da palavra = `min(fim, ini + max(0,5; 0,09 × letras))`. Silêncio de `max(minimo_s, 0,4)` ou mais vira
 pausa, de 0,15 s depois da fala a 0,20 s antes da próxima; o silêncio do começo (desde 0) e o do fim (até a duração) contam sem essa folga na ponta. Pontas com 3 casas. O jeito é
@@ -724,6 +725,10 @@ A pessoa pode trazer a gravação dela (`papel:"narracao"`, com `linha`, `comeco
 - **Proteção (vale em todos os caminhos):** `bipe_narracao.faixas(palavras, cfg)` e `bipar(...)`. **(1.1)** `faixas` traz **sempre** os dados pessoais (`privacidade.trechos_sensiveis`) e, com o bipe do
   canal ligado, os palavrões; na legenda dela, `•••` (o motor já faz as duas coisas). O `ref` do projeto não muda; o núcleo troca pela cópia protegida ao montar o `corte` e ao servir o arquivo. Vídeo final e janela **esperam** a gravação ser ouvida, com o bipe do canal
   ligado ou não; não conseguiu ouvir = 409 "Não consegui ouvir a sua narração, e ela pode ter um dado pessoal. Tente de novo ou tire a narração.", nunca sai sem proteção.
+- **Vídeo que a pessoa trouxe e pôs por cima (1.1).** Item `midia:"video"` com `origem:"arquivo"` passa pelo **mesmo** caminho da narração: N‑B ouve o som dele junto com a fala; se há o que cobrir, faz uma cópia em
+  `arquivos/protegidas/` com a imagem intacta (`-c:v copy`) e o som com bipe; N‑A troca o `ref` pela cópia ao montar o `corte` e ao servir o arquivo, e põe **`som_protegido:true`** no item. Com a marca, o motor usa o som; sem
+  ela, a imagem entra **sem som** e com aviso, e nunca some. **A placa é sempre do motor**, com ou sem a marca. Vídeo final e janela esperam ele ser ouvido; não conseguiu ouvir = entra sem som, com o aviso (não é 409). Meme e
+  som do acervo não passam por aqui. A palavra dita nele não vira legenda.
 - **Legenda:** onde a narração fala, a legenda é a dela, com as mesmas regras (dinheiro, hora, número, troca, esconder). Num buraco de mais de
   1 s entre as frases dela, volta a legenda da cena. Sem narração, nada muda.
 - **Som:** a narração entra na mistura **depois** do passo que muda a velocidade do vídeo montado; se passasse por ele, sairia esticada e

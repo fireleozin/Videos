@@ -1347,7 +1347,9 @@ def garantir_palavroes(corte: dict, transcricoes: dict, cfg: dict) -> int:
                 w0, w1 = float(w[0]), float(w[1])
             except (TypeError, ValueError, IndexError):
                 continue
-            if not (a - 0.05 <= w0 < b) or not e_palavrao(str(w[2]), cfg):
+            # o trecho também pode começar no meio do palavrão: o resto dele (0,1 s ou mais) ainda se ouve
+            dentro = a - 0.05 <= w0 < b or (w0 < a and pausas._fim_real((w0, w1, w[2])) - a >= 0.1)
+            if not dentro or not e_palavrao(str(w[2]), cfg):
                 continue
             ini = round(max(0.0, w0 - 0.04), 2)
             if coberto(vid, ini) or liberado(vid, ini):

@@ -270,6 +270,17 @@ def test_dois_palavroes_colados_sao_dois_bipes():
     assert er.garantir_palavroes(c, trs, {"bipe_palavrao": True}) == 0
 
 
+def test_palavrao_partido_pelo_comeco_do_trecho_tambem_ganha_bipe():
+    """O corte começa no meio do palavrão: o resto dele saía sem bipe."""
+    trs = {"V1": {"palavras": [[1.0, 1.5, "caralho", 0.9], [1.6, 1.9, "mano", 0.9]]}}
+    for inicio, bipes in ((1.2, 1), (1.4, 1), (1.45, 0), (1.55, 0)):          # 0,05 s de sobra não se entende
+        c = {"trechos": [{"video": "V1", "inicio": inicio, "fim": 5.0}]}
+        assert er.garantir_palavroes(c, trs, {"bipe_palavrao": True}) == bipes, inicio
+    # palavra que o Whisper esticou por cima do silêncio: o fim de verdade é que conta
+    trs = {"V1": {"palavras": [[1.0, 4.0, "caralho", 0.9]]}}
+    assert er.garantir_palavroes({"trechos": [{"video": "V1", "inicio": 2.0, "fim": 5.0}]}, trs, {"bipe_palavrao": True}) == 0
+
+
 def test_animacao_pode_durar_o_corte_todo():
     eds = er.normalizar_edicoes([{"id": "rec", "tipo": "pronto", "video": "V1", "inicio": 0.5, "fim": 20.5,
                                   "efeito": "moldura_rec", "origem": "animacao", "inteiro": True},
