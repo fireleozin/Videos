@@ -123,12 +123,13 @@ def numero(q):
 def recorte(q):
     """(x esquerdo, x direito) do original que aparecem no quadro 9:16, pela régua."""
     h, w = q.shape[:2]
+    achou = []
     for y in range(int(h * 0.5), int(h * 0.85), 4):
         f = q[y:y + 3].mean(axis=(0, 2))
         inc = np.polyfit(np.arange(6, w - 6), f[6:-6], 1)
         if inc[0] * w > 25 and np.abs(np.polyval(inc, np.arange(6, w - 6)) - f[6:-6]).max() < 4:
-            return tuple((np.polyval(inc, x) - 30) / 190 for x in (0, w))
-    return None
+            achou.append([(np.polyval(inc, x) - 30) / 190 for x in (0, w)])
+    return tuple(np.median(achou, axis=0)) if len(achou) >= 6 else None      # a beirada borrada da régua engana uma linha ou outra
 
 
 def letras(q):
