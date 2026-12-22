@@ -30,6 +30,7 @@ def texto(a, t="OI", v="V1", **k):
 COPIA = {"op": "trecho.copiar", "trecho": "t1", "antes_de": "t1"}       # t4 = V1 inteiro repetido, antes do original
 VEL = V("efeito.inserir", 10, 40, tipo="velocidade", velocidade=4)
 MEME = V("midia.inserir", 50, 53, origem="meme", ref="p_risada", midia="video", nome="Risada")
+NARRA = {"op": "midia.inserir", "origem": "arquivo", "ref": "voz.m4a", "midia": "som", "papel": "narracao", "linha": 12.4, "inicio": 0, "fim": 31.2}
 CASOS = [
     # nome, operações de preparação, operações do caso
     ("cortar no meio divide", [], [cortar(30, 40)]),
@@ -115,6 +116,8 @@ CASOS = [
     ("replay que repete", [], [V("efeito.inserir", 10, 12, tipo="replay", vezes=2), V("efeito.inserir", 20, 22, tipo="replay", vezes=9), V("efeito.inserir", 30, 31, tipo="zoom", vezes=3), {"op": "efeito.mudar", "id": "i1", "vezes": 3}]),
     ("estilo da legenda só da lista", [], [{"op": "regra.definir", "chave": "legenda.estilo", "valor": "branca"}, {"op": "regra.definir", "chave": "legenda.estilo", "valor": "inventado"}]),
     ("nome de arquivo com dois pontos no meio", [], [{**MEME, "origem": "arquivo", "ref": "sons/a..b.mp4"}, {**MEME, "origem": "arquivo", "ref": "sons/../b.mp4"}, {**MEME, "origem": "arquivo", "ref": "./b.mp4"}]),
+    # acrescentados na 0.6 (pedido da equipe da tela)
+    ("aparar a narração", [NARRA], [{"op": "midia.mudar", "id": "i1", "dur": 12.5}, {"op": "midia.mudar", "id": "i1", "linha": 14.4, "comeco": 2, "dur": 10}, {"op": "midia.mudar", "id": "i1", "inicio": 5, "fim": 8}, {"op": "midia.mudar", "id": "i1", "dur": 0.05}]),
 ]
 
 

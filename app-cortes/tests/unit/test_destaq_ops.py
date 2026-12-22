@@ -13,6 +13,9 @@ from cortes_app.destaq import ops
 VIDEOS = [{"id": "V1", "nome": "a.mp4", "dur": 120.0}, {"id": "V2", "nome": "b.mp4", "dur": 60.5}, {"id": "V3", "nome": "c.mp4", "dur": 30.0}]
 
 
+V4 = {"id": "V4", "nome": "d.mp4", "dur": 45.0}
+
+
 def proj(videos=VIDEOS):
     return ops.novo_projeto("p1", "Teste", videos=videos)
 
@@ -189,6 +192,45 @@ def test_dois_pedidos_que_esperavam_valem_na_ordem_em_que_entraram():
         assert [x for x in pedacos(p) if x[0] == "V1"] == certo
         p = ops.refazer(p, 2)["projeto"]
         assert [x for x in pedacos(p) if x[0] == "V1"] == certo
+
+
+def test_trazer_videos_num_projeto_aberto_e_um_pedido():
+    v5 = {"id": "V5", "nome": "e.mp4", "dur": 10.0}
+    p = ops.registrar(proj(), [cortar("V1", 30, 40)])["projeto"]
+    r = ops.trazer_videos(p, [V4, v5], antes_de="t2", quando="2026-12-22T10:00:00", uid="v-1")
+    p = r["projeto"]
+    assert r["pedido"]["resumo"] == "Trouxe 2 vídeos" and r["pedido"]["n"] == 2 and r["pedido"]["quando"]
+    assert [x[0] for x in pedacos(p)] == ["V1", "V1", "V4", "V5", "V2", "V3"] and [v["id"] for v in p["videos"]][-2:] == ["V4", "V5"]
+    assert ops.trazer_videos(p, [V4, v5], uid="v-1")["projeto"]["trechos"] == p["trechos"]      # a tela reenviou: nada dobra
+    assert ops.ponto(r["pedido"], p) == {"video": "V4", "s": 0.0}
+    p = ops.registrar(p, [cortar("V4", 10, 20)])["projeto"]
+    cheio = p["trechos"]
+    p = ops.desfazer(p, 2)["projeto"]                               # sem o vídeo, o corte dentro dele não deixa sobra
+    assert pedacos(p) == [("V1", 0.0, 30.0), ("V1", 40.0, 120.0), ("V2", 0.0, 60.5), ("V3", 0.0, 30.0)]
+    p = ops.desfazer(p, 3)["projeto"]
+    assert "V4" not in [x[0] for x in pedacos(p)]
+    p = ops.refazer(ops.refazer(p, 3)["projeto"], 2)["projeto"]
+    assert pedacos(p) == [(t["video"], t["inicio"], t["fim"]) for t in cheio]
+    p = ops.desfazer(ops.desfazer(ops.desfazer(p, 2)["projeto"], 1)["projeto"], 3)["projeto"]
+    assert p["trechos"] == proj()["trechos"]
+
+
+def test_video_que_ainda_esta_baixando_entra_quando_chega():
+    r = ops.trazer_videos(proj(), [{"id": "V4", "nome": "link", "dur": None}], uid="a")
+    p = r["projeto"]
+    assert r["pedido"] is None and p["rev"] == 1 and len(p["videos"]) == 4 and pedacos(p) == pedacos(proj())
+    r = ops.trazer_videos(p, [{**V4, "fps": 30}], por="app")
+    assert r["pedido"]["resumo"] == "Trouxe o vídeo “d.mp4”" and pedacos(r["projeto"])[-1] == ("V4", 0.0, 45.0)
+    assert ops.video(r["projeto"], "V4")["fps"] == 30 and len(r["projeto"]["videos"]) == 4
+    assert ops.trazer_videos(r["projeto"], [V4])["pedido"] is None                              # já está lá
+    assert "já está na linha" in recusa(r["projeto"], {"op": "video.inserir", "video": "V4"})
+    assert "não está pronto" in recusa(p, {"op": "video.inserir", "video": "V4"})
+
+
+def test_primeiro_pedido_do_projeto_e_trazer_um_video():
+    """Sem nenhum pedido antes, o vídeo novo não pode virar "o começo": Ctrl+Z tira."""
+    p = ops.trazer_videos(proj(), [V4])["projeto"]
+    assert ops.desfazer(p)["projeto"]["trechos"] == proj()["trechos"]
 
 
 def test_pedido_antigo_que_saiu_da_lista_continua_valendo(monkeypatch):
@@ -375,6 +417,12 @@ def test_midia_ref_nunca_sai_da_pasta():
     for ruim in ("../config.json", "C:\\Users\\x\\a.mp3", "/etc/passwd", "a/../../b", "", " a", "a\x00b", "\\\\pc\\x"):
         recusa(proj(), {**m, "ref": ruim})
     p = faz(proj(), {**m, "ref": "destaq/sons/a1.m4a", "papel": "narracao", "linha": 12.4, "inicio": 0, "fim": 31.2})
+    r = ops.registrar(p, [{"op": "midia.mudar", "id": "i1", "linha": 14.4, "comeco": 2.0, "dur": 20, "video": "V2", "inicio": 9}])
+    i = r["projeto"]["itens"][0]                                    # aparar a narração: o lugar na cena não entra na conta
+    assert (i["linha"], i["comeco"], i["dur"], i["video"], i["inicio"], i["fim"]) == (14.4, 2.0, 20.0, "V1", 0.0, 20.0)
+    assert limpo(ops.desfazer(r["projeto"])["projeto"]) == limpo(p)
+    assert faz(p, {"op": "midia.mudar", "id": "i1", "dur": 0})["itens"][0]["dur"] == ops.MENOR_NARRACAO
+    assert "Faltou" in recusa(p, {"op": "midia.mudar", "id": "i1", "inicio": 5, "fim": 8})
     assert p["itens"][0]["linha"] == 12.4 and p["itens"][0]["dur"] == 31.2 and "pos" not in p["itens"][0]
 
 
@@ -461,8 +509,10 @@ def test_resumo_de_toda_operacao_sem_termo_tecnico():
             {"op": "musica.inserir", "faixa": "f1", "nome": "Batida"}, {"op": "fala.riscar", "video": "V1", "inicio": 3, "fim": 4, "texto": "né"},
             {"op": "desfoque.inserir", "video": "V1", "x": .1, "y": .1, "w": .2, "h": .2}, cortar("V1", 30, 40),
             {"op": "regra.definir", "chave": "legenda.ligada", "valor": True})
+    p["videos"].append(V4)
     tempo = {"video": "V1", "inicio": 50.0, "fim": 60.0}
     casos = {
+        "video.inserir": {"video": "V4"},
         "texto.inserir": texto("OI", a=50), "texto.mudar": {"id": "i1", "texto": "B"}, "efeito.inserir": {"tipo": "velocidade", "velocidade": 8, **tempo},
         "efeito.mudar": {"id": "i2", "intensidade": "forte"}, "midia.inserir": {"origem": "som", "ref": "pop", "midia": "som", **tempo},
         "midia.mudar": {"id": "i3", "mudo": True}, "item.mover": {"id": "i1", "inicio": 60}, "item.ligar": {"id": "i1", "ligado": False},
@@ -884,6 +934,50 @@ def test_acaso_desfazer_e_como_se_nunca_tivesse_existido(semente):
 
 
 @pytest.mark.parametrize("semente", range(40))
+def test_acaso_com_videos_que_chegam_depois(semente):
+    """Vídeos trazidos no meio da edição, com cortes, cópias e mudanças de ordem dentro deles, desfeitos em qualquer ordem."""
+    rng = random.Random(9000 + semente)
+    novos = [V4, {"id": "V5", "nome": "e.mp4", "dur": 18.5}]
+    p, traz = proj(), {}
+    p0 = p["trechos"]
+    for _ in range(14):
+        if novos and rng.random() < 0.3:
+            v = novos.pop()
+            r = ops.trazer_videos(p, [v], antes_de=rng.choice([None] + [t["id"] for t in p["trechos"]]))
+            traz[r["pedido"]["n"]] = v["id"]
+        else:
+            t = rng.choice(p["trechos"])
+            a = round(rng.uniform(t["inicio"], t["fim"] - 0.05), 3)
+            r = ops.registrar(p, [rng.choice([
+                cortar(t["video"], a, round(a + rng.choice([0.5, 3, 9]), 3)), {"op": "trecho.dividir", "trecho": t["id"], "em": a},
+                {"op": "trecho.aparar", "trecho": t["id"], "fim": a + 0.2}, {"op": "trecho.copiar", "trecho": t["id"], "antes_de": None},
+                {"op": "trecho.devolver", "video": t["video"], "inicio": max(0, a - 5), "fim": a + 5},
+                {"op": "trecho.mover", "trecho": t["id"], "antes_de": rng.choice([None] + [x["id"] for x in p["trechos"]])}])])
+        p = r["projeto"]
+        _confere(p)
+    def aparece(q):                                                 # a ordem dos pedaços pode mudar; o que aparece, não
+        return {k: ops._cobre(q, *k) for k in {(t["video"], ops._copia(t)) for t in q["trechos"]}}
+    cheio = aparece(p)
+    ns = [x["n"] for x in p["pedidos"]]
+    for _ in range(40):
+        n = rng.choice(ns)
+        lig = next(x for x in p["pedidos"] if x["n"] == n)["ligado"]
+        p = (ops.desfazer if lig else ops.refazer)(p, n)["projeto"]
+        _confere(p)
+        for x in p["pedidos"]:                                      # sem o pedido que o trouxe, nada do original aparece
+            if x["n"] in traz and not x["ligado"]:
+                assert not ops.familia(p, traz[x["n"]]) or len(p["trechos"]) == 1, (semente, n)
+    for n in reversed(ns):
+        if next(x for x in p["pedidos"] if x["n"] == n)["ligado"]:
+            p = ops.desfazer(p, n)["projeto"]
+    assert p["trechos"] == p0
+    for n in ns:
+        p = ops.refazer(p, n)["projeto"]
+    fim = aparece(p)
+    assert set(fim) == set(cheio) and not any(_longe(fim[k], cheio[k]) for k in cheio), (cheio, fim)
+
+
+@pytest.mark.parametrize("semente", range(40))
 def test_acaso_nada_se_perde_sem_ninguem_ter_pedido(semente):
     """Com dividir, mover, aparar e copiar no meio: some do vídeo só o que um pedido que vale mandou tirar."""
     rng = random.Random(4000 + semente)
@@ -954,4 +1048,5 @@ def test_casos_compartilhados_com_a_tela():
         sys.path.remove(str(pasta))
     assert json.loads((pasta / "ops.json").read_text(encoding="utf-8")) == json.loads(json.dumps(gerar_ops.gerar()))
     usadas = {o["op"] for c in gerar_ops.CASOS for lista in c[1:] for o in lista}
-    assert set(ops.OPS) <= usadas | {"trecho.cortar"}, set(ops.OPS) - usadas
+    # video.inserir só nasce no servidor (POST /videos): a tela nunca faz essa conta
+    assert set(ops.OPS) <= usadas | {"trecho.cortar", "video.inserir"}, set(ops.OPS) - usadas

@@ -251,14 +251,14 @@ def test_render_com_efeitos_animacoes_e_logo(app_isolado, video_sintetico, trans
         assert uid in uids or any(nome in a for a in avisos), (uid, avisos)
     assert corte["efeitos_usados"]["logo"] is True
     assert any("não está pronto" in a for a in corte["relatorio_render"]["avisos"])
-    # a logo aparece no canto de cima à esquerda depois do gancho (cor amarela)
+    # a logo aparece no canto de cima à esquerda depois do gancho (cor amarela), 80 px mais baixa por causa da linha do "REC"
     png = tmp_path / "q.png"
     subprocess.run([FFMPEG, "-v", "error", "-y", "-ss", "8", "-i", str(saida), "-frames:v", "1", str(png)], check=True)
     im = Image.open(png).convert("RGB")
     W = im.width
-    x, y = int(70 / 1080 * W), int(250 / 1920 * im.height)
+    x, y = int(70 / 1080 * W), int(330 / 1920 * im.height)
     r, g, b = im.getpixel((x + 5, y + 5))
-    assert r > 180 and g > 150 and b < 140, (r, g, b)
+    assert r > 200 and g > 180 and b < 100, (r, g, b)
     assert ffprobe_json(saida)["streams"][1]["codec_type"] == "audio"
 
 
