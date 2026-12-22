@@ -31,7 +31,7 @@ def item(k, tipo, a, d, **x):
 
 
 @pytest.mark.parametrize("fps", [30, 60])
-@pytest.mark.parametrize("tipo", ["screen", "multiply", "alfa", "cartao", "gif", "foto", "video da pessoa", "transicao", "animacao"])
+@pytest.mark.parametrize("tipo", ["screen", "multiply", "alfa", "cartao", "gif", "foto", "video da pessoa", "transicao", "animacao", "borrão no fim"])
 def test_nenhum_quadro_preto(app_isolado, tmp_path, monkeypatch, fps, tipo):
     v = tmp_path / "v.mp4"
     ff("-f", "lavfi", "-i", f"color=0x909090:s=640x360:r={fps}:d=16", "-f", "lavfi", "-i", "sine=f=220:r=48000:d=16", "-c:v", "libx264", "-preset",
@@ -49,12 +49,14 @@ def test_nenhum_quadro_preto(app_isolado, tmp_path, monkeypatch, fps, tipo):
         t += d + 0.31
     onde = {"origem": "arquivo", "midia": "imagem" if tipo in ("foto", "gif") else "video", "ref": "x",
             "pos": {"modo": "livre", "x_pct": 50, "y_pct": 50, "larg_pct": 100}, "borda": False} if tipo in ("foto", "gif", "video da pessoa") else \
-        {"origem": "animacao", "ref": "seta", "midia": "video"} if tipo == "animacao" else {"origem": "pronto", "ref": "x", "midia": "video"}
-    eds = [item(k, tipo, a, 0.53, **onde) for k, a in enumerate(INICIOS)] if tipo != "transicao" else [
+        {} if tipo == "borrão no fim" else {"origem": "animacao", "ref": "seta", "midia": "video"} if tipo == "animacao" else {"origem": "pronto", "ref": "x", "midia": "video"}
+    eds = [] if tipo == "borrão no fim" else [item(k, tipo, a, 0.53, **onde) for k, a in enumerate(INICIOS)] if tipo != "transicao" else [
         {"id": f"e{k}", "tipo": "transicao", "video": "V1", "trecho": f"t{k + 1}", "inicio": trechos[k + 1]["inicio"], "estilo": e, "ligado": True}
         for k, e in enumerate(("flash", "desfoque", "glitch", "zoom", "flash"))]
     c = {"id": "E1", "edicao": True, "manter_tudo": True, "titulos": ["a"], "titulo": "a", "formato": "horizontal", "modo": "cinema", "legendas": False,
          "tirar_pausas": False, "trechos": trechos, "edicoes": eds, "riscos": []}
+    if tipo == "borrão no fim":                     # o último quadro chegava sem duração e sumia
+        c["desfoques"] = [{"id": "d", "video": "V1", "motivo": "placa", "x": 0.3, "y": 0.3, "w": 0.2, "h": 0.1, "inicio": 5.0, "fim": 16.0}]
     cfg = config.carregar()
     cfg.update({"canal": "x", "canal_atual": "x", "desfocar_placas": False, "limpar_audio": False, "fps_saida": str(fps)})
     s = tmp_path / "s.mp4"
@@ -65,7 +67,7 @@ def test_nenhum_quadro_preto(app_isolado, tmp_path, monkeypatch, fps, tipo):
     J.renderizar_janela(c, {"V1": str(v)}, {"V1": []}, cfg, 2.0, 11.0, None, tmp_path / "j.mp4")
     total = T.montar_tempo(c, {}, {"V1": {"dur": 16.0}}, fps)["total_final"]
     for nome, m in (("final", medias(s)), ("janela", medias(tmp_path / "j.mp4"))):
-        assert abs(len(m) - (total if nome == "final" else 9.0) * fps) <= 1
+        assert len(m) == round((total if nome == "final" else 9.0) * fps), nome
         # o fade do fim só escurece os últimos quadros do vídeo final
         escuros = [(k, round(m[k])) for k in range(len(m) - round(0.4 * fps) * (nome == "final")) if m[k] < 0.8 * np.median(m)]
         assert not escuros, (nome, escuros)

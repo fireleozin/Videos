@@ -104,7 +104,7 @@ def test_nada_automatico_no_projeto(videos, tmp_path):
     ef = res["efeitos"]
     assert res["dur"] == pytest.approx(20.0, abs=0.06)
     assert not (ef["popups"] or ef["enfases"] or ef["transicoes"] or ef["sfx"] or ef["emojis"])
-    assert "Gancho" not in res["legendas.ass"].replace("Style: Gancho", "") and "tpad" not in res["filtro.txt"]
+    assert "Gancho" not in res["legendas.ass"].replace("Style: Gancho", "") and "stop_duration" not in res["filtro.txt"]
 
 
 def test_bipe_continua_no_projeto(videos, tmp_path):

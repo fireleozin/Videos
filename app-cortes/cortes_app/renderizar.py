@@ -2974,7 +2974,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     # ---------- sobreposições: emojis e selo do canal ----------
     atual = "[cv]"
     if manter:          # projeto: na grade de quadros antes de qualquer efeito, texto ou imagem (o concat sai com tempos quebrados)
-        filtros.append(f"[cv]fps={fps}[cvg]")
+        # e com a conta exata: o último quadro, depois de um borrão, chega sem duração, e o fps= o jogava fora
+        filtros.append(f"[cv]fps={fps},tpad=stop_mode=clone:stop=3,trim=end_frame={corte['_calc']['total']}[cvg]")
         atual = "[cvg]"
     emojis_usados = []
     if ap["memes"].get("emojis") and not corte.get("sem_emojis"):
