@@ -218,32 +218,6 @@ def ditas(ctx: dict, texto: str, video: str | None = None, cortadas: bool = Fals
     return sorted(out, key=lambda o: (o["final"] or 0.0, o["inicio"]))
 
 
-def cenas(ctx: dict, texto: str) -> list:
-    """Momentos da fala que lembram a cena descrita ("quando o passageiro dorme" -> "o passageiro dormiu"): as palavras
-    que importam, pelo começo delas, perto umas das outras. É palpite: quem chama confirma com a pessoa."""
-    raiz = [t[:max(4, len(t) - 3)] for t in (V.norma(p) for p in texto.split())
-            if len(t) >= 4 and t not in V.ENCHE and t not in V.PRONOME]
-    out = []
-    if not raiz:
-        return []
-    for v, _f, ind in _falas(ctx):
-        k = 0
-        while k < len(ind.dob):
-            if any(ind.dob[k][0].startswith(r) for r in raiz):
-                jan = ind.dob[k:k + 8]
-                if all(any(t.startswith(r) for t, _a, _b in jan) for r in raiz):
-                    ini = max(j for j in range(len(jan)) if all(any(t.startswith(r) for t, _a, _b in jan[j:])
-                                                                for r in raiz))
-                    k, jan = k + ini, jan[ini:]            # o pedaço mais curto que tem todas
-                    ult = max(j for j, (t, _a, _b) in enumerate(jan) if any(t.startswith(r) for r in raiz))
-                    o = _lugar(ctx, v, ind.ws, jan[0][1], jan[ult][2])
-                    if o["final"] is not None:
-                        out.append(o)
-                    k += ult
-            k += 1
-    return sorted(out, key=lambda o: o["final"])
-
-
 def parecidas(ctx: dict, texto: str) -> list:
     """Ninguém disse exatamente isso: procura o que soa quase igual ("mercedez") ou diz quase o mesmo ("que tá saindo de
     casa" -> "tô saindo de casa"). É palpite: quem chama confirma com a pessoa."""
@@ -252,8 +226,7 @@ def parecidas(ctx: dict, texto: str) -> list:
         perto = {t for _v, _f, i in _falas(ctx) for t in i.toks if abs(len(t) - len(toks[0])) <= 1
                  and V.distancia(t, toks[0], 1) <= 1}
         return [o for t in sorted(perto) for o in ditas(ctx, t)]
-    fortes = [t for t in toks if len(t) >= 4 and t not in V.ENCHE and t not in V.PRONOME]
-    return cenas(ctx, texto) if len(fortes) >= 2 else []
+    return []
 
 
 def frases(palavras: list) -> list:

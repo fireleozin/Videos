@@ -197,6 +197,7 @@ MAIOR = set("maior maiores maiorzinha maiorzinho".split())
 MENOR = set("menor menores menorzinha menorzinho".split())
 GRANDE = {"grande": 130, "grandes": 130, "grandona": 150, "grandao": 150, "gigante": 170, "enorme": 170,
           "gigantes": 170,
+          "gigantesco": 170, "gigantesca": 170, "minusculo": 60,
           "imensa": 170, "imenso": 170, "pequeno": 75, "pequena": 75, "pequenas": 75, "pequenos": 75,
           "pequenininha": 60,
           "pequenininho": 60, "miudinha": 60, "normal": 100}
@@ -212,7 +213,8 @@ ORDINAIS = {"primeiro": 1, "primeira": 1, "1o": 1, "1a": 1, "segundo": 2, "segun
 
 # palavras de ligação e enfeite: sozinhas não pedem nada
 ENCHE = set("""
-der puder ai la entao tipo mano vei velho parca brother bro ne blz beleza ok okay porfavor favor gentileza obrigado obrigada
+der puder ai la entao tipo mano vei velho parca brother bro ne blz beleza ok okay
+porfavor favor gentileza obrigado obrigada
 valeu vlw ta tah so assim ei oi ola po pow poxa rapaz moco chefe amigo parceiro bicho tambem ja mesmo logo uai opa aff
 hein sabe entendeu certo tranquilo kk rs daquele daquela aquele aquela aquilo um uma uns umas o a os as eu me mim meu
 minha meus minhas voce gente de do da dos das no na nos nas em num numa pra pro para pras pros com e que quero queria
@@ -245,7 +247,9 @@ ABREV = {w: c for c, l in _ABREV.items() for w in l.split()}
 
 # palavras comuns que NÃO são erro de digitação de um comando (senão "conta" viraria "corta")
 COMUNS = set("""
-tapa tapas afasta afastar afaste colada colado comentario comentarios comentou repente gostar gostaria gostava gostou miuda miudo miudas miudos miudinha miudinho prefiro prefere preferia preferir
+borda bordas beira beirada cida cidinha exagerado exagerada exagero tapa tapas afasta afastar afaste colada colado
+comentario comentarios comentou repente gostar gostaria gostava gostou miuda miudo miudas
+miudos miudinha miudinho prefiro prefere preferia preferir
 enxergo enxerga enxergar custa custaria caras cadeira cadeiras quintal fogao morte mortes morto morta pobre pobres mole
 soube lendo parando seguindo lavar lavando lavou cinto cintos mirar mirando brinco brincos prego pregos ferro ferros
 conta contas porta portas certa certo torta carta curta curto corda corre correr corrida corridas corro carro carros
@@ -415,7 +419,8 @@ def corrigir(w: str, nao_mexer=frozenset()) -> str:
         if t in CONHECIDAS or t in ABREV:
             return ABREV.get(t, t)
     raiz = re.sub(r"(z?inh[oa]s?|z?ao|z?ona)$", "", w)     # "zoomzão", "textinho", "palminha"
-    raiz = next((r for r in (raiz, raiz + "o", raiz + "a", raiz + "as") if r in OBJETO or r in REACAO), "") if raiz != w and len(raiz) > 2 else ""
+    raiz = next((r for r in (raiz, raiz + "o", raiz + "a", raiz + "as") if r in OBJETO or r in REACAO), "") \
+        if raiz != w and len(raiz) > 2 else ""
     if raiz:
         return raiz
     if len(w) > 18:
@@ -510,7 +515,8 @@ def pedacos(frase: str, nao_mexer=frozenset()) -> list:
         elif k == "pal":
             n = norma(o)
             if n:
-                c = {"é": "eh", "dá": "dah", "dê": "dah"}.get(o.lower()) or corrigir(n, nao_mexer)
+                nome = bool(out) and o[0].isupper() and not o.isupper() and n not in ABREV        # "tia Cida" é nome
+                c = {"é": "eh", "dá": "dah", "dê": "dah"}.get(o.lower()) or (n if nome else corrigir(n, nao_mexer))
                 out.append(Tok(o, n, c, a, b, "pal"))
         else:
             n = re.sub(r"\s", "", o.lower())

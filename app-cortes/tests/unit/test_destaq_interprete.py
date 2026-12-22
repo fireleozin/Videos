@@ -12,12 +12,26 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import destaq_medidor as M  # noqa: E402
 
 from cortes_app.destaq import ancoras as A  # noqa: E402
+from cortes_app.destaq import resposta as K  # noqa: E402
 from cortes_app.destaq import interprete as I  # noqa: E402
 from cortes_app.destaq import ops as N  # noqa: E402
 from cortes_app.destaq import vocabulario as V  # noqa: E402
 
 CONTEXTOS = json.loads((M.DADOS / "contextos.json").read_text(encoding="utf-8"))
 CTX = {k: M.montar_ctx(v) for k, v in CONTEXTOS.items()}
+
+
+@pytest.fixture(autouse=True)
+def so_o_interprete(request, monkeypatch):
+    """Aqui se prova a leitura do intérprete sozinho. O segundo leitor (conferencia.py) tem os testes dele; quem precisa
+    dos dois juntos pede `com_conferencia`."""
+    if "com_conferencia" not in request.fixturenames:
+        monkeypatch.setattr(I, "_conferir", lambda frase, r, ctx: r)
+
+
+@pytest.fixture
+def com_conferencia():
+    """Só um aviso para `so_o_interprete`."""
 
 
 def pedir(frase, ctx="motorista", **muda):
@@ -310,7 +324,6 @@ motorista | apaga o texto meta batida | aplicado confirmar | item.apagar id=i4
 motorista | tira o zoom | aplicado | item.apagar id=i2
 motorista | maior | aplicado | texto.mudar id=i4
 motorista | um pouco mais pra direita | aplicado | texto.mudar id=i4
-motorista | mais tarde | aplicado | item.mover id=i4
 motorista | deixa vermelho | aplicado | texto.mudar id=i4 cor=#FF4040
 motorista | atrasa ele 1 segundo | aplicado | item.mover id=i4
 motorista | muda pra branco | aplicado | texto.mudar id=i4 cor=#FFFFFF
@@ -728,7 +741,9 @@ motorista | desriscar o mano deixa eu contar | aplicado nao_sei completar
 motorista | acelera as pausa 5x e bota legenda amarela | varios
 motorista | música off | aplicado | musica.apagar
 motorista | pausa a música em 1:00 | aplicado confirmar
-motorista | música só enquanto eu tô no posto | confirmar completar aplicado escolher
+motorista | música só enquanto eu tô no posto | nao_achei
+motorista | mais tarde | aplicado | item.mover id=i4
+motorista | tira | confirmar
 motorista | bota a música pra começar no 1:00 | aplicado confirmar | musica.mudar @V1:60
 motorista | abaixa tudo | completar nao_sei aplicado confirmar
 motorista | aumenta o som geral | confirmar aplicado
@@ -752,7 +767,6 @@ motorista | primeiro corta de 0:10 a 0:15, depois bota um zoom em 1:00, por fim 
 motorista | corta de 0:10 a 0:15 e faz um café | varios
 motorista | eita | info nao_sei
 motorista | bota aí | completar
-motorista | tira | completar
 motorista | muda | completar
 motorista | acelera | completar
 motorista | escreve "" | completar
@@ -1333,7 +1347,6 @@ podcast | Gostaria de remover os primeiros dois minutos | confirmar | trecho.cor
 podcast | Insira o texto "Capítulo 1" aos 3 minutos e 20 segundos | aplicado | texto.inserir @V1:200
 podcast | Poderia destacar em verde os valores? | aplicado confirmar | regra.definir
 podcast | No instante 10:00, insira "Pausa para o café" | aplicado | texto.inserir @V1:600
-podcast | Remova as hesitações, como "né" e "tipo" | confirmar escolher completar
 podcast | Desejo que a legenda fique na cor azul e no topo | aplicado | regra.definir chave=legenda.cor
 podcast | Pode deixar o texto da Marina por mais tempo? | aplicado | item.mover id=i1
 receita | quando eu falar forno bota um ding | escolher
@@ -2154,18 +2167,31 @@ def test_volta_ao_normal_nao_mexe_em_fala_riscada():
 
 # ------------------------------------------------------------------ "fiz" só quando fez exatamente aquilo
 @pytest.mark.parametrize("frase", [
-    "afasta a legenda da borda", "zoom em quem tá falando", "congela no pôr do sol", "legenda karaokê amarela",
+    "legenda verde com contorno preto", "zoom em quem tá falando", "congela no pôr do sol", "legenda amarela xablau",
     "bota \"bata bem\" no vídeo da batedeira", "faltando 10 segundos pra acabar escreve SEGUE LÁ"])
-def test_palavra_sem_dono_nao_aplica(frase):
-    r = pedir(frase)
+def test_palavra_sem_dono_nao_aplica(frase, com_conferencia):
+    r = I.interpretar(frase, CTX["motorista"])
     assert not aplicadas(r) and r["tipo"] in ("completar", "confirmar", "nao_sei", "nao_da", "nao_achei"), r
 
 
-def test_freio_diz_o_que_entendeu_e_o_que_ficou_de_fora():
-    r = pedir("bota um zoom xablau")
+def test_freio_diz_o_que_entendeu_e_o_que_ficou_de_fora(com_conferencia):
+    r = I.interpretar("bota um zoom xablau", CTX["motorista"])
     assert r["tipo"] == "completar" and "zoom" in r["pergunta"] and "xablau" in r["pergunta"]
-    r = pedir("legenda amarela xablau")
-    assert r["tipo"] == "confirmar" and "amarela" in r["resumo"] and "xablau" in r["resumo"]
+    r = I.interpretar("legenda amarela xablau", CTX["motorista"])
+    assert r["tipo"] == "confirmar" and "amarelo" in r["resumo"] and "xablau" in r["resumo"]
+    r = I.interpretar('Remova as hesitações, como "né" e "tipo"', CTX["podcast"])
+    assert r["tipo"] == "confirmar" and "tipo" in r["resumo"]
+
+
+def test_achados_do_segundo_leitor():
+    """Erros que o conferente mostrou e que agora já saem certos daqui."""
+    def ops(f, ctx="motorista"):
+        return {o.get("chave") or o.get("intensidade") or o["id"]: o.get("valor") for o in pedir(f, ctx)["ops"]}
+    assert ops("tira essa caixinha preta atrás da legenda") == {"legenda.fundo": False}
+    assert ops("legenda karaokê amarela") == {"legenda.estilo": "karaoke", "legenda.cor": "#FFD400"}
+    assert ops("o tremor tá exagerado, segura um pouco", "jogos") == {"leve": None}
+    assert pedir("o zoom ficou tarde, puxa meio segundo pra trás")["resumo"].startswith("Zoom: em 2:37")
+    assert pedir("afasta a legenda da borda")["resumo"] == "Legenda mais para cima."
 
 
 def test_ja_esta_no_limite_nao_diz_que_fez():
@@ -2511,3 +2537,214 @@ def test_modulos_puros():
     s = subprocess.run([sys.executable, "-c", cod], capture_output=True, text=True, encoding="utf-8", cwd=M.APP,
                        timeout=60)
     assert s.stdout.strip() == "[]", s.stderr
+
+
+# ------------------------------------------------------------------ o que o crítico achou, por família
+def _dito(r):
+    return " / ".join(f"{x['tipo']}: {x['resumo'] or x['pergunta']}" for x in r["partes"] or [r])
+
+
+@pytest.mark.parametrize("frase", [
+    "ninguém corta de 1:00 a 1:10", "corta de 1:00 a 1:10... não, pera", "tira a música, não pera", "não desfaz",
+    "vou querer tirar a música depois", "mais tarde eu tiro a legenda", "amanhã corta de 1:00 a 1:10"])
+def test_nao_era_ordem_e_nada_muda(frase):
+    r = pedir(frase)
+    assert r["tipo"] == "info" and not r["ops"] and not r["botoes"] and "não mexi" in r["resumo"]
+
+
+def test_opiniao_sobre_tirar_so_pergunta():
+    for f in ("acha que eu devia cortar de 1:00 a 1:10?", "você acha que eu devia tirar a música?"):
+        assert pedir(f)["tipo"] == "confirmar", f
+
+
+@pytest.mark.parametrize("frase, fez", [
+    ("sem tirar a música, abaixa ela", "Música mais baixa."),
+    ("a legenda tá muito em cima", "Legenda mais para baixo."),
+    ("a legenda ficou lá embaixo demais", "Legenda mais para cima."),
+    ("legenda minúscula demais", "Legenda maior."), ("a letra tá minúscula", "Legenda maior."),
+    ("o zoom tá exagerado", "Zoom: mais suave."), ("zoom fraquinho demais", "Zoom: mais forte."),
+    ("a música tá exagerada", "Música mais baixa."),
+    ("bota o título Bolo da tia Cida", 'Texto "Bolo da tia Cida" em 0:00.'),
+    ("escreve Rodrigo e Cida no começo", 'Texto "Rodrigo e Cida" em 0:00.'),
+    ("escreve olha isso aqui", 'Texto "olha isso" em 4:45.'),
+    ("escreve aí tira a música", 'Texto "tira a música" em 4:45.'),
+    ("escreve bora pra cima", 'Texto "bora pra cima" em 4:45.'),
+    ("muda o META BATIDA pra azul", 'Texto "META BATIDA": em azul.'),
+    ("uma palavra por vez e bem grandona", "Legenda 1 palavra por vez, maior.")])
+def test_reclamacao_texto_e_as_duas_metades(frase, fez):
+    r = pedir(frase)
+    assert (r["tipo"], r["resumo"]) == ("aplicado", fez)
+
+
+@pytest.mark.parametrize("frase, tipo, diz", [
+    ("muda o TRANSFORMAÇÃO pra azul", "nao_achei", "TRANSFORMAÇÃO"),
+    ("abaixa a música no refrão", "confirmar", "vídeo todo"),
+    ("mete uns zoom nas partes tensas", "completar", "Em quais momentos"),
+    ("vira o vídeo", "completar", "em pé ou deitado"), ("vira o vídeo pra deitado", "confirmar", "deitado"),
+    ("vê aí como ficou", "controle", "Olha como"), ("deixa o vídeo mais curto", "completar", "O que sai"),
+    ("escreve o horário aqui", "completar", "Qual horário?"), ("bota um coração aqui", "confirmar", '"coração"')])
+def test_o_que_falta_e_dito_em_vez_de_calado(frase, tipo, diz):
+    r = pedir(frase)
+    assert r["tipo"] == tipo and diz in r["resumo"] + r["pergunta"]
+
+
+def test_corta_e_tira_a_palavra_dao_na_mesma():
+    assert pedir("corta o café") == pedir("tira o café")
+
+
+@pytest.mark.parametrize("frase, aqui, tempo", [
+    ("zoom quando eu fico sem grana", "Zoom em 1:40.", "Zoom em 1:20."),
+    ("congela no pôr do sol", "Imagem congelada em 1:40.", "Imagem congelada em 1:20."),
+    ("escreve OI na parte da praia", 'Texto "OI" em 1:40.', 'Texto "OI" em 1:20.')])
+def test_cena_que_ninguem_disse_aceita_aqui_e_o_tempo(frase, aqui, tempo):
+    r = pedir(frase)
+    assert r["tipo"] in ("nao_achei", "completar") and not r["ops"]
+    assert r["guardado"] and [b["id"] for b in r["botoes"]][0] == "aqui"
+    parado = {**CTX["motorista"], "agulha": {"video": "V1", "s": 100.0, "final": 100.0}}
+    assert I.completar(r["guardado"], "aqui", parado)["resumo"] == aqui
+    assert I.completar(r["guardado"], "em 1:20", parado)["resumo"] == tempo
+
+
+@pytest.mark.parametrize("aberto, resposta, diz", [
+    ("corta", "legenda amarela", "aplicado: Legenda amarela."), ("corta", "aumenta a música", "Música mais alta."),
+    ("escreve", "legenda maior", "Legenda maior."), ("bota uma música", "escreve OI aqui", 'Texto "OI"'),
+    ("corta", "kkkk", "completar: Haha!"), ("bota um texto", "kkkk", "completar: Haha!"),
+    ("corta", "obrigada", "completar: De nada!"), ("bota um texto", "BORA PRA CIMA", 'Texto "BORA PRA CIMA"')])
+def test_pergunta_aberta_nao_engole_pedido_novo(aberto, resposta, diz):
+    r = pedir(aberto)
+    s = I.completar(r["guardado"], resposta, CTX["motorista"])
+    assert diz in _dito(s)
+    if s["tipo"] == "completar":                             # continua esperando, sem repetir a mesma pergunta
+        assert s["guardado"]["frase"] == r["guardado"]["frase"] and s["pergunta"] != r["pergunta"]
+
+
+def _com_pedidos(*peds, **muda):
+    proj = {**CTX["motorista"]["projeto"], **muda, "pedidos": [
+        {"n": n, "resumo": resumo, "frase": frase, "ops": [op], "estado": "aplicado", "ligado": True}
+        for n, resumo, frase, op in peds]}
+    return {**CTX["motorista"], "projeto": proj}
+
+
+def test_volta_ela_usa_o_historico():
+    ctx = _com_pedidos((5, "Tirei a música.", "tira a música", {"op": "musica.apagar", "id": "m1"}), musicas=[])
+    for f in ("volta ela mas bem baixinho", "volta a música bem baixinha", "não, deixa a música"):
+        r = I.interpretar(f, ctx)
+        assert r["tipo"] == "controle" and r["botoes"][0]["n"] == 5, f
+    assert "baixinho" in I.interpretar("volta ela mas bem baixinho", ctx)["resumo"]
+
+
+def test_desfaz_duas_coisas_e_ok_mas_menos():
+    ctx = _com_pedidos((5, "Cortei de 1:00 a 1:10", "corta de 1:00 a 1:10", {"op": "trecho.cortar"}),
+                       (6, "Zoom em 2:00", "zoom em 2:00", {"op": "efeito.inserir", "tipo": "zoom"}),
+                       (7, "Legenda amarela", "legenda amarela", {"op": "regra.definir", "chave": "legenda.cor"}))
+    r = I.interpretar("desfaz o corte e o zoom", ctx)
+    assert [x["botoes"][0]["n"] for x in r["partes"]] == [6, 5]
+    assert I.interpretar("ok mas menos", ctx)["tipo"] == "completar"
+    assert I.interpretar("escreve bora pra cima", ctx)["ops"][0]["texto"] == "bora pra cima"
+
+
+def _cartao(tipo, *nomes, todas=False):
+    return {"tipo": tipo, "todas": todas, "opcoes": [
+        {"id": f"o{k}", "rotulo": x, "ops": [{"op": "midia.inserir", "nome": x}]} for k, x in enumerate(nomes, 1)]}
+
+
+@pytest.mark.parametrize("texto, escolher, baixar, confirmar", [
+    ("não todas", None, None, None), ("não, todas", "todas", None, None), ("todas", "todas", None, None),
+    ("todas menos a primeira", None, None, None), ("nenhuma delas", "nao", "nao", "nao"),
+    ("sim", None, None, "aplicar"), ("pode baixar", None, None, None), ("baixa", None, None, None),
+    ("baixa a primeira", None, "o1", None), ("a segunda", "o2", "o2", None), ("manda bala", None, None, "aplicar"),
+    ("tá", None, None, "aplicar"), ("acho que sim", None, None, "aplicar"), ("👍🏽", None, None, "aplicar"),
+    ("👎", "nao", "nao", "nao"), ("ok mas menos", None, None, None), ("não corta", None, None, None)])
+def test_resposta_ao_cartao(texto, escolher, baixar, confirmar):
+    cartoes = (_cartao("escolher", "Risada fina", "Risada grossa", "Plateia", todas=True),
+               _cartao("baixar", "Risada fina", "Risada grossa"),
+               {"tipo": "confirmar", "ops": [{"op": "trecho.cortar"}]})
+    for c, quer in zip(cartoes, (escolher, baixar, confirmar)):
+        assert (K.responder_pendencia(c, texto) or {}).get("opcao") == quer, c["tipo"]
+
+
+def test_cartao_com_uma_opcao_para_baixar_e_cartao_torto():
+    assert K.responder_pendencia(_cartao("baixar", "Risada fina"), "pode baixar") == {"opcao": "o1"}
+    for ruim in (1, "x", {"a": 1}, [1, None], [{"id": "o1", "ops": 3}], [{"id": "o1", "ops": [3], "final": "x"}]):
+        for tipo in ("escolher", "baixar", "confirmar"):
+            for texto in ("sim", "a primeira", "1:20", "todas", "a grossa"):
+                K.responder_pendencia({"tipo": tipo, "ops": ruim, "opcoes": ruim}, texto)
+
+
+def test_o_segundo_leitor_da_a_ultima_palavra(monkeypatch, com_conferencia):
+    vistos, falso = [], type(sys)("cortes_app.destaq.conferencia")
+    falso.conferir = lambda frase, r, ctx: vistos.append(frase) or {**r, "resumo": "conferido"}
+    monkeypatch.setitem(sys.modules, falso.__name__, falso)
+    monkeypatch.setattr(sys.modules["cortes_app.destaq"], "conferencia", falso, raising=False)
+    assert I.interpretar("legenda amarela", CTX["motorista"])["resumo"] == "conferido"
+    g = {"frase": "zoom quando eu fico sem grana"}
+    assert I.completar(g, "em 1:20", CTX["motorista"])["resumo"] == "conferido"
+    assert vistos[0] == "legenda amarela" and "zoom" in vistos[1] and "1:20" in vistos[1]      # o pedido já juntado
+
+    def quebra(*_a):
+        raise ValueError("defeito")
+    falso.conferir = quebra
+    assert I.interpretar("legenda amarela", CTX["motorista"])["resumo"] == "Legenda amarela."
+
+
+# ------------------------------------------------------------------ contrato 1.0 (§7.1 a 7.3)
+BOTOES = set("""exemplo aplicar nao aqui desfazer refazer limpar_pedidos apagar_projeto gerar ver sugerir publicar ia
+nao_e_placa nao_e_dado palavra riscar pausas texto zoom duplicar voz_alta musica enviar adicionar_video borrar
+exemplos""".split())
+SO_PELA_MAO = {"dado.ignorar", "placa.ignorar", "video.inserir"}
+
+
+def _confere_o_contrato(r, frase):
+    for x in [r, *r["partes"]]:
+        assert {b["id"] for b in x["botoes"]} <= BOTOES, frase
+        ops = x["ops"] + [o for op in x["opcoes"] for o in op["ops"]]
+        assert not {o["op"] for o in ops} & SO_PELA_MAO, frase
+        if x["tipo"] == "escolher":
+            assert x["opcoes"] and all(o["ops"] for o in x["opcoes"]), frase
+            assert not x["todas"] or all(o in x["ops"] for op in x["opcoes"] for o in op["ops"]), frase
+
+
+@pytest.mark.parametrize("ctx", sorted(CONTEXTOS))
+def test_botoes_so_da_lista_fechada_e_nada_que_e_so_pela_mao(ctx, com_conferencia):
+    do_medidor = [(c["contexto"], c["frase"]) for c in M.carregar()[0]]
+    do_banco = [tuple(x.strip() for x in li.split(" | ")[:2]) for li in BANCO.strip().split("\n")]
+    for _c, frase in (x for x in do_medidor + do_banco if x[0] == ctx):
+        _confere_o_contrato(I.interpretar(frase, CTX[ctx]), frase)
+
+
+@pytest.mark.parametrize("frase", ["isso não é endereço", "isso não é telefone", "esse número não é telefone"])
+def test_isso_nao_e_dado_e_so_com_a_mao(frase):
+    r = pedir(frase)
+    assert r["tipo"] == "protegido" and not r["ops"] and [b["id"] for b in r["botoes"]] == ["nao_e_dado"]
+
+
+def _padaria(vezes):
+    proj = projeto([("V1", 0.0, 600.0)])
+    proj["videos"][0]["dur"] = 600.0
+    return contexto(proj, [{"video": "V1", "ini": 2.0 + 5 * n, "texto": "olha a padaria ali"} for n in range(vezes)])
+
+
+def test_palavra_dita_70_vezes_nenhuma_fica_de_fora():
+    r = pedir("bota um zoom quando eu falar padaria", _padaria(70))
+    assert r["tipo"] == "escolher" and r["todas"] and len(r["opcoes"]) == 40
+    assert len(r["ops"]) == 70 and "70" in r["pergunta"] and "40" in r["pergunta"]
+
+
+@pytest.mark.parametrize("frase", ["toda vez que eu falar padaria bota um zoom", "troca padaria por mercado na legenda",
+                                   "toda vez que eu falar padaria tira o som"])
+def test_toda_vez_vai_direto_ate_doze(frase):
+    assert pedir(frase, _padaria(12))["tipo"] == "aplicado"
+    r = pedir(frase, _padaria(13))
+    assert r["tipo"] == "confirmar" and "13" in r["resumo"]
+
+
+def test_sempre_leva_a_regra():
+    r = pedir("a legenda é sempre amarela")
+    assert r["tipo"] == "aplicado" and r["regra"]
+
+
+@pytest.mark.parametrize("frase, tipo", [
+    ("tem muita pausa", "escolher"), ("zoom no painel", "confirmar"), ("música começa forte e depois baixa", "nao_da")])
+def test_na_duvida_pergunta(frase, tipo):
+    r = pedir(frase)
+    assert r["tipo"] == tipo and not aplicadas(r)

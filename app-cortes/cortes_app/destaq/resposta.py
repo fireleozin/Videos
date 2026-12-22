@@ -17,7 +17,8 @@ _SIM = set("sim s ss pode isso ok okay okey manda beleza blz bora vai claro conf
 _NAO = set("nao n nn nenhum nenhuma cancela cancelar esquece deixa nada negativo nops".split())
 _ENFEITE = set("por favor pfv pf mano mn cara vei ai entao viu ta to la com ser mesmo ver sim o a e eh esse essa ja "
                "agora "
-               "isso obrigado obrigada valeu moco querido querida ne tudo bem pra mim que assim quieto melhor quero "
+               "isso acho bala delas deles dessas desses obrigado obrigada valeu moco querido querida ne tudo bem pra "
+               "mim que assim quieto melhor quero "
                "mais "
                "precisa la ha essa eu tambem".split())
 _FRACO = {"isso", "quero", "certo", "vai", "faz", "ta"}
@@ -75,6 +76,8 @@ def _qual_opcao(ws: list, texto: str, resposta: dict) -> str | None:
         return ids[0]
     lig = {"o", "a", "os", "as", "do", "da", "de", "opcao", "numero", "na", "no", "ser", "foi", "que", "tem", "fala",
            "aquele", "aquela", "um", "uma", "vez", "essa", "esse", "em", "com", "pra", "eh"} | _ENFEITE
+    if resposta.get("tipo") == "baixar":                   # "pode baixar" com várias: não diz qual
+        lig |= {"baixa", "baixar", "baixe", "download"}
     cont = [w for w in ws if w not in lig and w not in _SIM and not _do_verbo(w,
                                                                       [x for o in ops for x in o.get("ops") or []])]
     if n == 3 and cont == ["meio"]:
@@ -92,28 +95,40 @@ def _qual_opcao(ws: list, texto: str, resposta: dict) -> str | None:
     return casam[0] if len(casam) == 1 else None
 
 
+_GESTO = re.compile("[👍👌✅👎❌][\U0001F3FB-\U0001F3FF\uFE0F]?")
+
+
 def responder_pendencia(resposta: dict, texto: str, ctx: dict | None = None) -> dict | None:
     """O que a pessoa respondeu a um cartão aberto: {"opcao": "aplicar" | "nao" | "todas" | "o1"…}. None = não é
     resposta a este cartão (pedido novo, ou não dá para ter certeza). "pode?" pergunta, não confirma."""
     if not isinstance(resposta, dict) or not isinstance(texto, str) or len(texto) > 200:
         return None
+    resposta = {**resposta, **{c: [o for o in x if isinstance(o, dict)] if isinstance(x, list) else [] for c, x in (
+        ("ops", resposta.get("ops")), ("opcoes", resposta.get("opcoes")))}}
+    resposta["opcoes"] = [{**o, "ops": [x for x in o.get("ops") or [] if isinstance(x, dict)] if isinstance(
+        o.get("ops") or [], list) else []} for o in resposta["opcoes"]]
+    texto = _GESTO.sub(lambda m: " sim " if m.group()[0] in "👍👌✅" else " nao ", texto)
     ws, tipo = palavras(texto), resposta.get("tipo")
     if not ws or "?" in texto:
         return None
     if all(w in _NAO | _ENFEITE for w in ws) and (ws[0] in _NAO or ws[:2] == ["melhor", "nao"] or set(ws) & (
             _NAO - {"nada", "deixa"}) or ws[-1] == "deixa"):
         return {"opcao": "nao"}
-    contido = ws[1:] if ws[0] in ("nao", "n") else ws      # "não, o segundo": o que vale é o segundo
+    nega = ws[0] in ("nao", "n")
+    if nega and not re.match(r"\s*\w+\s*[,.;!]", texto):  # "não todas", "não o segundo": não diz o que quer
+        return None
+    contido = ws[1:] if nega else ws                       # "não, o segundo": o que vale é o segundo
     if tipo == "escolher" or tipo == "baixar" and len(resposta.get("opcoes") or []) > 1:
         op = _qual_opcao(contido, texto, resposta)
         return {"opcao": op} if op else None
     if tipo in ("confirmar", "baixar") and contido is ws:
         ops = list(resposta.get("ops") or []) + [x for o in resposta.get("opcoes") or [] if isinstance(o, dict)
                                                  for x in o.get("ops") or []]
-        verbos = [w for w in ws if w in V.ACAO and w not in _SIM and _do_verbo(w, ops)]
+        verbos = [w for w in ws if w in V.ACAO and w not in _SIM and _do_verbo(w, ops) or tipo == "baixar" and w in (
+            "baixa", "baixar", "baixe")]
         resto = [w for w in ws if w not in _SIM and w not in _ENFEITE and w not in verbos]
-        diz = [w for w in ws if w in _SIM and not (w == "isso" and verbos)] + [w for w in ws[1:2] if ws[0] == "ta" and (
-            w == "bom")]
+        diz = [w for w in ws if w in _SIM and not (w == "isso" and verbos)] + [
+            w for w in ws[:1] if w == "ta" and ws[1:] in ([], ["bom"])]
         resto = [w for w in resto if w != "bom" or not diz]
         if not resto and (diz and len(ws) < 6 or verbos and len(ws) == 1):
             return {"opcao": "aplicar" if tipo == "confirmar" or not resposta.get("opcoes") else resposta[
@@ -129,6 +144,9 @@ _DO_NOME = {"corte": ("trecho.cortar", "fala.riscar", "trecho.aparar"), "musica"
             "emoji": ("midia.",),
             "imagem": ("midia.",), "dinheiro": ("regra.definir",)}
 _DO_EFEITO = {"zoom", "tremor", "congelar", "replay", "transicao", "raiva", "velocidade", "lento", "continua"}
+
+
+TIROU = ("item.apagar", "musica.apagar", "trecho.cortar", "fala.riscar")
 
 
 def valendo(proj: dict) -> list:
@@ -157,8 +175,7 @@ def achar_pedido(proj: dict, objs: list, soltas: list, so_apagou: bool = False) 
     """O pedido mais novo que fala daquilo ("desfaz o corte", "não gostei da palminha")."""
     itens = {x.get("id"): x.get("tipo") for x in proj.get("itens") or [] if isinstance(x, dict)}
     for ped in reversed(valendo(proj)):
-        if so_apagou and not any(str(o.get("op")) in ("item.apagar", "musica.apagar", "trecho.cortar", "fala.riscar")
-                                 for o in ped.get("ops") or []):
+        if so_apagou and not any(str(o.get("op")) in TIROU for o in ped.get("ops") or []):
             continue
         if _fala_de(ped, objs, soltas, itens):
             return ped

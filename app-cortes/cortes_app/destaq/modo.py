@@ -20,7 +20,8 @@ _NOME_TEXTO = {"texto", "titulo", "frase", "letreiro", "mensagem", "dizeres", "e
 
 _APARENCIA = {"em", "com", "bem", "letra", "letras", "grande", "grandes", "pequeno", "pequena", "pequenas", "gigante",
               "enorme",
-              "cor", "maiuscula", "maiusculo", "no", "topo", "meio", "canto", "embaixo", "centro", "de", "negrito"}
+              "cor", "maiuscula", "maiusculo", "ai", "la", "assim", "no", "topo", "meio", "canto", "embaixo",
+              "centro", "de", "negrito"}
 
 
 def _acao(t) -> str:
@@ -205,7 +206,7 @@ def negar(toks: list) -> list:
             i += 1
             continue
         perto = next((k for k in range(i + 1, min(n, i + 5)) if _acao(toks[k])), None)
-        if perto and (t.n in ("nunca", "jamais", "evita", "evite", "evitar", "proibido", "proibida")
+        if perto and (t.n in ("nunca", "jamais", "ninguem", "evita", "evite", "evitar", "proibido", "proibida")
                       or t.n == "nem" and perto == i + 1):
             out.append(_nao(t))
             i += 1
@@ -233,12 +234,12 @@ def negar(toks: list) -> list:
 _VOLTA_ATRAS = re.compile(
     r"^(nao |mas |ah |ops |opa |pera |perai |espera |alias |melhor |na verdade )*"
     r"(mentira|brincadeira|brinks|zoeira|melhor nao|mudei de ideia|esquece|esquecer|deixa (pra la|quieto|assim|baixo)|"
-    r"nao precisa|nao faz|cancela|deixa|nao(?= $))( |$)")
+    r"nao precisa|nao faz|cancela|deixa|(nao|pera|perai|espera|calma)(?= $))( |$)")
 _DA_VOLTA = {"nao", "isso", "mais", "viu", "ta", "melhor", "tudo", "faz", "deixa", "como", "assim", "quieto", "la",
              "nada",
              "mentira", "brincadeira", "brinks", "zoeira", "mudei", "ideia", "esquece", "pra", "precisa", "cancela",
              "ops",
-             "pera", "perai", "espera", "alias", "verdade", "na", "baixo"} | V.ENCHE
+             "pera", "perai", "espera", "calma", "alias", "verdade", "na", "baixo"} | V.ENCHE
 
 
 def _antes_nao(toks: list, k: int) -> bool:
@@ -274,14 +275,17 @@ _SE_EDUCADO = re.compile(r"(^| )(ve|veja|olha|confere) se |(^| )se (der|puder|po
                          r"for|conseguir|achar|tiver como|eu falar) ")
 _DUV = re.compile(
     r"(^| )(sera|talvez|quem sabe|de repente|acho que|acho melhor|to pensando|tava pensando|estava pensando|pensei|"
-    r"pensando|nao sei|e se|era pra|vale a pena|que tal|(voce|ce|vc) acha|na duvida|fosse voce|"
+    r"pensando|nao sei|e se|era pra|vale a pena|que tal|(voce |ce |vc )?acha (que|melhor|bom)|(voce|ce|vc) "
+    r"acha|devia|deveria|na duvida|fosse voce|"
     r"(falou|falaram|disse|disseram|pediu|pediram|mandou|mandaram|sugeriu) (pra|para|que)|pra ver) ")
 _SERIA = re.compile(r"(^| )(seria|ficaria|fica) (\w+ )?(bom|legal|melhor|interessante|massa|ruim)( |$)")
 # "pode…?", "consegue…?", "dá pra…?": ordem disfarçada de pergunta
 _EDUCADO = re.compile(r"(^| )(pode|podem|posso|podemos|podia|daria pra|da pra|tem como|consegue|conseguiria|poderia) ")
 _CENA_DEPOIS = re.compile(r"^(eu |a gente )?(mandar|pedir|quiser|precisar|disser|terminar|acabar tudo)( |$)|"
                           r"(ficar|tiver|estiver) pront[oa]")
-_DEPOIS = re.compile(r"^(depois|amanha|mais tarde|outra hora|ja ja|semana que vem) (eu|a gente|nois) ")
+_DEPOIS = re.compile(r"^((depois|outra hora|ja ja) (eu|a gente|nois)|amanha|mais tarde|um dia|outro dia|semana que "
+                     r"vem) ")
+_VAI_SER = re.compile(r"(^| )(vou|ia|quero|queria|pretendo|penso) .*(depois|mais tarde|amanha|outra hora|outro dia) $")
 
 
 def sem_a_condicao(toks: list, frase: str) -> str:
@@ -328,6 +332,8 @@ def classificar(toks: list, spans: list) -> str:
             _acao(t) for t in partes[0][0]):
         return DEPOIS                                      # "quase apaguei o texto": só está contando
     jeitos, espera = [], False
+    if len(partes) == 1 and len(partes[0][0]) > 3 and _DEPOIS.match(" ".join(t.n or "." for t in partes[0][0]) + " "):
+        return DEPOIS                                      # "mais tarde eu tiro a legenda"
     for p, fim in partes:
         s = " ".join(t.n or "." for t in p) + " "
         v = next((k for k, t in enumerate(p) if _acao(t) and not (k and p[k - 1].c in ("o", "a", "um", "uma"))), None)
@@ -341,7 +347,7 @@ def classificar(toks: list, spans: list) -> str:
         antes = " ".join(t.n or "." for t in p[:v]) + " "
         if _PERG.match(antes):
             jeitos.append(PERGUNTA)
-        elif _DEPOIS.match(antes):
+        elif _DEPOIS.match(antes) or _VAI_SER.search(s):
             jeitos.append(DEPOIS)
         elif (_DUV.search(antes) or _SERIA.search(s)) and not (_EDUCADO.search(antes)
                                                                and re.search(r"(^| )sera que ", antes)):
