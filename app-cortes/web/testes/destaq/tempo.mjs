@@ -121,7 +121,7 @@ if (!casos) console.log('--    tempo.json ainda não chegou (equipe motor)')
 for (const c of casos ?? []) {
   const k = c.corte
   const p = projeto({ videos: Object.entries(c.infos).map(([id, i]) => ({ id, nome: id, tem_audio: true, ...i })), trechos: k.trechos.map((t, i) => ({ id: `t${i + 1}`, ...t })), itens: (k.edicoes ?? []).map((x, i) => ({ id: `i${i}`, ligado: true, ...x })), riscos: (k.riscos ?? []).map((x) => ({ ligado: true, ...x })), pausas: { jeito: 'manter', velocidade: 3, minimo_s: 0.7, excecoes: [], ...(k.pausas_regra ?? {}) } })
-  const f = Object.fromEntries(Object.entries(c.falas ?? {}).map(([id, ps]) => [id, { estado: 'ok', ate_s: 1e9, pausas: [], frases: ps.length ? [{ ini: ps[0][0], fim: ps[ps.length - 1][1], palavras: ps }] : [] }]))
+  const f = Object.fromEntries(Object.entries(c.falas ?? {}).map(([id, ps]) => [id, { estado: c.infos[id]?.ouvido === undefined ? 'ok' : 'ouvindo', ate_s: c.infos[id]?.ouvido ?? 1e9, pausas: [], frases: ps.length ? [{ ini: ps[0][0], fim: ps[ps.length - 1][1], palavras: ps }] : [] }]))
   const m = montarEdl({ ...p, fps: c.fps }, { fala: f })
   const w = c.esperado
   const lista = (a, b, cs) => a.length === b.length && a.every((x, i) => cs.every((q) => (typeof b[i][q] === 'number' ? perto(x[q], b[i][q], 1e-6) : (x[q] ?? null) === (b[i][q] ?? null))))

@@ -229,6 +229,7 @@ async () => {        // botões que o app manda: cada um faz o seu, o desconheci
 async () => {        // o que a IA entendeu aparece inteiro antes de Aplicar; custo vencido mostra o custo de novo; microfone com recado
   const p = await t.editor({ rota: LIMPO })
   await pedir(p, 'xablau do nada'); await botao(p, 'Pedir à IA').click(); await ver('custo antes', conversa(p).getByText('Custa menos de 1 centavo.'))
+  await p.waitForTimeout(600)      // no desenvolvimento o React monta duas vezes: o 2º cálculo do custo tem de chegar antes de o relógio andar
   await p.evaluate(() => { const d = Date.now; window.__antes = d; Date.now = () => d() + 700000 }); await botao(p, 'Pedir').click()
   await ver('custo vencido: mostra de novo, sem pedir', conversa(p).getByText('Confira o custo de agora antes de pedir.')); t.conferir('custo vencido: a IA não foi chamada', !(await conversa(p).getByText('A IA está lendo').count()) && await botao(p, 'Pedir').count() === 1)
   await p.evaluate(() => { Date.now = window.__antes })
