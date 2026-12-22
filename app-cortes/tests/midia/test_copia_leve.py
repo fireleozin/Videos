@@ -143,9 +143,9 @@ def test_hdr_tonemap_uma_vez(leve_isolado, tmp_path, monkeypatch):
     original lido com o filtro; aplicar duas vezes escureceria/lavaria)."""
     v = tmp_path / "hdr.mp4"
     try:
-        _ff(["-f", "lavfi", "-i", "testsrc2=s=1920x1080:r=30:d=12", "-c:v", "libx265", "-preset", "ultrafast",
-             "-x265-params", "log-level=error", "-pix_fmt", "yuv420p10le", "-color_primaries", "bt2020",
-             "-color_trc", "arib-std-b67", "-colorspace", "bt2020nc", "-tag:v", "hvc1", str(v)])
+        _ff(["-f", "lavfi", "-i", "testsrc2=s=1920x1080:r=30:d=12,setparams=color_primaries=bt2020:color_trc="
+             "arib-std-b67:colorspace=bt2020nc", "-c:v", "libx265", "-preset", "ultrafast",
+             "-x265-params", "log-level=error", "-pix_fmt", "yuv420p10le", "-tag:v", "hvc1", str(v)])    # a cor vai no quadro: o 8.1 ignora -color_trc na saída
     except Exception:  # noqa: BLE001
         pytest.skip("FFmpeg sem libx265")
     inf = midia.info(str(v))
