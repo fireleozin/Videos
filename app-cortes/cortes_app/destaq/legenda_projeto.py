@@ -192,18 +192,22 @@ def _relogio(calc: dict) -> tuple:
 def por_narracao(corte: dict, calc: dict, falas: dict, cfg: dict, palavras: list, duvidosas: list, outras: list) -> tuple:
     """Onde a narração fala, a legenda é a dela. falas[id do item] = palavras no tempo da gravação. Sem narração com fala,
     devolve as mesmas listas."""
-    novas, blocos = [], []
+    novas, blocos, tocam = [], [], []
     final, montado = _relogio(calc)
     for k, e in enumerate(narracoes(corte)):
         ws = falas.get(str(e.get("id"))) or []
-        if not ws:
-            continue
-        comeco, dur = max(tempo._f(e.get("comeco"), 0.0), 0.0), tempo._f(e.get("dur"), 1e9)
-        base = final(max(tempo._f(e["linha"]), 0.0)) - comeco
+        if ws:
+            comeco, dur = max(tempo._f(e.get("comeco"), 0.0), 0.0), tempo._f(e.get("dur"), 1e9)
+            t0 = final(max(tempo._f(e["linha"]), 0.0))
+            tocam.append((t0, k, min(t0 + dur, t0 - comeco + max(float(tempo.fim_real(w)) for w in ws)), e, ws, comeco, dur))
+    for t0, k, _, e, ws, comeco, dur in tocam:
+        base = t0 - comeco
+        por_cima = [(a, b) for a, j, b, *_ in tocam if (a, j) > (t0, k)]      # duas falando: vale a que começou por último
         for w in legendas.aplicar_trocas(ws, corte.get("legenda_trocas"), str(e["id"]), cfg=cfg):
             a, b = float(w[0]), max(float(w[1]), float(w[0]) + 0.05)
             fim = max(float(tempo.fim_real(w)), a + 0.05)
-            if not comeco <= (a + fim) / 2 < comeco + dur:
+            meio = (a + fim) / 2
+            if not comeco <= meio < comeco + dur or any(x <= base + meio < y for x, y in por_cima):
                 continue
             m0, m1, mf = montado(base + max(a, comeco)), montado(base + b - 1e-4), montado(base + fim - 1e-4)
             if m0 is None:                                     # caiu no replay: a imagem ali é repetida

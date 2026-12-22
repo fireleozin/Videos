@@ -64,6 +64,18 @@ def test_comeco_dur_e_linha(app_isolado, tmp_path):
     assert minha[0] == pytest.approx(6.0 + 1.5 - 1.3, abs=0.02) and "fechei" not in minha[2]
 
 
+def test_duas_narracoes_vale_a_que_comecou_por_ultimo(app_isolado, tmp_path):
+    uma = [[0.5 + k, 0.9 + k, p, .9] for k, p in enumerate("banana abacate cereja damasco figo goiaba".split())]
+    cfg = config.carregar()
+    cfg.update({"canal": "x", "canal_atual": "x", "desfocar_placas": False})
+    corte = projeto([narracao(id="i8", linha=2.0, dur=2.0), narracao(dur=8.0)])
+    r = LP.ass_do_projeto(corte, {"V1": [], "i7": uma, "i8": [[0.3, 0.7, "zebra", .9], [1.2, 1.6, "yakult", .9]]},
+                          {"V1": {"dur": 20.0, "w": 320, "h": 180}}, cfg, tmp_path / "duas.ass")
+    texto = re.sub(r"\{[^}]*\}", "", " ".join(ln.split(",", 9)[9] for ln in Path(r["ass"]).read_text(encoding="utf-8").splitlines()
+                                             if ln.startswith("Dialogue: 1,"))).replace("\\N", " ").lower()
+    assert texto.split() == ["banana", "abacate", "zebra", "yakult", "damasco", "figo", "goiaba"]
+
+
 def test_com_velocidade_a_legenda_fica_com_a_voz(app_isolado, tmp_path):
     vel = {"id": "v", "tipo": "velocidade", "video": "V1", "inicio": 0, "fim": 8, "velocidade": 2, "ligado": True}
     _, linhas, _, _ = gerar([narracao(), vel], tmp_path)
