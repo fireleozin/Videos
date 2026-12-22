@@ -45,6 +45,29 @@ def _detectar(img: np.ndarray) -> list:
     return [tuple(int(v) for v in c) for c in caixas]
 
 
+LADO_PERTO = 192             # px: recorte em volta de um rosto que está sendo seguido
+
+
+def detector_perto():
+    """Detector só de quem segue um rosto (destaq/base.seguir_area): o de _detectar é dividido entre as linhas de execução.
+    None = sem o modelo."""
+    if not (_YUNET_ARQ.exists() and hasattr(cv2, "FaceDetectorYN")):
+        return None
+    return cv2.FaceDetectorYN.create(str(_YUNET_ARQ), "", (LADO_PERTO, LADO_PERTO), 0.5, 0.3, 20)
+
+
+def perto(det, img: np.ndarray, caixa: tuple) -> list:
+    """Rostos em volta de `caixa` (x, y, w, h em px), com três vezes o lado dela: [(x, y, w, h)] em px do quadro."""
+    x, y, w, h = caixa
+    lado = max(3.0 * max(w, h), 48.0)
+    k = lado / LADO_PERTO
+    M = np.float32([[k, 0, x + w / 2 - lado / 2], [0, k, y + h / 2 - lado / 2]])
+    rec = cv2.warpAffine(img, M, (LADO_PERTO, LADO_PERTO), flags=(cv2.INTER_AREA if k > 1 else cv2.INTER_LINEAR) | cv2.WARP_INVERSE_MAP)
+    _, faces = det.detect(rec)
+    return [] if faces is None else [(float(f[0] * k + M[0, 2]), float(f[1] * k + M[1, 2]), float(f[2] * k), float(f[3] * k))
+                                     for f in faces]
+
+
 def _vigia(proc, dur: float, nome: str = "leitura de rostos"):
     """Encerra o ffmpeg de leitura se ele travar (driver de vídeo, arquivo corrompido): 120 s sem quadro novo
     ou 20x a duração no total. Fica registrado no log (dados/app.log) quando encerra."""

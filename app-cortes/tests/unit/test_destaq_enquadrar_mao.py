@@ -120,3 +120,13 @@ def test_ida_e_volta_do_ponto_no_recorte_a_mao():
     assert B._para_a_origem(b, 15.0, 0.5, 0.5, info, "vertical") == pytest.approx((0.7, 0.4), abs=0.003)
     a = B.area_na_origem(b, 15.0, {"x": 0, "y": 0, "w": 1, "h": 1}, info, "vertical")
     assert a["h"] == pytest.approx(0.5, abs=0.003)
+
+
+def test_borrao_na_previa_segue_o_recorte_a_mao():
+    c = corte(livre(10, 20, 70, 40, 2), enq=gravado())
+    d = {"id": "d", "video": "V1", "inicio": 12, "fim": 25, "x": 0.68, "y": 0.35, "w": 0.04, "h": 0.1, "motivo": "placa"}
+    qs = B.quadros_do_desfoque(B.com_a_mao(c, "V1"), d, {"w": 1920, "h": 1080, "dur": 60.0}, "vertical")
+    dentro = [q for q in qs if q[0] < 19.9]
+    assert dentro and all(q[1] + q[3] / 2 == pytest.approx(0.5, abs=0.01) and q[2] + q[4] / 2 == pytest.approx(0.5, abs=0.01)
+                          and q[4] == pytest.approx(0.2, abs=0.01) for q in dentro)
+    assert all(q[3] == 0 for q in qs if q[0] > 20.01)                   # no recorte do rosto (0,4) ela não aparece

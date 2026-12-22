@@ -169,6 +169,7 @@ def _edicoes_do_render(corte: dict) -> list:
 
 
 def normalizar_desfoques(lista) -> list:
+    """Todos os desfoques que prestam. `trilha` (só quando há) = [[s, x, y, w, h]], o borrão que anda (destaq/base.seguir_area)."""
     out = []
     for d in lista if isinstance(lista, list) else []:       # sem limite: borrão que some calado é placa à mostra
         if not isinstance(d, dict) or d.get("ligado") is False:
@@ -184,7 +185,23 @@ def normalizar_desfoques(lista) -> list:
         out.append({"id": str(d.get("id") or f"d{len(out) + 1}"), "video": d.get("video") if isinstance(d.get("video"), str) else None,
                     "x": x, "y": y, "w": w, "h": h, "inicio": ini, "fim": fim if (fim is None or ini is None or fim > ini) else None,
                     "motivo": str(d.get("motivo") or "outro")})
+        trilha = _trilha_do_desfoque(d.get("trilha"))
+        if trilha:
+            out[-1]["trilha"] = trilha
     return out
+
+
+def _trilha_do_desfoque(lista) -> list:
+    """Os pontos que prestam, em ordem de tempo e aparados no quadro. Nenhum = caixa parada."""
+    out = []
+    for p in lista if isinstance(lista, (list, tuple)) else ():
+        v = [_f(k) for k in p] if isinstance(p, (list, tuple)) and len(p) == 5 else [None]
+        if None in v or v[3] <= 0 or v[4] <= 0:
+            continue
+        x0, y0, x1, y1 = (min(max(k, 0.0), 1.0) for k in (v[1], v[2], v[1] + v[3], v[2] + v[4]))
+        if x1 > x0 and y1 > y0:
+            out.append((v[0], x0, y0, x1 - x0, y1 - y0))
+    return sorted(out)
 
 
 # ------------------------------------------------------------------ tempo de origem -> tempo do vídeo final
@@ -551,10 +568,17 @@ def areas_borrar(corte: dict, cfg: dict, vid: str, src: str, inf, a: float, b: f
     """Retângulos a borrar no trecho [a, b] do vídeo `vid`: [{x, y, w, h, t0, t1}] (fração do quadro; tempos
     relativos ao começo do trecho, None = o trecho todo)."""
     out = []
-    for d in normalizar_desfoques(corte.get("desfoques")):
+    for k, d in enumerate(normalizar_desfoques(corte.get("desfoques"))):
         if d["video"] not in (None, vid):
             continue
         ini, fim = d["inicio"], d["fim"]
+        if d.get("trilha"):              # destaq: o borrão que anda. "gravada" = já em pedaços (ver extras_trecho)
+            from .destaq import base   # noqa: PLC0415
+            for x, y, cx in base.caixas_do_desfoque(d, a, b):
+                out.append({**dict(zip("xywh", cx)), "t0": x - a, "t1": y - a, "gravada": True, "trilhas": [-1 - k]})
+                if d.get("motivo") == "rosto":
+                    out[-1]["rosto"] = True
+            continue
         if ini is not None and fim is not None and (fim <= a or ini >= b):
             continue
         t0 = max(ini - a, 0.0) if ini is not None and ini > a else None
