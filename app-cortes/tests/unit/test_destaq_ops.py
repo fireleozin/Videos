@@ -266,6 +266,18 @@ def test_mudar_o_borrao_sem_apagar_e_por_de_novo():
     assert "o que mudar" in recusa(p, {"op": "desfoque.mudar", "id": "d1"}) and recusa(p, {"op": "desfoque.mudar", "id": "d9", "fim": 3})
 
 
+def test_resumo_da_altura_e_do_tamanho_da_legenda_em_palavras():
+    def diz(p, chave, v):
+        return ops.registrar(p, [{"op": "regra.definir", "chave": f"legenda.{chave}", "valor": v}])["pedido"]["resumo"]
+    p = proj()
+    assert [diz(p, "altura", v) for v in (20, 50, 62, 90)] == [
+        "Legenda mais para cima, no alto da tela", "Legenda mais para cima, no meio da tela", "Legenda mais para cima, embaixo",
+        "Legenda mais para baixo, embaixo"]
+    q = faz(p, {"op": "regra.definir", "chave": "legenda.altura", "valor": 20})
+    assert diz(q, "altura", 30) == "Legenda mais para baixo, no alto da tela"
+    assert (diz(p, "tamanho", 130), diz(p, "tamanho", 80)) == ("Legenda maior (130%)", "Legenda menor (80%)")
+
+
 def test_voltar_a_proteger_mesmo_sem_o_pedido_antigo():
     c = {"video": "V1", "inicio": 5, "fim": 8}
     p = faz(proj(), {"op": "placa.ignorar", **c, "x": .1, "y": .1, "w": .2, "h": .1}, {"op": "dado.ignorar", **c})
