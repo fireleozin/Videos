@@ -21,7 +21,9 @@ RAIZ = APP.parent
 PORTA = 8765
 SEM_SINAL_S = 600            # sem sinal da página por 10 min (aba dormindo, janela fechada sem aviso): fecha
 IDADE_MIN_PRESO_S = 150     # 1.6.2: só um Estúdio aberto há mais tempo que isso pode ser tratado como preso
-SEM_SINAL_FECHOU_S = 20      # a página avisou que fechou (pagehide): fecha em ~20 s se ela não voltar
+# a página avisou que fechou (pagehide): fecha se ela não voltar. 1.7.7: mais que os 20 s entre dois sinais da página; com 20 exatos,
+# fechar uma de duas janelas podia desligar o app com a outra aberta
+SEM_SINAL_FECHOU_S = 30
 
 
 def preparar_ambiente() -> None:
@@ -452,6 +454,17 @@ def _trocar_nome_antigo(silencioso: bool = False) -> None:
         print(f"[nome novo] .bat: {e}", flush=True)
 
 
+def _abrir_e_fechar_antigas(url: str, servidor) -> None:
+    """1.7.7: depois de atualizar ficavam duas janelas, a de antes e a nova. O aviso de "fechei" da antiga não pode desligar o app."""
+    from cortes_app import janela
+    n = janela.trocar_janela(url)
+    if n:
+        print(f"fechei {n} janela(s) de antes", flush=True)
+        for _ in range(3):
+            time.sleep(2)
+            servidor.marcar_sinal()
+
+
 def main() -> None:
     global _SILENCIOSO
     _SILENCIOSO = bool(os.environ.pop("CORTES_ATUALIZANDO", None))
@@ -495,7 +508,7 @@ def main() -> None:
     url = f"http://127.0.0.1:{PORTA}"
     _gravar_pid("pronto")                                               # quem abrir depois sabe que este subiu
     _SILENCIOSO = False                                                # subiu: daqui em diante as perguntas valem
-    servidor.abrir_janela(url)
+    threading.Thread(target=_abrir_e_fechar_antigas, args=(url, servidor), name="janela", daemon=True).start()
 
     icone = None
     encerrando = threading.Event()

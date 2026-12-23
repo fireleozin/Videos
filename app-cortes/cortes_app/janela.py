@@ -1,5 +1,6 @@
 """Abre a janela do app (leve: não carrega o servidor, para a segunda instância abrir rápido)."""
 import os
+import re
 from pathlib import Path
 
 from . import config
@@ -33,3 +34,89 @@ def abrir_janela(url: str) -> None:
             return
     webbrowser.open(url)
 
+
+# ---------------------------------------------------------------- janelas que sobraram (1.7.7)
+# o título muda com o andamento (web/src/lib/contexto.tsx); 127.0.0.1 é a página do app sem o programa por trás
+TITULO_DO_APP = re.compile(r"(\(\d+%\) |● Revisar \(\d+\) · )?Destaq|127\.0\.0\.1(:8765)?")
+
+
+def _navegadores_do_app() -> set:
+    """Processos do Edge/Chrome abertos com o perfil do app (nunca o navegador do dia a dia da pessoa)."""
+    import psutil
+    perfil = os.path.normcase(str(config.DADOS / "navegador"))
+    pids = set()
+    for p in psutil.process_iter(["pid", "name"]):
+        try:
+            if (p.info.get("name") or "").lower() not in ("msedge.exe", "chrome.exe"):
+                continue
+            if any(os.path.normcase(x) == "--user-data-dir=" + perfil for x in p.cmdline()):
+                pids.add(p.pid)
+        except Exception:  # noqa: BLE001  (o processo sumiu no meio ou é de outro usuário)
+            continue
+    return pids
+
+
+def janelas_do_app() -> list:
+    """Janelas do Destaq abertas agora (só Windows). As outras do mesmo perfil (o YouTube ou o TikTok aberto para postar) ficam de fora
+    pelo título."""
+    if os.name != "nt":
+        return []
+    import ctypes
+    from ctypes import wintypes
+    pids = _navegadores_do_app()
+    if not pids:
+        return []
+    u = ctypes.WinDLL("user32", use_last_error=True)
+    tipo = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    u.EnumWindows.argtypes = [tipo, wintypes.LPARAM]
+    u.IsWindowVisible.argtypes = [wintypes.HWND]
+    u.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    u.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    achadas = []
+
+    def ver(h, _):
+        pid = wintypes.DWORD()
+        u.GetWindowThreadProcessId(h, ctypes.byref(pid))
+        if pid.value in pids and u.IsWindowVisible(h):
+            texto = ctypes.create_unicode_buffer(300)
+            u.GetWindowTextW(h, texto, 300)
+            if TITULO_DO_APP.fullmatch(texto.value.strip()):
+                achadas.append(h)
+        return True
+    u.EnumWindows(tipo(ver), 0)
+    return achadas
+
+
+def _pedir_para_fechar(h) -> None:
+    import ctypes
+    from ctypes import wintypes
+    u = ctypes.WinDLL("user32", use_last_error=True)
+    u.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    u.PostMessageW(h, 0x0010, 0, 0)          # WM_CLOSE: igual a clicar no X
+
+
+def trocar_janela(url: str, espera: float = 40.0) -> int:
+    """Abre a janela e fecha as do Destaq que já estavam na tela: o programa acabou de subir, então elas são de antes (a atualização
+    deixava duas abertas, a antiga e a nova). A antiga só fecha depois que a nova apareceu. Devolve quantas fechou."""
+    import time
+    try:
+        antigas = janelas_do_app()
+    except Exception as e:  # noqa: BLE001  (sem a lista: abre como sempre)
+        print(f"janelas antigas: não deu para ver ({e})", flush=True)
+        antigas = []
+    abrir_janela(url)
+    if not antigas:
+        return 0
+    fim = time.monotonic() + espera
+    while time.monotonic() < fim:
+        time.sleep(0.5)
+        try:
+            agora = janelas_do_app()
+        except Exception:  # noqa: BLE001
+            continue
+        if any(h not in antigas for h in agora):
+            velhas = [h for h in antigas if h in agora]
+            for h in velhas:
+                _pedir_para_fechar(h)
+            return len(velhas)
+    return 0
