@@ -164,6 +164,12 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarSeguro, 
 
   return (
     <div>
+      {vazio && (
+        <Aviso tipo="alerta" className="mb-6" titulo="Não achei fala nestes vídeos"
+          acao={<Botao tam="sm" variante="primario" carregando={juntando} onClick={soJuntar}>Só juntar os vídeos</Botao>}>
+          Este roteiro é montado pela fala, então ficou vazio. O app pode juntar os {lote.videos.length} vídeos inteiros, um depois do outro.
+        </Aviso>
+      )}
       {/* 1.4.1: o pedido (com microfone) também na edição completa, com o texto certo para este modo */}
       {(plano.pedido || plano.aviso_pedido || comIA) && (
         <div className="mb-4"><PedidoDoLote modo="edicao" loteId={lote.id} pedido={plano.pedido ?? lote.opcoes?.pedido} aviso={plano.aviso_pedido} comIA={comIA} aoRefazer={recarregar} /></div>
@@ -285,12 +291,6 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarSeguro, 
       )}
 
       {/* 1.4.1: tipo do vídeo e narração por cima (com narração, as cenas saem do encaixe e não da lista) */}
-      {vazio && (
-        <Aviso tipo="alerta" className="mt-6" titulo="Não achei fala nestes vídeos"
-          acao={<Botao tam="sm" variante="primario" carregando={juntando} onClick={soJuntar}>Só juntar os vídeos</Botao>}>
-          Este roteiro é montado pela fala, então ficou vazio. O app pode juntar os {lote.videos.length} vídeos inteiros, um depois do outro.
-        </Aviso>
-      )}
       <PainelNarracao key={vezPainel} loteId={lote.id} antes={edit.salvar} aoMudarPlano={recarregar} aoEstado={setNarr} />
 
       {/* capítulos e cenas */}
