@@ -110,8 +110,8 @@ def escolher(cortes: list, dados: dict, cfg: dict, presenca: dict | None = None)
     n_longos = sum(map(longo, escolhidos))
     bloqueio = ""
     if len(escolhidos) < n or n_longos < exigidos:
-        bloqueio = (f"A regra do canal pede {n} cortes, {exigidos} com mais de 1 minuto; sem nada para conferir, o app "
-                    f"só achou {len(escolhidos)} ({n_longos} com mais de 1 minuto). Revise o lote e gere.")
+        bloqueio = (f"A regra do canal pede {n} cortes{f", {exigidos} com mais de 1 minuto" if exigidos else ""}; sem nada para conferir, o app "
+                    f"só achou {len(escolhidos)}{f" ({n_longos} com mais de 1 minuto)" if exigidos else ""}. Revise o lote e gere.")
     return {"ok": not bloqueio, "ids": [c["id"] for c in escolhidos], "fora": fora, "bloqueio": bloqueio}
 
 

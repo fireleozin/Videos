@@ -1538,8 +1538,8 @@ def escolher(videos: list, cfg: dict, sugestoes: list | None = None, ocupados: l
 
     def ajustado(c, escolhidos, rigor):
         p = c["pontos"]
-        if dur_alvo:                            # longe da duração pedida perde feio, mas ainda entra se não houver outro
-            p -= 3.0 * max(0.0, abs(c["liquida"] - dur_alvo) - 0.12 * dur_alvo)
+        # longe da duração pedida perde feio, mas ainda entra se não houver outro (no fim: nota negativa x 0,6 premiaria o repetido)
+        longe = 3.0 * max(0.0, abs(c["liquida"] - dur_alvo) - 0.12 * dur_alvo) if dur_alvo else 0.0
         if rigor >= 1:
             mesmo_frame = sum(1 for e in escolhidos if c["_frame"] and e["_frame"] == c["_frame"])
             p *= (0.6 if rigor >= 2 else 0.8) ** mesmo_frame
@@ -1549,7 +1549,7 @@ def escolher(videos: list, cfg: dict, sugestoes: list | None = None, ocupados: l
             mesmo_pilar = sum(1 for e in escolhidos if e["_pilar"] == c["_pilar"])
             if mesmo_pilar >= 2:
                 p *= 0.85
-        return p
+        return p - longe
 
     def pode(c, escolhidos, rigor):
         if c.get("_privado"):

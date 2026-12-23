@@ -731,6 +731,19 @@ def _encosta_na_borda(d: dict) -> bool:
     return d["x"] <= 0.01 or d["y"] <= 0.01 or d["x"] + d["w"] >= 0.99 or d["y"] + d["h"] >= 0.99
 
 
+def _anda(tr: list) -> bool:
+    """A trilha atravessa o quadro ou cresce, como a placa de outro carro? Celular no suporte e painel ficam quase parados. É o que separa a
+    placa de letra clara (preta, verde, azul) do texto claro da tela escura."""
+    if len(tr) < 3 or tr[-1]["t"] - tr[0]["t"] < 0.3:
+        return False
+    cx, cy = zip(*[_centro(d) for d in tr])
+    ws = sorted(d["w"] for d in tr)
+    k = max(len(ws) // 10, 0)
+    # cresce E anda: o texto de uma tela parada muda de largura sozinho (outra linha), sem sair do lugar
+    passeio = max(max(cx) - min(cx), max(cy) - min(cy))
+    return passeio >= 0.18 or (passeio >= 0.06 and ws[-1 - k] >= 1.5 * max(ws[k], 1e-6))
+
+
 def _firmeza(tr: list, forte: float, ia: bool) -> str | None:
     """1.8.1: quanto a trilha confirmada merece o borrão completo.
     None = é tela, painel ou etiqueta de preço: sai. "firme" = regra de sempre (pontas longas, seguida até 20 s).
@@ -742,6 +755,8 @@ def _firmeza(tr: list, forte: float, ia: bool) -> str | None:
     maior = max(d["nota"] for d in tr)
     n = {c: caras.count(c) for c in ("placa", "tela", "etiqueta", "brilho")}
     if not ia or maior < NOTA_TELA:
+        if n["tela"] > n["placa"] and _anda(tr):
+            return "firme" if ia and len(tr) >= N_FIRME[0] and not n["etiqueta"] else "fraca"
         if n["tela"] > n["placa"] or n["etiqueta"] > n["placa"] or (n["etiqueta"] and 3 * n["etiqueta"] >= len(caras)):
             return None
         if ia and not n["placa"] and 2 * sum(d["w"] > placas_tela.GRANDE_LARG for d in tr) >= len(tr):

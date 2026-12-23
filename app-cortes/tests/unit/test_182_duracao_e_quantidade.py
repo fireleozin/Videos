@@ -73,8 +73,31 @@ def test_pedido_ao_claude(monkeypatch):
         "cortes": [{"trechos": [{"video": "V1", "inicio": 1, "fim": 60}]}]})
     monkeypatch.setattr(selecionar, "conferir_fala_chave", lambda *a: None)
     selecionar.escolher(_video(), _cfg(duracao_alvo=90.0), "")
-    assert "cerca de 90 s" in pedidos[0] and "entre 76 e 108 s" in pedidos[0] and "por volta de 2 " in pedidos[0]
+    assert "cerca de 90 s" in pedidos[0] and "entre 76 e 108 s" in pedidos[0] and "por volta de 3 " in pedidos[0] and "Pelo menos 0" not in pedidos[0]
     selecionar.escolher(_video(), _cfg(), "")
     assert "DURAÇÃO PEDIDA" not in pedidos[1] and "por volta de 3 " in pedidos[1] and "vídeo INTEIRO" in pedidos[1]
     selecionar.escolher(_video(40.0), _cfg(), "")
     assert "vídeo INTEIRO" not in pedidos[2]
+
+
+def test_na_fila_vai_quem_esta_perto_da_duracao_pedida():
+    """Crítico da 1.8.2: o de 79 s ia para a reserva e o de 31 s, com nota maior, para a fila."""
+    def corte(i, dur, forca):
+        return {"id": f"C{i}", "aprovado": True, "duracao": dur, "duracao_estimada": dur, "forca": forca, "longo": dur > 66, "trechos": []}
+    cortes = [corte(1, 31, 95), corte(2, 79, 50), corte(3, 88, 60), corte(4, 57, 70)]
+    selecionar.separar_reservas(cortes, _cfg(cortes_por_lote=2, duracao_alvo=90.0))
+    assert [c["id"] for c in cortes if not c["reserva"]] == ["C2", "C3"]
+    for c in cortes:
+        c["aprovado"] = True
+    selecionar.separar_reservas(cortes, _cfg(cortes_por_lote=2))
+    assert [c["id"] for c in cortes if not c["reserva"]] == ["C1", "C4"]          # sem pedido: vale a nota, como sempre
+
+
+def test_placa_de_letra_clara_que_anda_continua_borrada():
+    """Crítico da 1.8.2: placa preta/verde/azul (letra clara) lida como tela saía nítida. Tela de celular não atravessa o quadro."""
+    from cortes_app import placas
+
+    def trilha(passo, cresce=0.0):
+        return [{"t": i * 0.17, "x": 0.3 + passo * i, "y": 0.5, "w": 0.1 * (1 + cresce * i), "h": 0.03, "nota": 0.65, "cara": "tela"} for i in range(20)]
+    assert placas._firmeza(trilha(0.02), 0.7, True) == "firme" and placas._firmeza(trilha(0.02), 0.9, False) == "fraca"
+    assert placas._firmeza(trilha(0.0005), 0.7, True) is None and placas._firmeza(trilha(0.0, 0.05), 0.7, True) is None

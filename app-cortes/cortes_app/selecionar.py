@@ -495,10 +495,12 @@ def escolher(videos: list, cfg: dict, regras: str) -> list:
                    f"a todas, sem repetir momentos). ")
     else:
         quantos = f"Escolha até {n + reservas} cortes ({n} para postar e {reservas} de reserva, caso a revisão descarte algum). "
-    pedido = (quantos +
-              f"Pelo menos {longos} devem ter mais de {minimo:.0f} s de conteúdo somando os trechos depois de tirar as "
-              f"pausas (se o material permitir, sem encher linguiça); os demais entre 20 e 60 s.\n\n"
-              + _transcricoes(videos, cfg))
+    if longos > 0:
+        quantos += (f"Pelo menos {longos} devem ter mais de {minimo:.0f} s de conteúdo somando os trechos depois de tirar as "
+                    "pausas (se o material permitir, sem encher linguiça); os demais entre 20 e 60 s.")
+    elif not cfg.get("duracao_alvo"):
+        quantos += "Cada um entre 20 e 60 s de conteúdo, depois de tirar as pausas (sem encher linguiça)."
+    pedido = quantos + "\n\n" + _transcricoes(videos, cfg)
     alvo = float(cfg.get("duracao_alvo") or 0)
     if alvo:
         pedido += (f"\n\nDURAÇÃO PEDIDA PELA PESSOA (vale mais que as durações acima): TODOS os cortes com cerca de {alvo:.0f} s de conteúdo, "
@@ -506,7 +508,7 @@ def escolher(videos: list, cfg: dict, regras: str) -> list:
                    "termine depois (a reação e o desfecho), ou junte trechos do mesmo assunto; nunca silêncio nem repetição. Mais curto, só se "
                    "o assunto não render mesmo, e diga isso em \"motivo\".")
     minutos = sum(float((v.get("transcricao") or {}).get("duracao") or 0) for v in videos) / 60
-    esperado = min(n + reservas, max(1, int(minutos * 60 / max(70.0, alvo * 1.25))))
+    esperado = min(n + reservas, max(1, int(minutos * 60 / max(70.0, alvo))))
     if esperado < n + reservas:              # 1.8.2: pouco material não é motivo para desistir cedo (4 min e meio davam 2)
         pedido += (f"\n\nSão {minutos:.1f} min de material: percorra o vídeo INTEIRO, do começo ao fim, e procure por volta de {esperado} "
                    "momento(s) diferente(s): cada assunto, reação, valor ou virada pode ser um corte. A pessoa quer ter opções para escolher: "
@@ -729,8 +731,8 @@ def criticar(cortes: list, videos: list, cfg: dict, regras: str) -> dict:
     pedido = ("PROPOSTAS DE CORTE:\n" + json.dumps(propostas, ensure_ascii=False, indent=1)
               + "\n\nTRANSCRIÇÃO ORIGINAL:\n" + _transcricoes(videos, cfg))
     if cfg.get("duracao_alvo"):
-        pedido += (f"\n\nA pessoa pediu cortes de cerca de {float(cfg['duracao_alvo']):.0f} s: não rejeite por ser comprido nem encurte para "
-                   "menos de 85% disso.")
+        pedido += (f"\n\nA pessoa pediu cortes de cerca de {float(cfg['duracao_alvo']):.0f} s: não rejeite por estar perto disso, nem corrija os trechos para "
+                   "menos de 85% ou mais de 120% dessa duração.")
     from . import pedido as _pedido
     res = chamar_claude(cfg, prompt_critico(cfg) + regras + _pedido.bloco(cfg.get("pedido", ""), critico=True), pedido,
                         SCHEMA_CRITICA)
@@ -905,14 +907,19 @@ def separar_reservas(cortes: list, cfg: dict) -> list:
     "Parte 1/2" nunca é separado: as duas partes vão juntas para postar ou juntas para a reserva."""
     n, n_longos = int(cfg.get("cortes_por_lote", 5)), int(cfg.get("cortes_longos", 2))
     ativos = [c for c in cortes if c.get("aprovado", True)]
+    alvo = float(cfg.get("duracao_alvo") or 0)
+
+    def longe(c):          # 1.8.2: a pessoa pediu uma duração: quem está perto dela vai para a fila antes de quem só tem nota maior
+        d = float(c.get("duracao_estimada") or c.get("duracao") or 0)
+        return 0 if not alvo or not d or 0.8 * alvo <= d <= 1.25 * alvo else 1 if 0.55 * alvo <= d <= 1.6 * alvo else 2
     # rebaixado (o acabamento não fechou bem sem ficar curto) só entra se faltar corte (longo também)
     def rebaixado(c):
         return bool(c.get("rebaixado")) or any(str(a).startswith(("Rebaixado para a reserva", AVISO_REBAIXADO_NA_FILA))
                                                for a in c.get("avisos") or [])
     longos = sorted([c for c in ativos if c.get("longo") and not c.get("alerta_longo")],
-                    key=lambda c: (rebaixado(c), -c.get("forca", 0)))
+                    key=lambda c: (rebaixado(c), longe(c), -c.get("forca", 0)))
     escolhidos = longos[:n_longos]
-    resto = sorted([c for c in ativos if c not in escolhidos], key=lambda c: (rebaixado(c), -c.get("forca", 0)))
+    resto = sorted([c for c in ativos if c not in escolhidos], key=lambda c: (rebaixado(c), longe(c), -c.get("forca", 0)))
     for c in resto:
         if len(escolhidos) >= n:
             break

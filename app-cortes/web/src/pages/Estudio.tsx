@@ -1151,6 +1151,13 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                       <Ficha ativo={duracao === null} onClick={() => setDuracao(null)}>Conforme as regras</Ficha>
                       {[20, 30, 45, 60, 75, 90].map((s) => <Ficha key={s} ativo={duracao === s} onClick={() => setDuracao(s)}><span className="num">{s} s</span></Ficha>)}
                     </div>
+                    {duracao !== null && (
+                      <p className="mt-3 text-[12px] leading-[18px] text-texto3">
+                        Os cortes saem perto de {duracao} s quando o assunto rende; o app não estica com silêncio.
+                        {minutosConhecidos > 0 && minutosConhecidos < 10 && ` Com ${Math.max(1, Math.round(minutosConhecidos))} min de vídeo, cabem uns ${Math.max(1, Math.floor((minutosConhecidos * 60) / Math.max(duracao, 45)))}.`}
+                        {duracao < 66 && (canalObj?.lote?.longos ?? 0) > 0 && ' Para monetizar no TikTok, prefira 75 s ou mais.'}
+                      </p>
+                    )}
                   </Bloco>
                   <Bloco titulo="Quantidade e qualidade">
                     <div className="flex flex-wrap items-center gap-8">

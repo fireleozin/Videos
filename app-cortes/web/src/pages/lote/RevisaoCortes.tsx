@@ -159,7 +159,9 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
   // 1.7.2: as regras do lote são do CANAL do lote (5 cortes e 2 longos no do Danilo; neutro nos novos)
   const canalLote = useCanais().canalDe(lote.canal)
   const longoMin = canalLote?.lote?.duracao_longa_min ?? config?.duracao_longa_min ?? 62
-  const exigidos = canalLote?.lote?.longos ?? config?.cortes_longos ?? 2
+  // 1.8.2: a pessoa pediu cortes curtos neste lote: não cobra os de mais de 1 min (o motor também não: pipeline.cfg_do_lote)
+  const alvoPedido = lote.opcoes?.duracao_alvo_s
+  const exigidos = alvoPedido && alvoPedido < 66 ? 0 : canalLote?.lote?.longos ?? config?.cortes_longos ?? 2
 
   const tl = useDados(() => api.linhaDoTempo(lote.id, videoId), [lote.id, videoId])
   const video = lote.videos.find((v) => v.id === videoId)
@@ -173,7 +175,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
   }, [plano.cortes, ordem])
 
   const aprovados = plano.cortes.filter((c) => c.aprovado)
-  const metaPostar = canalLote?.lote?.cortes ?? config?.cortes_por_lote ?? 5
+  const metaPostar = lote.opcoes?.quantidade ?? canalLote?.lote?.cortes ?? config?.cortes_por_lote ?? 5
   const paraPostar = lista.filter((c) => !c.reserva || c.aprovado)
   const reservas = lista.filter((c) => c.reserva && !c.aprovado)
   const rotuloDe = (c: Corte) => `${rotuloCorte(c, numero[c.id])} · ${c.titulo_gancho.length > 34 ? c.titulo_gancho.slice(0, 33) + '…' : c.titulo_gancho}`
@@ -605,7 +607,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
           )}
           {(poucosFortes || (soFortes && fortes.length < metaPostar)) && (
             <Aviso tipo={poucosFortes ? 'alerta' : 'info'} icone={poucosFortes ? AlertTriangle : Info} className="mb-3"
-              titulo={<span className="num">{textoFortes} <span className="font-normal text-texto2">— a regra pede {metaPostar}{exigidos > 0 && ` e ${plural(exigidos, 'longo', 'longos')}`}</span></span>}>
+              titulo={<span className="num">{textoFortes} <span className="font-normal text-texto2">— {lote.opcoes?.quantidade ? 'você pediu' : 'a regra pede'} {metaPostar}{exigidos > 0 && ` e ${plural(exigidos, 'longo', 'longos')}`}</span></span>}>
               {poucosFortes
                 ? (fortes.length
                   ? <>Gerando só os fortes, {fortes.length === 1 ? 'sai 1 corte' : `saem ${fortes.length} cortes`}{comLongos(fortes.length, longosFortes)}. Os outros têm nota baixa ou o revisor sugere descartar.</>

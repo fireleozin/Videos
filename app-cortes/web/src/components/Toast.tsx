@@ -27,7 +27,7 @@ let seq = 0
 export function ProvedorToast({ children }: { children: ReactNode }) {
   const [itens, setItens] = useState<Item[]>([])
   const [erros, setErros] = useState<ErroGuardado[]>(() => {
-    try { const l = JSON.parse(sessionStorage.getItem(CHAVE_ERROS) ?? '[]'); return Array.isArray(l) ? l : [] } catch { return [] }
+    try { const l = JSON.parse(sessionStorage.getItem(CHAVE_ERROS) ?? '[]'); return Array.isArray(l) ? l.filter((e) => typeof e?.texto === 'string') : [] } catch { return [] }
   })
   useEffect(() => { try { sessionStorage.setItem(CHAVE_ERROS, JSON.stringify(erros)) } catch { /* sem armazenamento */ } }, [erros])
   const relogios = useRef(new Map<number, ReturnType<typeof setTimeout>>())

@@ -1345,9 +1345,10 @@ def _analisar_cortes(lote: str, dados: dict, videos: list, cfg: dict, regras: st
         except Exception as e:  # noqa: BLE001
             log(lote, f"Modo sem IA (reserva) falhou: {e}")
         validos = [c for c in cortes if c.get("aprovado", True)]
-        if len(validos) + sum(not _sobrepoe(c, validos) for c in reserva_h) < int(cfg.get("cortes_por_lote", 5)):
+        livres = [c for c in reserva_h if not _sobrepoe(c, validos)]
+        if len(validos) + len(livres) < int(cfg.get("cortes_por_lote", 5)):
             try:                    # 1.8.2: pouco vídeo e poucos cortes: procura de novo só no que o Claude deixou livre
-                reserva_h += heuristica.escolher(videos, cfg, ocupados=validos + reserva_h)
+                reserva_h += heuristica.escolher(videos, cfg, ocupados=validos + livres)
             except Exception as e:  # noqa: BLE001
                 log(lote, f"Completar no que sobrou do vídeo falhou: {e}")
         for c in reserva_h:
