@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { AlertTriangle, Clapperboard, ClipboardPaste, FolderOpen, HardDrive, Download as IconeDownload, Layers, Link2, Loader2, Scissors, ShieldAlert, Trash2, Wand2, X } from 'lucide-react'
+import { AlertTriangle, AudioLines, Clapperboard, ClipboardPaste, FolderOpen, HardDrive, Download as IconeDownload, Film, Layers, Link2, Loader2, Scissors, ShieldAlert, Trash2, Wand2, X } from 'lucide-react'
 import { api } from '../api/client'
 import type { Download, NovoDownload } from '../api/types'
 import { useTrilha } from '../components/Layout'
 import { Miniatura } from '../components/Midia'
 import { useToast } from '../components/Toast'
-import { Aviso, Barra, Botao, BotaoIcone, Cartao, Esqueleto, Pagina, Selecao, TituloSecao, Vazio } from '../components/ui'
+import { Aviso, Barra, Botao, BotaoIcone, Cartao, Esqueleto, Pagina, Segmentado, Selecao, TituloSecao, Vazio } from '../components/ui'
 import { useApp } from '../lib/contexto'
 import { BotaoAbrirPasta } from '../components/AbrirPasta'
 import { cx, mmss, relativo } from '../lib/formato'
@@ -34,6 +34,7 @@ export default function Baixar() {
   const { atualizarAtividade } = useApp()
   const [url, setUrl] = useState('')
   const [qualidade, setQualidade] = useState<NovoDownload['qualidade']>('1080p')
+  const [formato, setFormato] = useState<'mp4' | 'mp3'>('mp4')
   const [enviando, setEnviando] = useState<'nada' | 'cortes' | 'edicao' | null>(null)
   const [acao, setAcao] = useState<'nada' | 'cortes' | 'edicao'>('nada')
   const { dados, carregando, setDados, recarregar } = useDados(api.downloads, [],
@@ -45,6 +46,8 @@ export default function Baixar() {
     api.config().then((c) => { setPasta(c.pasta_downloads ?? ''); setDiasLimpeza(c.limpeza_dias) }).catch(() => {})
   }, [])
   const plataforma = detectarPlataforma(url)
+  // o Drive entrega o arquivo como está lá: não há o que converter
+  const mp3 = formato === 'mp3' && plataforma !== 'drive'
 
   async function escolherPasta() {
     setEscolhendo(true)
@@ -68,14 +71,19 @@ export default function Baixar() {
     }
   }
 
-  async function baixar(acao: 'nada' | 'cortes' | 'edicao') {
+  async function mostrar(d: Download) {
+    try { await api.mostrarDownload(d.id) } catch (e) { toast.erro(e) }
+  }
+
+  async function baixar(escolha: 'nada' | 'cortes' | 'edicao') {
     if (!plataforma) return
+    const acao = mp3 ? 'nada' : escolha
     setEnviando(acao)
     try {
       const depois = acao === 'nada' ? 'nada' : 'criar_lote'
-      await api.baixar({ url: url.trim(), qualidade, depois, modo: acao === 'edicao' ? 'edicao' : 'cortes', pasta })
+      await api.baixar({ url: url.trim(), formato: mp3 ? 'mp3' : 'mp4', qualidade, depois, modo: acao === 'edicao' ? 'edicao' : 'cortes', pasta })
       setUrl('')
-      toast.ok(acao === 'nada' ? 'Download na fila. Quando terminar, use no Estúdio.'
+      toast.ok(mp3 ? 'Áudio na fila. O MP3 aparece em Downloads recentes.' : acao === 'nada' ? 'Download na fila. Quando terminar, use no Estúdio.'
         : `Download na fila. Quando terminar, ${acao === 'edicao' ? 'a edição completa' : 'o lote de cortes'} começa sozinho.`)
       recarregar()
       atualizarAtividade()
@@ -126,13 +134,22 @@ export default function Baixar() {
         {url && !plataforma && <p className="mt-2 text-[12px] text-erro">Isso não parece um link. Ele precisa começar com https://</p>}
         {plataforma === 'outro' && <p className="mt-2 text-[12px] text-texto3">Não reconheci o site, mas dá para tentar: muitos sites funcionam.</p>}
 
+        <div className="mt-5">
+          <div className="rotulo">O que baixar</div>
+          <Segmentado valor={mp3 ? 'mp3' : 'mp4'} mudar={setFormato} opcoes={[
+            { valor: 'mp4', rotulo: 'Vídeo (MP4)', icone: Film },
+            { valor: 'mp3', rotulo: 'Só o áudio (MP3)', icone: AudioLines },
+          ]} />
+          {plataforma === 'drive' && <p className="mt-1.5 text-[12px] text-texto3">Do Google Drive o arquivo vem como está lá, seja vídeo ou áudio.</p>}
+        </div>
+
         <div className="mt-5 flex flex-wrap items-center gap-3 rounded-lg border border-linha bg-painel2/50 px-4 py-3">
           <HardDrive className="h-4 w-4 shrink-0 text-texto3" />
           <div className="min-w-0 flex-1">
             <div className="text-[13px] text-texto3">Salvar em</div>
             {pasta
               ? <div className="truncate text-[14px] font-medium" title={pasta}>{pasta}</div>
-              : <div className="text-[14px] font-medium">Pasta do app <span className="font-normal text-texto3">· apagada sozinha depois de {diasLimpeza} dias se não virar lote</span></div>}
+              : <div className="text-[14px] font-medium">Pasta do app <span className="font-normal text-texto3">{mp3 ? `· o MP3 é apagado depois de ${diasLimpeza} dias; para guardar, escolha uma pasta` : `· apagada sozinha depois de ${diasLimpeza} dias se não virar lote`}</span></div>}
             {pasta && <div className="text-[12px] text-texto3">Sua pasta: a limpeza automática nunca apaga nada aqui.</div>}
           </div>
           <div className="flex gap-2">
@@ -141,7 +158,7 @@ export default function Baixar() {
           </div>
         </div>
 
-        <fieldset className="mt-5">
+        {!mp3 && <fieldset className="mt-5">
           <legend className="rotulo">Depois de baixar</legend>
           <div className="grid grid-cols-3 gap-3" role="radiogroup">
             {([
@@ -158,19 +175,19 @@ export default function Baixar() {
               </button>
             ))}
           </div>
-        </fieldset>
+        </fieldset>}
 
         <div className="mt-5 flex flex-wrap items-end justify-between gap-4">
-          <div>
+          {mp3 ? <p className="text-[13px] text-texto2">MP3 de 192 kbps, bom para música e narração.</p> : <div>
             <label className="rotulo" htmlFor="qual">Qualidade</label>
             <Selecao id="qual" value={qualidade} onChange={(e) => setQualidade(e.target.value as NovoDownload['qualidade'])} className="w-[240px]">
               <option value="1080p">Até 1080p (recomendado)</option>
               <option value="720p">Até 720p (mais leve)</option>
               <option value="melhor">A melhor disponível</option>
             </Selecao>
-          </div>
+          </div>}
           <Botao tam="lg" variante="primario" icone={IconeDownload} disabled={!plataforma} carregando={!!enviando} onClick={() => baixar(acao)}>
-            {acao === 'nada' ? 'Baixar' : acao === 'cortes' ? 'Baixar e fazer cortes' : 'Baixar e fazer edição completa'}
+            {mp3 ? 'Baixar o MP3' : acao === 'nada' ? 'Baixar' : acao === 'cortes' ? 'Baixar e fazer cortes' : 'Baixar e fazer edição completa'}
           </Botao>
         </div>
         <Aviso tipo="alerta" icone={ShieldAlert} className="mt-5">
@@ -216,7 +233,7 @@ export default function Baixar() {
       </section>
 
       <section className="mt-8">
-        <TituloSecao titulo="Downloads recentes" descricao="Os vídeos baixados ficam na pasta escolhida em Salvar em, prontos para usar no Estúdio."
+        <TituloSecao titulo="Downloads recentes" descricao="O que você baixa fica na pasta escolhida em “Salvar em”."
           acao={<BotaoAbrirPasta alvo="downloads" />} />
         {dados && recentes.length === 0 && <Vazio icone={IconeDownload} titulo="Nenhum download ainda" texto="Cole um link acima. Os vídeos baixados ficam aqui para você usar no Estúdio." />}
         {recentes.length > 0 && (
@@ -231,7 +248,8 @@ export default function Baixar() {
               return (
                 <Cartao key={d.id} className={cx('group overflow-hidden', erro && 'border-erro/30')}>
                   <div className="relative aspect-video bg-painel2">
-                    <Miniatura src={d.miniatura_url} className="h-full w-full" />
+                    {d.audio ? <span className="flex h-full items-center justify-center"><AudioLines className="h-9 w-9 text-texto3" aria-label="Áudio" /></span>
+                      : <Miniatura src={d.miniatura_url} className="h-full w-full" />}
                     {!erro && nArq > 1 ? (
                       <span className="num absolute bottom-2 right-2 flex items-center gap-1 rounded bg-black/75 px-1.5 text-[12px] leading-[18px] text-white"><Layers className="h-3 w-3" />{nArq} vídeos</span>
                     ) : d.duracao != null && <span className="num absolute bottom-2 right-2 rounded bg-black/75 px-1.5 text-[12px] leading-[18px] text-white">{mmss(d.duracao)}</span>}
@@ -250,9 +268,12 @@ export default function Baixar() {
                       </div>
                     ) : (
                       <div className="mt-3 flex gap-2">
-                        {(d as Download & { audio?: boolean }).audio ? (
+                        {d.audio ? (
                           // 1.4.1: áudio (ex.: narração do Drive) não é vídeo: entra como narração na Edição completa
-                          <p className="flex-1 text-[12px] leading-[18px] text-texto2">Áudio: use como narração em Estúdio › Formato › Edição completa › “Narração por cima”.</p>
+                          <div className="flex-1">
+                            <Botao tam="sm" variante="suave" icone={FolderOpen} className="w-full" onClick={() => mostrar(d)}>Mostrar na pasta</Botao>
+                            <p className="mt-2 text-[12px] leading-[18px] text-texto3">Também serve de narração: Estúdio › Edição completa › “Narração por cima”.</p>
+                          </div>
                         ) : (
                         <Botao tam="sm" variante="suave" icone={Wand2} className="flex-1" disabled={!nArq}
                           title="Abre o Estúdio com estes vídeos: lá você escolhe quais entram e a ordem"
@@ -260,6 +281,7 @@ export default function Baixar() {
                           Usar no Estúdio
                         </Botao>
                         )}
+                        {!d.audio && <BotaoIcone icone={FolderOpen} rotulo="Mostrar na pasta" onClick={() => mostrar(d)} />}
                         {d.lote && <Botao tam="sm" onClick={() => nav(`/lotes/${encodeURIComponent(d.lote!)}`)}>Abrir o lote</Botao>}
                       </div>
                     )}

@@ -1435,6 +1435,13 @@ async def abrir_pasta(request: Request):
         from . import explorador
         explorador.mostrar(arq)            # só no Windows; vírgula no nome do vídeo: ver explorador.py
         return {"ok": True, "caminho": str(arq)}
+    if alvo == "download":    # 1.7.8: mostra o arquivo baixado no Explorador
+        x = next((x for x in _downloads_lista() if x["id"] == d.get("id")), None)
+        if not x or not x.get("arquivo") or not Path(x["arquivo"]).is_file():
+            erro(404, "O arquivo não está mais na pasta.")
+        from . import explorador
+        explorador.mostrar(Path(x["arquivo"]))
+        return {"ok": True, "caminho": x["arquivo"]}
     if alvo == "prontos":
         pasta = _lote_existe(d.get("lote", "")) / "prontos"
     elif alvo == "downloads":
@@ -1527,8 +1534,8 @@ def _dl_trabalhar(did: str, qualidade: str, depois: str, modo: str):
                      miniatura_url=f"/api/downloads/{did}/miniatura" if mini.exists() else None,
                      velocidade=None, eta=None)
         n = len(arqs)
-        pipeline.evento("download", "Download pronto", f"{n} vídeo{'s' if n != 1 else ''} · {d['titulo'][:60]}"
-                        if d["titulo"] != d["url"] else f"{n} vídeo{'s' if n != 1 else ''}", nivel="ok")
+        quantos = f"{n} {'áudio' if e_audio else 'vídeo'}{'s' if n != 1 else ''}"
+        pipeline.evento("download", "Download pronto", f"{quantos} · {d['titulo'][:60]}" if d["titulo"] != d["url"] else quantos, nivel="ok")
         if e_audio:
             with _dl_trava:
                 d["audio"] = True
@@ -1587,15 +1594,19 @@ async def novo_download(request: Request):
     url = (d.get("url") or "").strip()
     if not re.match(r"https?://", url):
         erro(400, "Cole um link começando com http:// ou https://")
+    mp3 = d.get("formato") == "mp3"                 # 1.7.8: só o som
+    if mp3 and _plataforma(url) == "drive":
+        erro(400, "Do Google Drive o arquivo vem como está lá. Escolha “Vídeo (MP4)”.")
     pasta = _pasta_downloads_valida((d.get("pasta") or "").strip())
     did = uuid.uuid4().hex[:10]
     with _dl_trava:
         _dl_carregar()
         _dl_estado[did] = {"id": did, "url": url, "pasta": pasta, "plataforma": _plataforma(url), "titulo": url, "progresso": 0.0,
                            "velocidade": None, "eta": None, "estado": "na_fila", "erro": None, "arquivo": None,
-                           "duracao": None, "miniatura_url": None, "criado": time.time(), "lote": None}
+                           "duracao": None, "miniatura_url": None, "criado": time.time(), "lote": None,
+                           "formato": "mp3" if mp3 else "mp4"}
         _dl_salvar()
-    threading.Thread(target=_dl_trabalhar, args=(did, d.get("qualidade", "1080p"), d.get("depois", "nada"),
+    threading.Thread(target=_dl_trabalhar, args=(did, "mp3" if mp3 else d.get("qualidade", "1080p"), "nada" if mp3 else d.get("depois", "nada"),
                                                  d.get("modo", "cortes")), daemon=True).start()
     return {"id": did}
 

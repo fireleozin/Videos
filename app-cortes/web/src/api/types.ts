@@ -943,6 +943,8 @@ export type Plataforma = 'youtube' | 'tiktok' | 'instagram' | 'twitch' | 'kick' 
 
 export interface NovoDownload {
   url: string
+  /** 1.7.8: "mp3" = só o som (a qualidade do vídeo não vale) */
+  formato?: 'mp4' | 'mp3'
   qualidade: '1080p' | '720p' | 'melhor'
   depois: 'nada' | 'criar_lote'
   modo?: Modo
@@ -964,6 +966,9 @@ export interface Download {
   duracao: number | null
   miniatura_url: string | null
   criado: number
+  formato?: 'mp4' | 'mp3'
+  /** veio só som (MP3 ou narração do Drive) */
+  audio?: boolean
   /** EXTRA: lote criado automaticamente quando depois = "criar_lote". */
   lote?: string | null
   /** Pasta do Drive: bytes já baixados / total e arquivos prontos / total. */
