@@ -8,7 +8,9 @@ pytestmark = [pytest.mark.windows, pytest.mark.skipif(sys.platform != "win32", r
 
 
 def test_icone_do_app_aparece_e_sai():
+    import pystray
     from cortes_app import bandeja
+    assert pystray.Icon.__module__ == "pystray._win32", "outro teste deixou o pystray de mentira na memória"
     guarda, veio, erro = [], threading.Event(), []
 
     def rodar():

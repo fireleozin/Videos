@@ -10,8 +10,14 @@ from cortes_app import bandeja, diagnostico, servidor
 
 @pytest.fixture
 def pystray(monkeypatch):
+    """O pystray de verdade, com o ícone de mentira. Sai da memória no fim: senão o teste do Windows usaria este."""
+    def esquecer():
+        for m in [m for m in sys.modules if m.split(".")[0] == "pystray"]:
+            del sys.modules[m]
+    esquecer()
     monkeypatch.setenv("PYSTRAY_BACKEND", "dummy")
-    return pytest.importorskip("pystray")
+    yield pytest.importorskip("pystray")
+    esquecer()
 
 
 def test_diagnostico_diz_se_o_icone_apareceu(app_isolado, monkeypatch):
