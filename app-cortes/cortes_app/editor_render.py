@@ -44,6 +44,8 @@ MAX_DESFOQUES = 12
 MAX_AREAS_TRECHO = 160       # pedaços borrados num trecho (o grafo do FFmpeg pesa com mais); ver juntar_areas
 JUNTAR_FOLGA = 0.1           # s: áreas da mesma placa com até isso de vão entre elas são "contíguas"
 JUNTAR_PEDACO = 1.2          # s: tamanho alvo de um pedaço juntado (caixa = união das áreas dele)
+JUNTAR_CRESCE = 2.0          # 1.8.1: placa cruzando a tela não vira um borrão da largura do caminho: o pedaço junto tem no
+                             # máximo o dobro da área da maior caixa dele (os pedaços ficam mais curtos no tempo)
 JANELA_LIMITE = 60.0         # 1.7.3: o limite de pedaços vale por janela de 60 s (não pelo trecho inteiro); um trecho
                              # com mais que MAX_AREAS_TRECHO pedaços é borrado por máscara (ver _borrar_mascara)
 SEM_LIMITE = 10 ** 9         # juntar_areas sem aumentar os pedaços (quando a máscara vai ser usada)
@@ -393,6 +395,11 @@ def _sobrepoe(a: dict, b: dict, folga: float = 0.02) -> bool:
             and a["y"] - folga < b["y"] + b["h"] and b["y"] - folga < a["y"] + a["h"])
 
 
+def _area_uniao(a: dict, b: dict) -> float:
+    return ((max(a["x"] + a["w"], b["x"] + b["w"]) - min(a["x"], b["x"]))
+            * (max(a["y"] + a["h"], b["y"] + b["h"]) - min(a["y"], b["y"])))
+
+
 def _uniao(p: dict, ar: dict) -> None:
     x0, y0 = min(p["x"], ar["x"]), min(p["y"], ar["y"])
     x1, y1 = max(p["x"] + p["w"], ar["x"] + ar["w"]), max(p["y"] + p["h"], ar["y"] + ar["h"])
@@ -404,11 +411,11 @@ def _uniao(p: dict, ar: dict) -> None:
     p["trilhas"] = sorted(set(p.get("trilhas") or []) | set(ar.get("trilhas") or []))
 
 
-def _juntar(areas: list, pedaco: float, folga: float, modo: str) -> list:
+def _juntar(areas: list, pedaco: float, folga: float, modo: str, cresce: float | None = None) -> list:
     """Uma passada: dentro de cada grupo, as áreas seguidas no tempo (vão ≤ folga) viram pedaços de até `pedaco` s
     com a caixa que cobre todas. Grupos (`modo`): "trilha" = a mesma placa (áreas sem trilha: as caixas que se
     tocam); "toque" = as caixas que se tocam; "tudo" = qualquer área. Nada é descartado: toda área entra num pedaço
-    cujo tempo e caixa a contêm."""
+    cujo tempo e caixa a contêm. `cresce`: não junta quando a caixa que cobre as duas passa de `cresce` vezes a maior."""
     grupos: dict = {}
     for ar in sorted(areas, key=lambda a: (a["t0"], a["t1"])):
         tr = ar.get("trilhas") or []
@@ -426,17 +433,23 @@ def _juntar(areas: list, pedaco: float, folga: float, modo: str) -> list:
                     continue
                 if chave[0] == "s" and not _sobrepoe(p, ar):
                     continue
+                if cresce and _area_uniao(p, ar) > cresce * max(p["_maior"], ar["w"] * ar["h"]):
+                    continue
                 alvo = p
                 break
             if alvo is None:
                 alvo = dict(ar)
                 alvo.setdefault("n", 1)
+                alvo["_maior"] = ar["w"] * ar["h"]
                 abertos.append(alvo)
                 out.append(alvo)
             else:
+                alvo["_maior"] = max(alvo["_maior"], ar["w"] * ar["h"])
                 _uniao(alvo, ar)
             # pedaço que já ficou para trás no tempo não recebe mais ninguém (a lista está em ordem de t0)
             abertos = [p for p in abertos if p["t1"] + folga >= ar["t0"]]
+    for p in out:
+        p.pop("_maior", None)
     out.sort(key=lambda a: (a["t0"], a["t1"]))
     return out
 
@@ -494,8 +507,10 @@ def juntar_areas(areas: list, limite: int = MAX_AREAS_TRECHO, janela: float = JA
         tempo.append(b)
     if not tempo:
         return fixas, False
-    juntas = _juntar(tempo, JUNTAR_PEDACO, JUNTAR_FOLGA, "trilha")
     cabe = max(limite - len(fixas), 1)
+    juntas = _juntar(tempo, JUNTAR_PEDACO, JUNTAR_FOLGA, "trilha", JUNTAR_CRESCE)
+    if len(juntas) > cabe:      # não coube com as caixas justas: como antes da 1.8.1
+        juntas = _juntar(tempo, JUNTAR_PEDACO, JUNTAR_FOLGA, "trilha")
     if len(juntas) + len(fixas) <= limite:
         return fixas + juntas, False
     grupos: dict = {}

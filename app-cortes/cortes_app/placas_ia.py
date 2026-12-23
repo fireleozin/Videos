@@ -374,8 +374,9 @@ def detectar_quadro(img: np.ndarray, sess=None, conf: float = 0.30) -> list:
 
 
 def expandir(x: float, y: float, w: float, h: float) -> tuple:
-    """Caixa com a folga (32% para os lados, 35% para cima e para baixo), dentro do quadro (frações)."""
-    fx, fy = w * FOLGA[0], h * FOLGA[1]
+    """Caixa com a folga (32% para os lados, 35% para cima e para baixo, até placas.FOLGA_TETO), dentro do quadro."""
+    from .placas import FOLGA_TETO   # noqa: PLC0415
+    fx, fy = min(w * FOLGA[0], FOLGA_TETO[0]), min(h * FOLGA[1], FOLGA_TETO[1])
     x0, y0 = max(0.0, x - fx), max(0.0, y - fy)
     x1, y1 = min(1.0, x + w + fx), min(1.0, y + h + fy)
     return x0, y0, x1 - x0, y1 - y0
