@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { ArrowRight, AudioWaveform, Captions, Clapperboard, FileAudio, Link2, Mic, Music2, EyeOff, Images, Layers, PartyPopper, ShieldCheck, Split, SpellCheck2, Target, Type, Wand2, Smartphone } from 'lucide-react'
 import { Camera, Film, ImagePlus, Scissors, Sparkles } from 'lucide-react'
 import { CalendarClock, CircleDollarSign, HardDriveDownload, LifeBuoy, MessageSquarePlus, MessageSquareText, Package, Palette, QrCode } from 'lucide-react'
-import { Clock, Gauge, KeyRound, ListOrdered, Moon, Phone, Pin, Power, RefreshCw, Search, SlidersHorizontal, Tv } from 'lucide-react'
+import { AudioLines, Clock, FolderOpen, Gauge, KeyRound, ListOrdered, Moon, Phone, Pin, Power, RefreshCw, Search, SlidersHorizontal, Tv } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { api } from '../api/client'
 import { useApp, useCanais } from '../lib/contexto'
@@ -13,7 +13,7 @@ import { cx } from '../lib/formato'
 import { IconeAntigo, IconeDestaq, LogoDestaq, SLOGAN } from './LogoDestaq'
 
 /** Versões com novidades, em ordem. A janela abre sozinha quando o app passa para uma versão mais nova que a última vista. */
-export const VERSOES_NOVIDADES = ['1.4.0', '1.4.1', '1.5.0', '1.6.0', '1.6.1', '1.6.2', '1.6.3', '1.7.0', '1.7.1', '1.7.2', '1.7.3', '1.7.4', '1.7.5', '1.7.6', '1.7.7'] as const
+export const VERSOES_NOVIDADES = ['1.4.0', '1.4.1', '1.5.0', '1.6.0', '1.6.1', '1.6.2', '1.6.3', '1.7.0', '1.7.1', '1.7.2', '1.7.3', '1.7.4', '1.7.5', '1.7.6', '1.7.7', '1.7.8'] as const
 type VersaoNovidade = (typeof VERSOES_NOVIDADES)[number]
 /** A versão mais nova com novidades. */
 export const VERSAO_NOVIDADES: VersaoNovidade = VERSOES_NOVIDADES[VERSOES_NOVIDADES.length - 1]
@@ -79,6 +79,11 @@ const DESTAQUES: Novidade[] = [
 const VERSAO_NOME_NOVO: VersaoNovidade = '1.7.0'
 
 export const NOVIDADES: Novidade[] = [
+  // 1.7.8 — baixar em MP3
+  { versao: '1.7.8', icone: AudioLines, titulo: 'Baixar vídeo ou só o áudio', onde: '/baixar',
+    texto: 'Em Baixar mídia, cole o link e escolha “Vídeo (MP4)” ou “Só o áudio (MP3)”.' },
+  { versao: '1.7.8', icone: FolderOpen, titulo: 'Mostrar na pasta', onde: '/baixar',
+    texto: 'Cada download tem um botão que abre a pasta com o arquivo já selecionado.' },
   // 1.7.7 — só juntar os vídeos e uma janela só depois de atualizar
   { versao: '1.7.7', icone: Layers, titulo: 'Só juntar os vídeos', onde: '/estudio',
     texto: 'Na Edição completa, em “Áudio do próprio vídeo”: todos os vídeos inteiros, um depois do outro, com o som deles. Nada é cortado.' },
