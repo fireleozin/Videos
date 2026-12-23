@@ -1,12 +1,11 @@
 {
-  "versao": "1.7.9",
-  "commit": "001c4d66d26449426750d3437433f649cf3ebaae",
+  "versao": "1.8.0",
+  "commit": "b2c162c2f39de9eed1e93eb0f1000317c30ea85c",
   "data": "2026-12-23",
   "novidades": [
-    "Destaq baixa vídeo ou só o áudio: em Baixar mídia, cole o link e escolha Vídeo (MP4) ou áudio em MP3, M4A ou WAV.",
-    "Veja as qualidades que cada vídeo tem, com o tamanho. Corrigido: 4K vinha em 1080p, e vídeo em pé (Shorts, Reels) vinha abaixo da qualidade pedida.",
-    "Player no app, em Música e em Baixar mídia: ouça, arraste para qualquer ponto e volte ou avance 10 segundos.",
-    "Botões \"Ver na biblioteca\", na busca de músicas, e \"Mostrar na pasta\", em cada download e em cada música.",
-    "Mais segurança: programa disfarçado de vídeo é recusado, e as falas de Clonar voz não são mais apagadas pela limpeza automática."
+    "Destaq com a aba Biblioteca: vídeos e áudios baixados, músicas, memes, efeitos e vozes num lugar só, com o quanto cada um ocupa.",
+    "\"Guardar\": clique no alfinete e a limpeza automática nunca apaga aquele item. Cada um avisa se um lote usa e em quantos dias some.",
+    "Veja o que mais ocupa o disco e apague direto dali. O app não deixa apagar o que um lote ainda precisa.",
+    "O botão \"Fechar\" agora fecha a janela junto com o app."
   ]
 }
