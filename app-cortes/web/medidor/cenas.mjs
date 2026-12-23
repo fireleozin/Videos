@@ -12,7 +12,7 @@ const seguido = (...passos) => async (p, andar) => { for (const f of passos) awa
 const lote = (nome) => async (p, andar) => { await p.getByRole('link', { name: nome }).first().click(); await andar(12) }
 
 async function comVideos(p, andar) {
-  await botao('Adicionar downloads recentes')(p, andar)
+  await botao('Downloads recentes')(p, andar)
   const janela = p.locator('[role=dialog]')
   for (const i of [0, 1]) await janela.getByRole('checkbox').nth(i).click()
   await janela.getByRole('button', { name: /^Adicionar/ }).last().click(); await andar(8)
@@ -135,7 +135,7 @@ export const cenas = [
   { n: 'janela-canal-novo', r: '/configuracoes', q: 'aba=canal', alt: JANELA, a: botao('Novo canal') },
   { n: 'janela-canal-apagar', r: '/configuracoes', q: 'aba=canal', alt: JANELA, a: botao('Apagar', 1) },
   // Estúdio passo a passo
-  { n: 'janela-downloads', r: '/estudio', alt: JANELA, a: botao('Adicionar downloads recentes') },
+  { n: 'janela-downloads', r: '/estudio', alt: JANELA, a: botao('Downloads recentes') },
   { n: 'estudio-com-videos', r: '/estudio', a: comVideos },
   { n: 'estudio-formato', r: '/estudio', a: seguido(comVideos, botao('Continuar')) },
   { n: 'estudio-analise', r: '/estudio', a: seguido(comVideos, botao('Continuar'), botao('Continuar')) },

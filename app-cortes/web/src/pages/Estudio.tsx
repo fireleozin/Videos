@@ -219,7 +219,7 @@ function AvisoQualidade({ cortes, pcFraco }: { cortes?: boolean; pcFraco?: boole
   )
 }
 
-/** Janela "Adicionar downloads recentes": os downloads concluídos, com caixas de seleção. */
+/** Janela "Downloads recentes": os downloads concluídos, com caixas de seleção. */
 function JanelaDownloads({ fechar, adicionar, jaNoEstudio }: {
   fechar: () => void
   adicionar: (itens: { arquivos: string[]; pasta?: string }[]) => void
@@ -254,7 +254,7 @@ function JanelaDownloads({ fechar, adicionar, jaNoEstudio }: {
   })
 
   return (
-    <Modal aberto fechar={fechar} titulo="Adicionar downloads recentes" largura="max-w-[620px]" semPadding>
+    <Modal aberto fechar={fechar} titulo="Downloads recentes" largura="max-w-[620px]" semPadding>
       <div className="p-5">
         {!dados ? (
           erro && !carregando
@@ -413,13 +413,17 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
   const [enviando, setEnviando] = useState(false)
   const [arrastando, setArrastando] = useState(false)
   const contaArraste = useRef(0)
-  const [escolhendoPasta, setEscolhendoPasta] = useState(false)
+  const [escolhendoPasta, setEscolhendoPasta] = useState<false | 'videos' | 'pasta'>(false)
   const [destaque, setDestaque] = useState<string | null>(null)
   const [outrasAbertas, setOutrasAbertas] = useState<boolean | null>(inicial?.outrasAbertas ?? null)
   const [janelaDownloads, setJanelaDownloads] = useState(false)
   const inputArquivo = useRef<HTMLInputElement>(null)
   // lista "Vídeos e ordem": os vídeos de cada pasta/arquivo do PC, marcados e na ordem em que entram no lote
   const [videos, setVideos] = useState<VideoOrdem[]>(() => inicial?.videos ?? [])
+  const videosAgora = useRef(videos)
+  videosAgora.current = videos
+  /** Ordem em que a janela "Escolher vídeos" devolveu os arquivos: cada um é lido à parte e as respostas chegam embaralhadas. */
+  const ordemEscolha = useRef(new Map<string, number>())
   const [listas, setListas] = useState<Record<string, 'carregando' | 'pronto' | 'erro'>>({})
   const pedidos = useRef(new Set<string>())
   /** Pastas/arquivos que vieram do rascunho: na primeira leitura, confere se ainda existem e tira da lista o que sumiu. */
@@ -554,8 +558,12 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
             : v
           if (usarSo) base = base.map((x) => (so!.has(normal(x.caminho)) && !x.marcado ? { ...x, marcado: true } : x))
           const ja = new Set(base.map((x) => normal(x.caminho)))
-          return [...base, ...itens.filter((i) => !ja.has(normal(i.caminho)))
-            .map((i) => ({ ...i, origem: chave, marcado: usarSo ? so!.has(normal(i.caminho)) : true }))]
+          const novos = itens.filter((i) => !ja.has(normal(i.caminho)))
+            .map((i) => ({ ...i, origem: chave, marcado: usarSo ? so!.has(normal(i.caminho)) : true }))
+          // escolhido na janela: entra antes do primeiro que foi escolhido depois dele; o que já estava na lista não se mexe
+          const vez = ordemEscolha.current.get(chave)
+          const onde = vez === undefined ? -1 : base.findIndex((x) => (ordemEscolha.current.get(x.origem) ?? -1) > vez)
+          return onde < 0 ? [...base, ...novos] : [...base.slice(0, onde), ...novos, ...base.slice(onde)]
         })
         setListas((l) => ({ ...l, [chave]: 'pronto' }))
         if (f.tipo === 'pasta') {
@@ -592,10 +600,24 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
   }
 
   async function escolherVideos() {
-    setEscolhendoPasta(true)
+    setEscolhendoPasta('videos')
     try {
-      const { caminhos } = await api.escolherVideos()
+      const escolhidos = (await api.escolherVideos()).caminhos
+      if (!escolhidos.length) return
+      // já está na lista (veio numa pasta ou foi escolhido antes): só marca; é assim que se traz a pasta, desmarca tudo e pega um
+      const naLista = new Map(videosAgora.current.map((x) => [normal(x.caminho), x.marcado]))
+      const repetidos = new Set(escolhidos.map(normal).filter((c) => naLista.has(c)))
+      const caminhos = escolhidos.filter((c) => !repetidos.has(normal(c)))
+      if (repetidos.size) {
+        const desmarcados = [...repetidos].filter((c) => !naLista.get(c)).length
+        if (desmarcados) {
+          setVideos((v) => v.map((x) => (repetidos.has(normal(x.caminho)) ? { ...x, marcado: true } : x)))
+          toast.ok(`${plural(desmarcados, 'vídeo que já estava na lista foi marcado', 'vídeos que já estavam na lista foram marcados')}.`)
+        } else if (!caminhos.length) toast.info(repetidos.size === 1 ? 'Esse vídeo já está na lista.' : 'Esses vídeos já estão na lista.')
+      }
       if (!caminhos.length) return
+      const base = Math.max(0, ...ordemEscolha.current.values()) + 1
+      caminhos.forEach((c, i) => ordemEscolha.current.set(`p:${c}`, base + i))
       setFontes((f) => [...f, ...caminhos.filter((c) => !f.some((x) => x.caminho === c)).map<Fonte>((c) => ({
         chave: `p:${c}`, tipo: 'pasta', solto: true, rotulo: c.split(/[\\/]/).pop() || c, detalhe: `Vídeo no PC · ${c}`, caminho: c, estado: 'pronto' }))])
       if (caminhos.length === 1) realcar(`p:${caminhos[0]}`)
@@ -607,7 +629,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
   }
 
   async function escolherPasta() {
-    setEscolhendoPasta(true)
+    setEscolhendoPasta('pasta')
     try {
       const r = await api.escolherPasta()
       if (!r.caminho) return
@@ -910,11 +932,11 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
               <Bloco titulo="Vídeos">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                   {/* 1.8.1: a janela de pasta do Windows esconde os vídeos; quem quer ver e pegar um ou alguns usa a outra */}
-                  <Botao variante="secundario" tam="lg" icone={FileVideo} disabled={escolhendoPasta} onClick={escolherVideos}
+                  <Botao variante="secundario" icone={FileVideo} disabled={!!escolhendoPasta} carregando={escolhendoPasta === 'videos'} onClick={escolherVideos}
                     title="Você vê os arquivos e pega um ou vários (segure Ctrl ou Shift para marcar vários)">Escolher vídeos…</Botao>
-                  <Botao variante="secundario" tam="lg" icone={temPasta ? FolderPlus : FolderOpen} disabled={escolhendoPasta} onClick={escolherPasta}
+                  <Botao variante="secundario" icone={temPasta ? FolderPlus : FolderOpen} disabled={!!escolhendoPasta} carregando={escolhendoPasta === 'pasta'} onClick={escolherPasta}
                     title={`Traz todos os vídeos da pasta e das que estão dentro. ${DICA_PASTA}`}>{temPasta ? 'Adicionar outra pasta' : 'Escolher pasta…'}</Botao>
-                  <Botao variante="secundario" tam="lg" icone={IconeDownload} onClick={() => setJanelaDownloads(true)}
+                  <Botao variante="secundario" icone={IconeDownload} onClick={() => setJanelaDownloads(true)}
                     title="Escolha entre os vídeos que você baixou em Baixar mídia">Downloads recentes</Botao>
                 </div>
                 <p className="mt-2 text-[12px] leading-[18px] text-texto3">Celular, câmera ou cartão ligado no PC. As partes de uma mesma gravação da GoPro (GH01, GH02…) se juntam sozinhas.</p>
@@ -986,7 +1008,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
 
               <Bloco titulo={fontes.length ? `Escolhidos (${fontes.length})` : 'Escolhidos'}>
                 {fontes.length === 0 ? (
-                  <p className="rounded-xl bg-painel2/50 px-4 py-5 text-center text-[13px] text-texto3">Nenhum vídeo ainda. Envie arquivos, cole links ou indique uma pasta.</p>
+                  <p className="rounded-xl bg-painel2/50 px-4 py-5 text-center text-[13px] text-texto3">Nenhum vídeo ainda. Escolha vídeos ou uma pasta aqui em cima, ou arraste e cole links em “Outras origens”.</p>
                 ) : (
                   <ul className="divide-y divide-linha overflow-hidden rounded-xl border border-linha">
                     {soltos.length > 3 && (

@@ -51,7 +51,7 @@ def ajustar(lote: str, d: dict = Body(...)):
         _erro(409, "O lote está sendo processado agora. Espere terminar para ajustar.")
     permitidos = {"tipo", "desloc", "volume_original_db", "abafar", "legenda_narracao", "esticar", "estender",
                   "ancoras", "nova_ancora", "apagar_ancora", "bipe_palavrao", "encurtar_silencios",
-                  "abaixar_fala_antiga", "placas", "dispensar_visual", "original_mais_baixo"}
+                  "abaixar_fala_antiga", "placas", "dispensar_visual", "original_mais_baixo", "cartoes"}
     mud = {k: v for k, v in (d or {}).items() if k in permitidos}
     try:
         r = narracao.ajustar(lote, mud, _cfg(lote))

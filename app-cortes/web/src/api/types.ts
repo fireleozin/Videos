@@ -728,6 +728,8 @@ export interface Edicao {
   placas_auto?: boolean
   modo: Enquadramento
   trechos: Trecho[]
+  /** 1.8.1: cartão e plim no valor falado, no "Só juntar os vídeos" (desligado de fábrica) */
+  cartoes?: boolean
   /** tipo do vídeo (rota própria: PUT /narracao); ausente = conversa */
   tipo_video?: string
   duracao: number

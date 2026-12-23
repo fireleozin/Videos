@@ -127,3 +127,15 @@ def test_analisar_de_novo_respeita_o_tipo_escolhido_na_revisao(lote):
     assert e["tipo_video"] == "juntar" and round(e["trechos"][0]["fim"]) == 9
     narracao.ajustar(lid, {"tipo": "conversa"}, cfg)              # as cenas pela imagem da análise permitem voltar
     assert narracao.tipo_do_lote(pipeline.ler(lid, "lote.json")) == "conversa" and _plano(lid)["legendas"] is True
+
+
+def test_cartao_no_valor_so_quando_a_pessoa_liga(lote, tmp_path):
+    """1.8.1: no "Só juntar", o cartão e o plim são uma opção desligada de fábrica; ligada, nada é cortado."""
+    lid, dados, videos, cfg = lote(["gray", "gray"], [8.0, 4.0], {"tipo_video": "juntar"}, {0: [[3.0, 3.4, "300"], [3.5, 4.0, "reais"]]})
+    pipeline._analisar_edicao(lid, dados, videos, cfg, "")
+    e = _plano(lid)
+    s = _gerar(e, videos, cfg, tmp_path)
+    assert not e["relatorio_render"].get("popups") and "cartoes" not in e and abs(midia.info(str(s)).duracao - 12.0) < 0.2
+    e["cartoes"] = True
+    s = _gerar(e, videos, cfg, tmp_path)
+    assert abs(midia.info(str(s)).duracao - 12.0) < 0.2 and "300" in json.dumps(e.get("relatorio_render", {}).get("popups") or e.get("efeitos_usados") or {})

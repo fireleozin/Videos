@@ -219,6 +219,23 @@ def escolher_enfases(cands: list, espaco: float, inicio_min: float = 2.0, evitar
     return sorted(escolhidos)
 
 
+def cartoes_da_fala(palavras: list, memes: dict, motorista: bool) -> list:
+    """Os cartões (pop-ups) dos números falados, pela mesma regra dos cortes (renderizar): dinheiro primeiro, no máximo 2 a cada 30 s, com
+    as opções de Estilo dos vídeos. [{t, texto, rotulo, ganho, tipo}] em ordem de tempo."""
+    if not memes.get("popup_dinheiro", True):
+        return []
+    vis = [w for w in palavras if "•" not in str(w[2])]
+    achados = [(tp, texto, *rotulo_dinheiro(vis, tp, motorista), "dinheiro") for tp, texto in achar_dinheiro(vis, espaco=15.0)]
+    if memes.get("popup_numeros", True):
+        achados += [(tp, texto, rot, False, "numero") for tp, texto, rot in achar_numeros(vis, 15.0, motorista)
+                    if all(abs(tp - x[0]) >= 6 for x in achados)]
+    out: list = []
+    for tp, texto, rotulo, ganho, tipo in sorted(achados, key=lambda x: (x[4] != "dinheiro", x[0])):
+        if cabe_na_janela([x["t"] for x in out], tp, 2):
+            out.append({"t": tp, "texto": texto, "rotulo": rotulo, "ganho": ganho, "tipo": tipo, "rostos": []})
+    return sorted(out, key=lambda x: x["t"])
+
+
 def cabe_na_janela(tempos: list, t: float, maximo: int, janela: float = 30.0) -> bool:
     """Pôr mais um em t ainda deixa no máximo `maximo` em QUALQUER janela de `janela` s?"""
     todos = sorted(list(tempos) + [t])

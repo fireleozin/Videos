@@ -993,6 +993,8 @@ def _novo_estado(tipo: str, arquivo: str | None, sugestao: dict | None) -> dict:
             "placas": True,                 # borrar placas de carro (sugerido em vlog e narração)
             # 1.6.2: com música de fundo, o som original do vídeo fica mais ~4 dB abaixo (opção; desligada)
             "original_mais_baixo": False,
+            # 1.8.1: cartão "R$ 300" com o plim quando a narração (ou a fala da câmera) diz um valor. Lote antigo, sem o campo: fica como era
+            "cartoes": True,
             "visuais_dispensados": []}
 
 
@@ -1534,6 +1536,16 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
                         hora_algarismo=bool(cfg.get("hora_algarismo"))):      # opção do canal (1.6.3)
             legs.append("narr.ass")
 
+    plins = []
+    if est.get("cartoes") is True:            # 1.8.1: cartão "R$ 300" na hora da fala, da narração e da câmera
+        ditas = [(a, b, w) for a, b, w in palavras_narracao_na_saida(narr.get("palavras") or [], pecas)]
+        ditas += [(a, b, w) for a, b, w in palavras_fala_na_saida(ctx["pal_video"], p["segmentos"])]
+        usados = _cartoes(cfg, item, ditas, pedacos, infos, total, W, H, trabalho, avisos_render)
+        if usados:
+            legs.append("cartoes.ass")
+            from . import efeitos
+            plins = efeitos.agendar_sfx([(t, "ding") for t, _x in usados], 4.0, total)
+
     # 3) cada pedaço vira um arquivo, um de cada vez (memória baixa), já com o encoder final
     # 1.6.3: modo seguro ("Gerar no modo seguro"): tudo no processador (libx264, a decodificação já é no processador
     # aqui) e teto maior. A narração não tem meme, emoji nem efeito de imagem; a legenda, o desfoque de placas, a
@@ -1701,7 +1713,12 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
     mist, musica_nome = None, ""
     if cfg.get("musica_edicao"):
         mist, musica_nome = _musica_narracao(cfg, item, lote, narr, pecas, p, ctx, total, trabalho, avisos_render)
-    if mist is not None and est.get("original_mais_baixo") is True:
+    com_musica = mist is not None
+    if plins:                                  # o plim entra na mesma mistura final, com ou sem música
+        from . import efeitos
+        mist = mist or efeitos.Mistura(total)
+        mist.sfx = plins
+    if com_musica and est.get("original_mais_baixo") is True:
         # 1.6.2: "Som original mais baixo" com música: o som do vídeo desce mais 4 dB (a voz e o total seguem em
         # -14 LUFS / -1,5 dBTP: o loudnorm do fim é o mesmo)
         graf[1] = graf[1].replace("[amb0]", f",volume={ORIGINAL_MAIS_BAIXO_DB:.1f}dB[amb0]")
@@ -1745,9 +1762,11 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
     linha = (f"{NOMES[est['tipo']]}: {n_anc} âncora(s), velocidade {p['vel_min']:.2f}x a {p['vel_max']:.2f}x, "
              f"som original {vol:.0f} dB" + (" (abafado sob a narração)" if est.get("abafar", True) else "")
              + (f" e mais {abs(ORIGINAL_MAIS_BAIXO_DB):.0f} dB por causa da música"
-                if mist is not None and est.get("original_mais_baixo") is True else ""))
+                if com_musica and est.get("original_mais_baixo") is True else ""))
     if musica_nome:
         linha += f" · música {musica_nome}"
+    if plins:
+        linha += f" · {len(plins)} cartão(ões) de valor com plim"
     item["placas_borradas"] = len(placas_usadas)
     if seguro:
         linha += " · modo seguro (processador)"
@@ -1764,6 +1783,45 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
     for nome in ("base.mkv", "narr.wav"):
         (trabalho / nome).unlink(missing_ok=True)
     return round(total, 2)
+
+
+def _rostos_na_saida(pedacos: list, infos: dict, t: float, W: int, H: int) -> list:
+    """Rostos no vídeo final perto do tempo t: [(cx, cy, meia_altura)] normalizados, para o cartão não cobrir ninguém."""
+    from . import rostos
+    for vid, cam, a, b, fator, dur_o, _fala, o_ini, _g in pedacos:
+        if not o_ini <= t < o_ini + dur_o:
+            continue
+        inf, no_video = infos[vid], a + (t - o_ini) / max(fator, 0.01)
+        achados = rostos.amostrar(cam, max(no_video - 0.6, 0.0), min(no_video + 0.6, b + 0.6), inf)
+        # o mesmo encaixe do _filtro_imagem: enche o quadro (formato igual) ou fica inteiro no meio (fundo desfocado)
+        ex, ey = W / inf.largura, H / inf.altura
+        e = max(ex, ey) if abs(ex / ey - 1) < 0.08 else min(ex, ey)
+        fw, fh = inf.largura * e / W, inf.altura * e / H
+        return [(0.5 + (cx - 0.5) * fw, 0.5 + (cy - 0.5) * fh, 0.625 * tam * inf.largura * e / H) for _t, fs in achados for cx, cy, tam in fs]
+    return []
+
+
+def _cartoes(cfg: dict, item: dict, palavras: list, pedacos: list, infos: dict, total: float, W: int, H: int, trabalho: Path,
+             avisos: list) -> list:
+    """Escreve cartoes.ass (os pop-ups de Estilo dos vídeos) e devolve os que entraram: [(tempo, texto)]. É extra: erro não impede o vídeo."""
+    try:
+        from . import canais, efeitos, legendas
+        mot = canais.eh_motorista(cfg, cfg.get("canal") or item.get("canal"))
+        ap = config.aparencia(cfg)
+        cartoes = efeitos.cartoes_da_fala([w for w in sorted(palavras) if w[0] < total - 1.0], ap["memes"], mot)
+        if not cartoes:
+            return []
+        for c in cartoes:
+            c["rostos"] = _rostos_na_saida(pedacos, infos, c["t"], W, H)
+        # na medida cheia, seja 720p ou prévia (a regra de lugar do cartão é em pixels dela; o libass ajusta o tamanho),
+        # e nunca na faixa da legenda da narração/da fala
+        em_pe = H > W
+        return legendas.gerar_ass([], total, "", ap, item.get("modo") or "auto", {}, str(trabalho / "cartoes.ass"),
+                                  largura=1080 if em_pe else 1920, altura=1920 if em_pe else 1080, mostrar_legendas=False,
+                                  popups=cartoes, motorista=mot, reservado=[(0.56, 0.78) if em_pe else (0.74, 1.0)])
+    except Exception as e:  # noqa: BLE001
+        avisos.append(f"Os cartões de valor não entraram ({str(e)[:120]}).")
+        return []
 
 
 def _musica_narracao(cfg: dict, item: dict, lote: str, narr: dict, pecas: list, p: dict, ctx: dict, total: float,
@@ -1799,6 +1857,7 @@ def para_tela(lote: str, cfg: dict) -> dict:
            "bipe_palavrao": est.get("bipe_palavrao", True), "encurtar_silencios": est.get("encurtar_silencios", True),
            "abaixar_fala_antiga": est.get("abaixar_fala_antiga", True), "placas": est.get("placas", True),
            "original_mais_baixo": est.get("original_mais_baixo", False) is True,
+           "cartoes": est.get("cartoes", False) is True,
            "candidatos_visuais": [],
            "limites": {"volume_min": VOLUME_MIN, "volume_max": VOLUME_MAX, "desloc_max": DESLOC_MAX,
                        "ajuste_max": AJUSTE_MAX, "vel_min": VEL_MIN, "vel_max": VEL_MAX},
@@ -1912,7 +1971,7 @@ def ajustar(lote: str, mudancas: dict, cfg: dict) -> dict:
         est["volume_original_db"] = round(_limitar(_num(mudancas["volume_original_db"], VOLUME_PADRAO),
                                                    VOLUME_MIN, VOLUME_MAX), 1)
     for k in ("abafar", "legenda_narracao", "esticar", "estender", "bipe_palavrao", "encurtar_silencios",
-              "abaixar_fala_antiga", "placas", "original_mais_baixo"):
+              "abaixar_fala_antiga", "placas", "original_mais_baixo", "cartoes"):
         if k in mudancas:
             est[k] = bool(mudancas[k])
     por_id = {a["id"]: a for a in est.get("ancoras") or []}

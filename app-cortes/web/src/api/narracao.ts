@@ -79,6 +79,8 @@ export interface EstadoNarracao {
   bipe_palavrao?: boolean
   encurtar_silencios?: boolean
   abaixar_fala_antiga?: boolean
+  /** 1.8.1: cartão "R$ 300" e plim quando a fala diz um valor */
+  cartoes?: boolean
   placas?: boolean
   /** 1.6.2: com música de fundo, o som original desce mais ~4 dB (desligado por padrão) */
   original_mais_baixo?: boolean
@@ -105,6 +107,8 @@ export interface MudancaNarracao {
   bipe_palavrao?: boolean
   encurtar_silencios?: boolean
   abaixar_fala_antiga?: boolean
+  /** 1.8.1: cartão "R$ 300" e plim quando a fala diz um valor */
+  cartoes?: boolean
   placas?: boolean
   dispensar_visual?: number
 }
@@ -132,7 +136,7 @@ let mockEstado: EstadoNarracao = {
   ativo: true, edicao: true, tipo: 'montado', nomes: NOMES_TIPO, tem_narracao: true, arquivo_nome: 'narracao.m4a',
   sugestao: { tipo: 'montado', motivo: 'Parece um vídeo já montado: tem narração separada e pouca fala no vídeo.' },
   desloc: 0, volume_original_db: -8, abafar: true, legenda_narracao: true, esticar: false, estender: false,
-  bipe_palavrao: true, encurtar_silencios: true, abaixar_fala_antiga: true, placas: true,
+  bipe_palavrao: true, encurtar_silencios: true, abaixar_fala_antiga: true, placas: true, cartoes: true,
   candidatos_visuais: [
     { id: 'C1', n: 103.2, palavra: '99', fala: 'e agora na 99 tá', v_estimado: 101.4,
       opcoes: [-6, -4, -2, 0, 2, 4, 6].map((d) => ({ v: 101.4 + d, video: 'V1', v_local: 101.4 + d, rel: d })) },

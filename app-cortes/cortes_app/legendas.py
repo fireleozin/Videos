@@ -947,7 +947,7 @@ def gerar_ass(palavras: list, total: float, titulo: str, ap: dict, modo: str, ce
               outras_vozes: list | None = None, rostos_tempo: list | None = None, planos: list | None = None,
               selos: list | None = None, selo_serie: str = "", duvidosas: list | None = None,
               evitar: list | None = None, emojis_legenda: list | None = None, selo_parte: str = "",
-              hora_algarismo: bool = False, motorista: bool = True) -> list:
+              hora_algarismo: bool = False, motorista: bool = True, reservado: list | None = None) -> list:
     """palavras: [(inicio, fim, palavra, indice_do_trecho)] já no tempo do vídeo final.
     ap: aparência (config.aparencia). fim_legendas: nada de legenda depois disso (tela final).
     popups: [{"t", "texto", "rostos": [(cx, cy, meia_altura)] normalizados no quadro final}] (pop-up "R$ 300!").
@@ -961,6 +961,7 @@ def gerar_ass(palavras: list, total: float, titulo: str, ap: dict, modo: str, ce
     hora_algarismo: opção do canal "Hora e números em algarismo" (1.6.3): "às 11:30", "3 corridas".
     motorista: canal de motorista (1.7.4: nos outros, "5 km" e "corrida" não ganham o emoji de carro, e a frase
     comprida da legenda 16:9 é dividida perto do meio).
+    reservado: [(y0, y1)] faixas do quadro (0 a 1) onde o pop-up não entra (1.8.1: a legenda da narração, que é outro arquivo).
     Devolve os pop-ups que entraram: [(tempo, texto)]."""
     W, H = largura, altura
     vertical = H > W
@@ -1017,7 +1018,8 @@ Style: Nova,{FONTE},{tam_leg},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     ev = []
-    ocupado = []          # (y0, y1, t0, t1) em pixels: onde o pop-up de dinheiro não pode entrar
+    # (y0, y1, t0, t1) em pixels: onde o pop-up de dinheiro não pode entrar
+    ocupado = [(a * altura, b * altura, 0.0, total) for a, b in reservado or []]
     marca = ap.get("marca_dagua", {})
     if marca.get("mostrar") and marca.get("texto"):
         txt = _esc(marca["texto"].upper())

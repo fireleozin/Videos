@@ -391,3 +391,44 @@ def test_previa_travada_na_narracao_vai_direto_ao_processador(lote_narracao, tmp
     assert saida.is_file() and rel["encoder"] == "libx264" and "prévia travou" in (rel["queda"] or "")
     assert not rel.get("seguro")
     assert not any("h264_amf" in a for a in vistos)
+
+
+def test_cartao_e_plim_no_valor_da_narracao(lote_narracao, tmp_path):
+    """1.8.1 (pedido da dona): a narração diz "duzentos reais" e aparece o cartão com o plim, com e sem música."""
+    from cortes_app import efeitos, sfx
+    narr = pal(0.5, 3.0, "bom dia rapaziada") + pal(6.0, 8.0, "hoje faturamos 200 reais") + pal(13.5, 16.0, "chegamos mercedes estacionamento enfim")
+    lote, item = lote_narracao("montado", VIDEO_FALA, narr, nome="cartao")
+    est = narracao.ler_estado(lote)
+    assert est["cartoes"] is True and narracao.para_tela(lote, pipeline.cfg_do_lote(pipeline.ler(lote, "lote.json")))["cartoes"] is True
+    com, dur = _render(lote, item, tmp_path)
+    ass = (tmp_path / f"trab_{lote}" / "cartoes.ass").read_text(encoding="utf-8")
+    assert "200" in ass
+    assert "1 cartão" in item["relatorio_render"]["linha"], item["relatorio_render"]["linha"]
+    assert not any("cartões" in a for a in item["relatorio_render"]["avisos"])
+    filtro = (tmp_path / f"trab_{lote}" / "final.txt").read_text(encoding="utf-8")
+    assert "sx_ding" in filtro
+    narracao.ajustar(lote, {"cartoes": False}, config.carregar())
+    sem = tmp_path / "sem.mp4"
+    it2 = pipeline.ler(lote, "plano.json")["edicao"]
+    narracao.renderizar(lote, it2, pipeline.cfg_do_lote(pipeline.ler(lote, "lote.json")), tmp_path / "t2", sem)
+    assert not (tmp_path / "t2" / "cartoes.ass").exists() and "cartão" not in it2["relatorio_render"]["linha"]
+    assert abs(_dur(com) - _dur(sem)) < 0.1
+    h, m, seg = re.search(r"Dialogue: \d+,(\d+):(\d+):([\d.]+),", ass).groups()      # a narração é reencaixada: o tempo vem do arquivo
+    quando = int(h) * 3600 + int(m) * 60 + float(seg)
+
+    def quadro(arq, t):
+        r = subprocess.run([FFMPEG, "-v", "error", "-ss", str(t), "-i", str(arq), "-frames:v", "1", "-vf", "scale=90:160,format=gray", "-f",
+                            "rawvideo", "-"], capture_output=True, check=True).stdout
+        return r
+    dif = lambda t: sum(abs(a - b) for a, b in zip(quadro(com, t), quadro(sem, t))) / (90 * 160)  # noqa: E731
+    assert max(dif(quando + x) for x in (0.4, 0.7, 1.0)) > 2 * max(dif(2.0), 0.3)          # a imagem muda só na hora do valor
+    assert sfx.caminho(efeitos.ARQUIVO_SFX.get("ding", "ding"))
+
+
+def test_lote_antigo_continua_sem_cartao(lote_narracao, tmp_path):
+    lote, item = lote_narracao("montado", VIDEO_FALA, NARR, nome="antigo")
+    est = narracao.ler_estado(lote)
+    est.pop("cartoes")
+    narracao.gravar_estado(lote, est)
+    _render(lote, item, tmp_path)
+    assert "cartão" not in item["relatorio_render"]["linha"]

@@ -2176,7 +2176,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     editor_render.novo_render()      # avisos do editor desta tentativa (vão para o relatório do vídeo)
     juntar = _so_juntar(corte)
     if juntar:
-        cfg = dict(cfg, transicao_capitulos=False, jcut_edicao=False, sfx_edicao=False, sfx_cortes=False, chicote_cortes=False,
+        cfg = dict(cfg, transicao_capitulos=False, jcut_edicao=False, sfx_edicao=corte.get("cartoes") is True, sfx_cortes=False,
+                   chicote_cortes=False,
                    musica_ritmo=False, limpar_audio=False)     # som como foi gravado: só o volume é acertado
     if _plano_v2(corte) or juntar:   # corte à mão / trechos mexidos: o bipe de palavrão do canal vale igual
         editor_render.garantir_palavroes(corte, transcricoes, cfg)
@@ -2224,7 +2225,9 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     zoom = bool(ap["memes"].get("zoom", True)) and tirar
     memes = ap["memes"]
     if juntar:
-        memes = dict(memes, zoom_enfase=False, punch_in=False, popup_dinheiro=False, popup_numeros=False, comentarios=False,
+        cartoes = corte.get("cartoes") is True      # 1.8.1: cartão e plim no valor falado, só se a pessoa ligar neste vídeo
+        memes = dict(memes, zoom_enfase=False, punch_in=False, popup_dinheiro=cartoes and memes.get("popup_dinheiro", True),
+                     popup_numeros=cartoes and memes.get("popup_numeros", True), comentarios=False,
                      comentarios_auto=False, auto=False, emojis=False)
     usar_enfase = bool(memes.get("zoom_enfase", True))
     amp_enfase, espaco_enfase = (0.08, 20.0) if edicao else (0.10, 5.0)

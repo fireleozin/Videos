@@ -80,7 +80,7 @@ const VERSAO_NOME_NOVO: VersaoNovidade = '1.7.0'
 
 export const NOVIDADES: Novidade[] = [
   // 1.8.1 — claro ou escuro
-  { versao: '1.8.1', icone: Sun, titulo: 'Modo claro e modo escuro',
+  { versao: '1.8.1', icone: Sun, titulo: 'Modo claro e modo escuro', onde: '/configuracoes?aba=sistema#app',
     texto: 'O sol (ou a lua) ao lado do sino troca o app inteiro num clique. Em Configurações dá para deixar igual ao Windows.' },
   { versao: '1.8.1', icone: Film, titulo: 'Escolher só alguns vídeos', onde: '/estudio',
     texto: 'No Estúdio, “Escolher vídeos” abre uma janela que mostra os arquivos: pegue um só para testar, ou vários de uma vez.' },
