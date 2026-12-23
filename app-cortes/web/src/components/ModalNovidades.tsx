@@ -83,7 +83,9 @@ export const NOVIDADES: Novidade[] = [
   { versao: '1.7.8', icone: AudioLines, titulo: 'Baixar vídeo ou só o áudio', onde: '/baixar',
     texto: 'Em Baixar mídia, cole o link e escolha “Vídeo (MP4)” ou “Só o áudio (MP3)”.' },
   { versao: '1.7.8', icone: FolderOpen, titulo: 'Mostrar na pasta', onde: '/baixar',
-    texto: 'Cada download tem um botão que abre a pasta com o arquivo já selecionado.' },
+    texto: 'Cada download e cada música tem um botão que abre a pasta com o arquivo já selecionado.' },
+  { versao: '1.7.8', icone: Music2, titulo: 'Ver na biblioteca', onde: '/musica',
+    texto: 'Na busca de músicas, o que você já baixou tem um botão que leva direto a ele em “Minhas músicas”.' },
   // 1.7.7 — só juntar os vídeos e uma janela só depois de atualizar
   { versao: '1.7.7', icone: Layers, titulo: 'Só juntar os vídeos', onde: '/estudio',
     texto: 'Na Edição completa, em “Áudio do próprio vídeo”: todos os vídeos inteiros, um depois do outro, com o som deles. Nada é cortado.' },

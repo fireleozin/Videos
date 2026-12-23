@@ -143,6 +143,14 @@ def apagar(fid: str):
 
 @router.post("/abrir_pasta")
 def abrir_pasta(d: dict = Body(default={})):
+    if d.get("id"):                    # 1.7.8: mostra o arquivo desta música no Explorador
+        f = musica_yt.faixa(str(d["id"]))
+        arq = Path(str((f or {}).get("arquivo") or ""))
+        if not f or not arq.name or not arq.is_file():
+            _erro(404, "O arquivo desta música não está mais na pasta.")
+        from . import explorador
+        explorador.mostrar(arq)
+        return {"ok": True, "caminho": str(arq)}
     qual = str(d.get("qual") or "livres")
     if qual not in ("livres", "youtube", "audios"):
         _erro(400, "Pasta inválida.")
