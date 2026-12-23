@@ -273,7 +273,7 @@ export default function Baixar() {
                       <span className="num w-10 text-right text-[12px] text-texto2">{d.estado === 'na_fila' ? '' : `${Math.round(d.progresso * 100)}%`}</span>
                     </div>
                     <div className="mt-1 text-[12px] text-texto3">
-                      {d.estado === 'na_fila' ? 'Na fila' : d.formato && d.formato !== 'mp4' && d.progresso >= 0.99 ? `Preparando o ${d.formato.toUpperCase()}…` : [
+                      {d.estado === 'na_fila' ? 'Na fila' : d.formato && d.formato !== 'mp4' && d.progresso > 0.98 ? `Preparando o ${d.formato.toUpperCase()}…` : [
                         d.bytes_total ? `${gb(d.bytes_baixados ?? 0)} de ${gb(d.bytes_total)}` : null,
                         d.arquivos_total ? `${d.arquivos_prontos ?? 0} de ${d.arquivos_total} arquivos` : null,
                         d.velocidade, d.eta && `falta ${d.eta}`,

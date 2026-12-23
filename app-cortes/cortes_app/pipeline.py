@@ -595,6 +595,26 @@ def _baixar_pasta_drive(link: str, destino: Path, progresso=None, cancelar=None,
     return ordem_natural(caminhos)
 
 
+def _sem_disfarcados(arquivos) -> list:
+    """1.7.9: programa, script ou compactado com nome de vídeo ou áudio é apagado antes de chegar à pessoa (os primeiros bytes contam a
+    verdade). O antivírus do Windows continua olhando tudo que é gravado; isto é uma barreira a mais, do próprio app."""
+    from . import seguranca_midia
+    bons, ruins = [], []
+    for a in arquivos:
+        try:
+            with open(a, "rb") as f:
+                tipo = seguranca_midia.tipo_pela_assinatura(f.read(64))
+        except OSError:
+            tipo = None
+        (ruins if tipo in seguranca_midia._NOME_PERIGOSO else bons).append(a)
+    for a in ruins:
+        Path(a).unlink(missing_ok=True)
+        evento("download", "Arquivo perigoso recusado", f"{Path(a).name}: não é vídeo nem áudio, é um programa disfarçado. O app apagou.", nivel="erro")
+    if ruins and not bons:
+        raise RuntimeError("Este arquivo não é vídeo nem áudio: é um programa disfarçado, que pode ter vírus. O app apagou e nada foi aberto.")
+    return bons
+
+
 def _de_passagem(p: Path) -> bool:
     """Dentro da pasta de passagem de um MP3 que está baixando agora na mesma pasta: não é arquivo pronto."""
     return any(x.startswith(".parcial_") for x in p.parts)
@@ -608,7 +628,7 @@ def baixar_link(link: str, destino: Path, qualidade: str = "1080p", progresso=No
     if qualidade in TIPOS_AUDIO and ("drive.google.com" in link or "docs.google.com" in link):
         raise RuntimeError("Do Google Drive o arquivo vem como está lá. Escolha “Vídeo (MP4)”.")
     if ("drive.google.com" in link or "docs.google.com" in link) and "/folders/" in link:
-        return _baixar_pasta_drive(link, destino, progresso, cancelar)
+        return _sem_disfarcados(_baixar_pasta_drive(link, destino, progresso, cancelar))
     from . import drive          # 1.4.1: arquivo único do Drive (vídeo ou áudio), com as checagens de segurança
     if drive.id_do_link(link):
         return [str(drive.baixar_arquivo(link, destino, progresso, cancelar))]
@@ -729,6 +749,7 @@ def _baixar_do_site(link: str, destino: Path, qualidade: str, progresso=None) ->
         # "x.f137.mp4" (imagem ou som sozinho) e "x.temp.mp4" (junção) são pedaços, não o vídeo
         prontos = ordem_natural(p for p in passagem.iterdir()
                                 if p.suffix.lower() in exts and not re.search(r"\.(f[\w-]+|temp)\.\w+$", p.name))
+        prontos = _sem_disfarcados(prontos)
         if falha and not prontos:
             # num lote, "tentar de novo" usa a mesma pasta: o pedaço fica e o download continua de onde caiu
             guardar = config.LOTES in passagem.parents and any(p.suffix.startswith(".part") for p in passagem.iterdir())

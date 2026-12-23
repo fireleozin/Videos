@@ -107,6 +107,19 @@ def test_arquivo_preso_nunca_apaga_o_que_baixou(app_isolado, tmp_path, monkeypat
         assert len(list((tmp_path / "d").rglob("v.mp4"))) == 1
 
 
+def test_programa_disfarcado_de_video_e_apagado(app_isolado, tmp_path, monkeypatch):
+    def falso(link, destino, q, p=None):
+        (destino / "v.mp4").write_bytes(b"MZ" + bytes(200))
+        if "dois" in link:
+            (destino / "bom.mp4").write_bytes(b"\0\0\0\x18ftypmp42" + bytes(50))
+    monkeypatch.setattr(pipeline, "_baixar_ytdlp", falso)
+    with pytest.raises(RuntimeError, match="programa disfarçado"):
+        pipeline.baixar_link("https://exemplo.com/v", tmp_path / "d")
+    assert not list((tmp_path / "d").rglob("*"))
+    arqs = pipeline.baixar_link("https://exemplo.com/dois", tmp_path / "d")
+    assert len(arqs) == 1 and arqs[0].endswith("bom.mp4") and len(list((tmp_path / "d").iterdir())) == 1
+
+
 def test_limpeza_guarda_o_mp3_que_um_lote_usa_como_narracao(app_isolado):
     import json
     import os
