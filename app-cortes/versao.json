@@ -1,12 +1,12 @@
 {
-  "versao": "1.7.7",
-  "commit": "69954bd38d0fbccc783dcbcfb8fcbeacf7263072",
+  "versao": "1.7.9",
+  "commit": "001c4d66d26449426750d3437433f649cf3ebaae",
   "data": "2026-12-23",
   "novidades": [
-    "Destaq com \"Só juntar os vídeos\" na Edição completa: todos os vídeos inteiros, um depois do outro, com o som deles. Nada é cortado.",
-    "Edição completa com vídeos em que ninguém fala não dá mais erro ao gerar. Um lote que parou nesse erro pode ser aproveitado: abra \"Ajustar e gerar de novo\" e escolha \"Só juntar os vídeos\".",
-    "Botão \"Ordenar pela hora da gravação\": celular e GoPro misturados entram na ordem em que o dia aconteceu.",
-    "Depois de atualizar, fica uma janela só: a antiga fecha sozinha quando a nova aparece.",
-    "Clonar voz: \"Gravar agora\" voltou a funcionar. O app lia a gravação como 0 segundos e recusava."
+    "Destaq baixa vídeo ou só o áudio: em Baixar mídia, cole o link e escolha Vídeo (MP4) ou áudio em MP3, M4A ou WAV.",
+    "Veja as qualidades que cada vídeo tem, com o tamanho. Corrigido: 4K vinha em 1080p, e vídeo em pé (Shorts, Reels) vinha abaixo da qualidade pedida.",
+    "Player no app, em Música e em Baixar mídia: ouça, arraste para qualquer ponto e volte ou avance 10 segundos.",
+    "Botões \"Ver na biblioteca\", na busca de músicas, e \"Mostrar na pasta\", em cada download e em cada música.",
+    "Mais segurança: programa disfarçado de vídeo é recusado, e as falas de Clonar voz não são mais apagadas pela limpeza automática."
   ]
 }
