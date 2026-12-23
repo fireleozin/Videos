@@ -1,11 +1,12 @@
 {
-  "versao": "1.8.0",
-  "commit": "b2c162c2f39de9eed1e93eb0f1000317c30ea85c",
+  "versao": "1.8.1",
+  "commit": "950b686eb5f694faad1074a004d4c85ea9257621",
   "data": "2026-12-23",
   "novidades": [
-    "Destaq com a aba Biblioteca: vídeos e áudios baixados, músicas, memes, efeitos e vozes num lugar só, com o quanto cada um ocupa.",
-    "\"Guardar\": clique no alfinete e a limpeza automática nunca apaga aquele item. Cada um avisa se um lote usa e em quantos dias some.",
-    "Veja o que mais ocupa o disco e apague direto dali. O app não deixa apagar o que um lote ainda precisa.",
-    "O botão \"Fechar\" agora fecha a janela junto com o app."
+    "Destaq com modo claro e modo escuro: troque num clique, no sol ou na lua ao lado do sino.",
+    "O borrão das placas não sai mais com faixas verdes e roxas nos PCs mais fortes.",
+    "No Estúdio, \"Escolher vídeos\" mostra os arquivos e você pega um só ou vários. Trocar o modelo do Claude abre ali mesmo.",
+    "Erro não some mais: a mensagem fica guardada no \"!\" ao lado do sino. Logins e links abrem no navegador que você já usa.",
+    "Cartão de valor com plim também na \"Narração por cima\". Em Clonar voz, as falas continuam na lista e dá para excluir."
   ]
 }
