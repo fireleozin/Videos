@@ -8,6 +8,7 @@ import { useApp } from '../lib/contexto'
 import { useFora } from '../lib/hooks'
 import { cx } from '../lib/formato'
 import { useToast } from './Toast'
+import { mostrarAtualizando } from './TelaAtualizando'
 import { Botao, Modal, useConfirmar } from './ui'
 import { compararVersao } from './ModalNovidades'
 
@@ -48,7 +49,7 @@ export function useInstalarAtualizacao() {
     setInstalando(true)
     try {
       await api.instalarAtualizacao()
-      toast.info('Atualizando… o app vai fechar e abrir de novo sozinho em alguns minutos.')
+      mostrarAtualizando({ versao, atual })
       return true
     } catch (e) {
       setInstalando(false)

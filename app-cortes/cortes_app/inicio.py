@@ -573,7 +573,12 @@ def main() -> None:
 
     threading.Thread(target=vigiar, name="vigia", daemon=True).start()
 
-    try:
+    def apareceu(ic) -> None:
+        ic.visible = True
+        servidor.BANDEJA["situacao"] = "aparece perto do relógio"
+
+    def abrir_bandeja() -> None:
+        nonlocal icone
         import pystray
         from PIL import Image
         imagem = Image.open(Path(__file__).with_name("recursos") / "destaq.png")
@@ -584,11 +589,21 @@ def main() -> None:
             pystray.MenuItem("Sair", sair),
         )
         icone = pystray.Icon("EstudioDeCortes", imagem, "Destaq", menu)   # o 1º nome é interno
-        icone.run()                                                    # bloqueia até "Sair"
-    except Exception as e:                                             # sem bandeja: espera o servidor terminar
-        print(f"sem ícone na bandeja ({e})", flush=True)
-        while fio.is_alive() and not encerrando.is_set():
-            time.sleep(1)
+        icone.run(setup=apareceu)                                      # bloqueia até "Sair"
+
+    # 1.7.6: logo depois de ligar o PC (ou com a barra de tarefas reiniciando) o Windows recusa o ícone: tenta de novo
+    for espera in (3, 10, 30, 60, None):
+        try:
+            abrir_bandeja()
+            break
+        except Exception as e:
+            servidor.BANDEJA["situacao"] = f"não apareceu: {type(e).__name__}: {e}"
+            print(f"sem ícone na bandeja ({type(e).__name__}: {e})", flush=True)
+            icone = None
+            if encerrando.wait(espera or 0) or not fio.is_alive() or espera is None:
+                break
+    while icone is None and fio.is_alive() and not encerrando.is_set():       # sem bandeja: espera o servidor terminar
+        time.sleep(1)
     for t in fios_fim:                 # o "sair" já começou a fechar: espera ele (que termina com os._exit)
         t.join()
     finalizar()

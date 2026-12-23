@@ -18,7 +18,8 @@ import { Notificacoes } from './Notificacoes'
 import { ChipAtualizacao } from './Atualizacao'
 import { ModalNovidades } from './ModalNovidades'
 import { BoasVindas } from './BoasVindas'
-import { AjudaRodape } from './Diagnostico'
+import { AjudaTopo } from './Diagnostico'
+import { TelaAtualizando } from './TelaAtualizando'
 import { PerguntaRetomarFila } from './FilaNoite'
 import { LogoDestaq, SLOGAN } from './LogoDestaq'
 
@@ -210,10 +211,9 @@ function BarraLateral() {
       </nav>
 
       <div className="mt-2 shrink-0 border-t border-linha pt-2 baixa:mt-1.5 baixa:pt-1.5"><Armazenamento /></div>
-      {/* tela baixa (1366×768 ou menos): Ajuda, Abrir pasta e Fechar numa linha só; a versão vai para o menu da Ajuda
+      {/* tela baixa (1366×768 ou menos): Abrir pasta e Fechar numa linha só; a versão fica no menu da Ajuda, no topo
           (e continua em Configurações › Sistema), para "Configurações" caber no menu sem rolar */}
       <div className="flex shrink-0 flex-col baixa:flex-row baixa:items-center baixa:justify-between baixa:gap-1">
-        <AjudaRodape />
         <div className="flex shrink-0 items-center justify-between gap-1 text-[12px] text-texto3">
           <BotaoAbrirDados />
           {sistema && <span className="num truncate baixa:hidden" title="Versão instalada · tudo é processado no seu PC">v{sistema.versao}</span>}
@@ -305,6 +305,7 @@ function Cabecalho({ trilha }: { trilha: Migalha[] }) {
         {sistema?.simulacao && <span className="rounded-full border border-atencao/30 bg-atencao/10 px-2.5 py-1 text-[12px] font-medium text-atencao" title="O app está em modo de simulação: nenhum vídeo é gerado de verdade.">Simulação</span>}
         <ChipAtividade />
         <ChipAtualizacao />
+        <AjudaTopo />
         <Notificacoes />
       </div>
     </header>
@@ -336,7 +337,7 @@ function BotaoFechar() {
   if (MOCK || semConexao) return null
   if (fechado) return <span className="px-2 text-texto3">Fechado</span>
   return (
-    <button type="button" className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-texto3 transition-colors hover:bg-painel2 hover:text-erro" title="Fechar o Destaq (não desliga o PC)" aria-label="Fechar o Destaq (não desliga o PC)"
+    <button type="button" className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-painel2 px-2 font-medium text-erro transition-colors hover:bg-erro/15" title="Fechar o Destaq (não desliga o PC)" aria-label="Fechar o Destaq (não desliga o PC)"
       onClick={async () => {
         const ocupado = !!atividade?.trabalhos.length
         if (!(await confirmar({
@@ -348,7 +349,7 @@ function BotaoFechar() {
         setFechado(true)
         setTimeout(() => { try { window.close() } catch { /* janela do navegador */ } }, 600)
       }}>
-      <Power className="h-3.5 w-3.5 baixa:text-texto2" /><span className="baixa:hidden">Fechar</span>
+      <Power className="h-3.5 w-3.5" />Fechar
     </button>
   )
 }
@@ -394,6 +395,7 @@ export function Layout() {
           <ModalNovidades />
           <BoasVindas />
           <PerguntaRetomarFila />
+          <TelaAtualizando />
         </div>
       </div>
     </TrilhaCtx.Provider>

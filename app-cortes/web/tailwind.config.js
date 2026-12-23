@@ -41,11 +41,13 @@ export default {
       keyframes: {
         entra: { from: { opacity: 0, transform: 'translateY(6px) scale(.98)' }, to: { opacity: 1, transform: 'none' } },
         brilho: { '0%': { backgroundPosition: '-400px 0' }, '100%': { backgroundPosition: '400px 0' } },
+        vaivem: { '0%': { transform: 'translateX(-100%)' }, '100%': { transform: 'translateX(300%)' } },
         sino: { '0%,100%': { transform: 'rotate(0)' }, '25%': { transform: 'rotate(14deg)' }, '75%': { transform: 'rotate(-14deg)' } },
       },
       animation: {
         entra: 'entra .2s cubic-bezier(.2,.8,.2,1)',
         brilho: 'brilho 1.4s linear infinite',
+        vaivem: 'vaivem 1.6s ease-in-out infinite',
         sino: 'sino .6s ease-in-out 3',
       },
     },

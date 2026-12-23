@@ -40,6 +40,8 @@ VERSAO = atualizacao.instalada().get("versao") or "dev"
 ao_encerrar = None            # definido por inicio.py: fecha o app (usado pela atualização)
 depois_de_fechar = None       # algo a fazer depois que o servidor fechou
 _ultimo_sinal = time.time()
+# 1.7.6: o ícone perto do relógio (a setinha do Windows) está lá? "" = ainda não tentou. Vai no diagnóstico
+BANDEJA = {"situacao": ""}
 WEB = config.BASE / "web" / "dist"
 PORTA = int(os.environ.get("CORTES_PORTA", "8765"))
 app = FastAPI(title="Destaq", docs_url=None, redoc_url=None)

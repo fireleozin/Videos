@@ -442,7 +442,7 @@ por esquecimento), por isso preencha ANTES de publicar a 1.7.2.
 o arquivo veio.
 
 ## Se algo der errado
-- **Pedir ajuda:** no rodapé do menu, **Ajuda: diagnóstico e problemas** › **Copiar diagnóstico** (cole na conversa; também
+- **Pedir ajuda:** no botão **Ajuda**, ao lado do sino, › **Copiar diagnóstico** (cole na conversa; também
   em Configurações → Sistema → Ajuda; leva a ficha do PC, o teste da placa e o fim do registro do app e da atualização) ou
   **Relatar problema** (escreva o que houve; o app guarda o relato em `dados\relatos` e copia o texto). Chaves, senhas,
   e-mails e nomes são tirados antes.

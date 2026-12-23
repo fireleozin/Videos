@@ -348,3 +348,11 @@ def test_revisao_comeca_pelos_cortes_e_menu_curto():
     assert f.index("<PedidoDoLote") > f.index("aviso_pedido && (") or "!opcoesAbertas && plano.aviso_pedido" in f
     menu = _fonte("components/Layout.tsx")
     assert all(f"para: '/{x}'" in menu for x in ("memes", "musica", "efeitos", "voz", "referencias")) and "EXTRAS.some((x) => pathname.startsWith(x.para))" in menu
+
+
+def test_ajuda_ao_lado_do_sino_e_tela_de_atualizacao():
+    menu = _fonte("components/Layout.tsx")
+    assert re.search(r"<ChipAtualizacao />\s*<AjudaTopo />\s*<Notificacoes />", menu) and "<TelaAtualizando />" in menu
+    assert "mostrarAtualizando({ versao, atual })" in _fonte("components/Atualizacao.tsx")
+    tela = _fonte("components/TelaAtualizando.tsx")
+    assert "fetch('/api/saude'" in tela and "'estudio-de-cortes'" in tela and "window.location.reload()" in tela and "Não clique no atalho" in tela

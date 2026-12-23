@@ -13,7 +13,7 @@ import { cx } from '../lib/formato'
 import { IconeAntigo, IconeDestaq, LogoDestaq, SLOGAN } from './LogoDestaq'
 
 /** Versões com novidades, em ordem. A janela abre sozinha quando o app passa para uma versão mais nova que a última vista. */
-export const VERSOES_NOVIDADES = ['1.4.0', '1.4.1', '1.5.0', '1.6.0', '1.6.1', '1.6.2', '1.6.3', '1.7.0', '1.7.1', '1.7.2', '1.7.3', '1.7.4', '1.7.5'] as const
+export const VERSOES_NOVIDADES = ['1.4.0', '1.4.1', '1.5.0', '1.6.0', '1.6.1', '1.6.2', '1.6.3', '1.7.0', '1.7.1', '1.7.2', '1.7.3', '1.7.4', '1.7.5', '1.7.6'] as const
 type VersaoNovidade = (typeof VERSOES_NOVIDADES)[number]
 /** A versão mais nova com novidades. */
 export const VERSAO_NOVIDADES: VersaoNovidade = VERSOES_NOVIDADES[VERSOES_NOVIDADES.length - 1]
@@ -79,6 +79,11 @@ const DESTAQUES: Novidade[] = [
 const VERSAO_NOME_NOVO: VersaoNovidade = '1.7.0'
 
 export const NOVIDADES: Novidade[] = [
+  // 1.7.6 — Ajuda ao lado do sino e tela de atualização
+  { versao: '1.7.6', icone: LifeBuoy, titulo: '“Ajuda” ao lado do sino',
+    texto: 'Em qualquer tela: conte o que aconteceu, cole um print e o app monta o arquivo para você mandar por WhatsApp ou e-mail.' },
+  { versao: '1.7.6', icone: RefreshCw, titulo: 'Atualização com andamento',
+    texto: 'Da próxima atualização em diante, uma tela mostra a etapa e há quanto tempo, e o app volta sozinho.' },
   // 1.7.5 — a revisão começa pelos cortes e o menu ficou curto
   { versao: '1.7.5', icone: Scissors, titulo: 'A revisão abre direto nos cortes', onde: 'revisao',
     texto: 'Música, busca na fala, pedido, selo e corte à mão ficam no botão “Opções do lote”, em cima dos cortes.' },
@@ -252,7 +257,7 @@ export const NOVIDADES: Novidade[] = [
   { versao: '1.4.1', icone: Palette, titulo: 'Estilo dos vídeos por canal', onde: '/aparencia',
     texto: 'Cada canal pode ter o próprio estilo. Quem não mudar continua com o estilo de antes.' },
   { versao: '1.4.1', icone: LifeBuoy, titulo: 'Ajuda: diagnóstico e problemas',
-    texto: 'No rodapé do menu: “Copiar diagnóstico” e “Relatar problema” juntam a versão, a placa de vídeo, o disco e os últimos erros, sem chaves nem nomes. A previsão de tempo agora aprende com este PC.' },
+    texto: 'No botão “Ajuda”, ao lado do sino: “Copiar diagnóstico” e “Relatar problema” juntam a versão, a placa de vídeo, o disco e os últimos erros, sem chaves nem nomes. A previsão de tempo agora aprende com este PC.' },
 ]
 
 /** Novidades: abre sozinha uma vez quando o app passa para uma versão nova (para quem já usava o app) e mostra só o
