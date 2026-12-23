@@ -13,7 +13,7 @@ import { cx } from '../lib/formato'
 import { IconeAntigo, IconeDestaq, LogoDestaq, SLOGAN } from './LogoDestaq'
 
 /** Versões com novidades, em ordem. A janela abre sozinha quando o app passa para uma versão mais nova que a última vista. */
-export const VERSOES_NOVIDADES = ['1.4.0', '1.4.1', '1.5.0', '1.6.0', '1.6.1', '1.6.2', '1.6.3', '1.7.0', '1.7.1', '1.7.2', '1.7.3', '1.7.4', '1.7.5', '1.7.6', '1.7.7', '1.7.8', '1.7.9', '1.8.0', '1.8.1'] as const
+export const VERSOES_NOVIDADES = ['1.4.0', '1.4.1', '1.5.0', '1.6.0', '1.6.1', '1.6.2', '1.6.3', '1.7.0', '1.7.1', '1.7.2', '1.7.3', '1.7.4', '1.7.5', '1.7.6', '1.7.7', '1.7.8', '1.7.9', '1.8.0', '1.8.1', '1.8.2'] as const
 type VersaoNovidade = (typeof VERSOES_NOVIDADES)[number]
 /** A versão mais nova com novidades. */
 export const VERSAO_NOVIDADES: VersaoNovidade = VERSOES_NOVIDADES[VERSOES_NOVIDADES.length - 1]
@@ -79,6 +79,13 @@ const DESTAQUES: Novidade[] = [
 const VERSAO_NOME_NOVO: VersaoNovidade = '1.7.0'
 
 export const NOVIDADES: Novidade[] = [
+  // 1.8.2 — duração e quantidade de verdade
+  { versao: '1.8.2', icone: Scissors, titulo: 'A duração que você escolhe vale', onde: '/estudio',
+    texto: 'Pediu cortes de 90 segundos? Eles saem perto disso, com o contexto e o desfecho. Mais curto, só se o assunto não render.' },
+  { versao: '1.8.2', icone: Film, titulo: 'Mais cortes em vídeo curto',
+    texto: 'Um vídeo de poucos minutos não para mais no primeiro corte: o app procura no vídeo inteiro e traz mais opções para você escolher.' },
+  { versao: '1.8.2', icone: Camera, titulo: 'Tela de celular não é placa',
+    texto: 'O desfoque de placas erra muito menos com a tela do celular e com o painel, e o borrão ficou do tamanho da placa.' },
   // 1.8.1 — claro ou escuro
   { versao: '1.8.1', icone: Sun, titulo: 'Modo claro e modo escuro', onde: '/configuracoes?aba=sistema#app',
     texto: 'O sol (ou a lua) ao lado do sino troca o app inteiro num clique. Em Configurações dá para deixar igual ao Windows.' },
