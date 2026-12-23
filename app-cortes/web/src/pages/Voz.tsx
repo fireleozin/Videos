@@ -163,14 +163,14 @@ function ContaElevenLabs({ est, mudou }: { est: EstadoEleven; mudou: (e: EstadoE
           <LogIn className="h-4 w-4 text-texto2" /><span className="text-[14px] font-medium">Entrar com a conta</span>
           {est.logado ? <Selo cor="verde" icone={Check}>Conectada</Selo> : <Selo>Desconectada</Selo>}
         </div>
-        <p className="mt-1 text-[13px] leading-5 text-texto2">O jeito mais fácil: entra pelo site da ElevenLabs, sem copiar chave. Pelo login dá para gerar fala com as vozes da sua conta.</p>
+        <p className="mt-1 text-[13px] leading-5 text-texto2">{est.tem_chave && !est.logado ? 'Não precisa: sua chave de API já está conectada e faz tudo por aqui.' : 'O jeito mais fácil: entra pelo site da ElevenLabs, sem copiar chave. Pelo login dá para gerar fala com as vozes da sua conta.'}</p>
         {est.logado && est.mcp_clona === false && (
           <p className="mt-1.5 text-[12px] leading-[18px] text-atencao">Para clonar uma voz nova pela conta logada, adicione também sua chave de API abaixo (a ElevenLabs ainda não deixa clonar só com o login).</p>
         )}
         <div className="mt-3 flex flex-wrap gap-2">
           {est.logado
             ? <Botao tam="sm" variante="fantasma" icone={LogOut} carregando={ocupado === 'sair'} onClick={sair}>Sair da conta</Botao>
-            : <Botao tam="sm" variante="primario" icone={LogIn} carregando={ocupado === 'entrar'} disabled={!est.login_disponivel} onClick={entrar}>Entrar com ElevenLabs</Botao>}
+            : <Botao tam="sm" variante={est.tem_chave ? 'secundario' : 'primario'} icone={LogIn} carregando={ocupado === 'entrar'} disabled={!est.login_disponivel} onClick={entrar}>Entrar com ElevenLabs</Botao>}
         </div>
       </div>
 
@@ -514,6 +514,21 @@ function NovaVoz({ consentimento, limites, criada, fechar }:
   )
 }
 
+/** Manda a gravação para a conta ElevenLabs da pessoa: o botão do quadro da voz e o que fica ao lado de "Gerar fala". */
+function useCriarNaEleven(p: PerfilVoz | undefined, mudou: (p: PerfilVoz) => void) {
+  const toast = useToast()
+  const confirmar = useConfirmar()
+  const [criando, setCriando] = useState(false)
+  const criar = async () => {
+    if (!p || !(await confirmar({ titulo: 'Criar esta voz na ElevenLabs?', confirmar: 'Enviar e criar',
+      texto: 'A gravação de referência vai para a sua conta ElevenLabs (clonagem instantânea, precisa de plano pago). Você pode apagar a voz lá quando quiser.' }))) return
+    setCriando(true)
+    try { const r = await apiVoz.criarNaEleven(p.id); mudou(r); toast.ok(`Voz criada na ElevenLabs (pela ${r.via === 'chave' ? 'chave de API' : 'conta logada'}).`) }
+    catch (e) { toast.erro(e) } finally { setCriando(false) }
+  }
+  return { criar, criando }
+}
+
 function CartaoPerfil({ p, provedor, precisaTexto, eleven, mudou, apagado }:
   { p: PerfilVoz; provedor: Provedor; precisaTexto: boolean; eleven: EstadoEleven; mudou: (p: PerfilVoz) => void; apagado: () => void }) {
   const toast = useToast()
@@ -521,13 +536,7 @@ function CartaoPerfil({ p, provedor, precisaTexto, eleven, mudou, apagado }:
   const [texto, setTexto] = useState(p.ref_texto)
   const [ocupado, setOcupado] = useState<string | null>(null)
   useEffect(() => setTexto(p.ref_texto), [p.ref_texto])
-  const criarEleven = async () => {
-    if (!(await confirmar({ titulo: 'Criar esta voz na ElevenLabs?', confirmar: 'Enviar e criar',
-      texto: 'A gravação de referência vai para a sua conta ElevenLabs (clonagem instantânea, precisa de plano pago). Você pode apagar a voz lá quando quiser.' }))) return
-    setOcupado('eleven')
-    try { const r = await apiVoz.criarNaEleven(p.id); mudou(r); toast.ok(`Voz criada na ElevenLabs (pela ${r.via === 'chave' ? 'chave de API' : 'conta logada'}).`) }
-    catch (e) { toast.erro(e) } finally { setOcupado(null) }
-  }
+  const { criar: criarEleven, criando } = useCriarNaEleven(p, mudou)
   const apagar = async () => {
     if (!(await confirmar({ titulo: `Apagar a voz “${p.nome}”?`, texto: 'A gravação de referência sai deste PC. As falas já geradas e o histórico continuam.', confirmar: 'Apagar', perigo: true }))) return
     setOcupado('apagar')
@@ -566,7 +575,7 @@ function CartaoPerfil({ p, provedor, precisaTexto, eleven, mudou, apagado }:
       {provedor === 'elevenlabs' && !p.elevenlabs && (
         <div className="mt-2 space-y-2">
           <div className="flex flex-wrap gap-2">
-            <Botao tam="sm" icone={Cloud} carregando={ocupado === 'eleven'} disabled={!eleven.tem_chave && !eleven.logado} onClick={criarEleven}>Criar na ElevenLabs</Botao>
+            <Botao tam="sm" icone={Cloud} carregando={criando} disabled={!eleven.tem_chave && !eleven.logado} onClick={criarEleven}>Criar na ElevenLabs</Botao>
             {(eleven.tem_chave || eleven.logado) && !vozes && (
               <Botao tam="sm" variante="fantasma" carregando={ocupado === 'vozes'} onClick={carregarVozes}>Usar uma voz da minha conta</Botao>
             )}
@@ -678,6 +687,8 @@ export default function Voz() {
   const { dados: lotes } = useDados(() => api.lotes().catch(() => [] as LoteResumo[]), [])
   const [provedor, setProvedor] = useState<Provedor>('local')
   const [perfil, setPerfil] = useState('')
+  const mudouPerfil = (n: PerfilVoz) => setDados((d) => d && { ...d, perfis: d.perfis.map((x) => (x.id === n.id ? n : x)) })
+  const naEleven = useCriarNaEleven(dados?.perfis.find((p) => p.id === perfil), mudouPerfil)
   const [texto, setTexto] = useState('')
   const [vel, setVel] = useState(100)
   const [formato, setFormato] = useState<Formato>('m4a')
@@ -723,7 +734,9 @@ export default function Voz() {
     : provedor === 'local' && !motorUsado ? 'Instale um modelo de voz (ao lado).'
     : provedor === 'voicestudio' && !vsEst.configurado ? 'Instale o VoiceStudio (ao lado) ou conecte um que já esteja aberto.'
     : provedor === 'elevenlabs' && !(el.tem_chave || el.logado) ? 'Entre com a ElevenLabs ou cole sua chave (ao lado).'
-    : provedor === 'elevenlabs' && !perfilSel.elevenlabs ? 'Crie esta voz na ElevenLabs (botão no cartão da voz).' : null
+    : provedor === 'elevenlabs' && !perfilSel.elevenlabs ? `Falta criar a voz “${perfilSel.nome}” na ElevenLabs (só na primeira vez).` : null
+
+  const faltaCriar = provedor === 'elevenlabs' && (el.tem_chave || el.logado) && !!perfilSel && !perfilSel.elevenlabs
 
   const mudarProvedor = (p: Provedor) => { setProvedor(p); apiVoz.preferencias({ provedor: p }).catch(() => {}) }
   const gerar = async (confirmado = false, cienteLicenca = false) => {
@@ -796,7 +809,7 @@ export default function Voz() {
                 <div className="grid gap-3 lg:grid-cols-2">
                   {dados.perfis.map((p) => (
                     <CartaoPerfil key={p.id} p={p} provedor={provedor} precisaTexto={precisaTexto} eleven={el}
-                      mudou={(n) => setDados((d) => d && { ...d, perfis: d.perfis.map((x) => (x.id === n.id ? n : x)) })}
+                      mudou={mudouPerfil}
                       apagado={() => { setDados((d) => d && { ...d, perfis: d.perfis.filter((x) => x.id !== p.id) }); if (perfil === p.id) setPerfil(''); recarregar() }} />
                   ))}
                 </div>
@@ -848,9 +861,13 @@ export default function Voz() {
                 ) : motivo}
                 {est && motivo && <span className="ml-2 text-atencao">{motivo}</span>}
               </div>
-              <Botao variante="primario" tam="lg" icone={AudioLines} carregando={gerando} disabled={!!motivo || !pronto || texto.length > dados.limites.texto} onClick={() => gerar()}>
-                Gerar fala {provedor === 'local' ? 'no meu PC' : provedor === 'voicestudio' ? 'no VoiceStudio' : 'na ElevenLabs'}
-              </Botao>
+              {faltaCriar ? (
+                <Botao variante="primario" tam="lg" icone={Cloud} carregando={naEleven.criando} onClick={naEleven.criar}>Criar a voz na ElevenLabs</Botao>
+              ) : (
+                <Botao variante="primario" tam="lg" icone={AudioLines} carregando={gerando} disabled={!!motivo || !pronto || texto.length > dados.limites.texto} onClick={() => gerar()}>
+                  Gerar fala {provedor === 'local' ? 'no meu PC' : provedor === 'voicestudio' ? 'no VoiceStudio' : 'na ElevenLabs'}
+                </Botao>
+              )}
             </div>
           </Cartao>
 
