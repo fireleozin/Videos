@@ -6,6 +6,54 @@ from pathlib import Path
 from . import config
 
 
+def _env_do_windows() -> dict:
+    """O navegador roda com as pastas normais do Windows (o app troca essas variáveis para ficar no D:)."""
+    env = dict(os.environ)
+    for var, orig in (("USERPROFILE", "CORTES_PERFIL_ORIGINAL"), ("APPDATA", "CORTES_APPDATA_ORIGINAL"),
+                      ("LOCALAPPDATA", "CORTES_LOCALAPPDATA_ORIGINAL")):
+        if os.environ.get(orig):
+            env[var] = os.environ[orig]
+    return env
+
+
+def _navegador_padrao() -> str:
+    """O navegador padrão do Windows, como ele guarda no registro ("ChromeHTML", "MSEdgeHTM", "FirefoxURL-…"); "" se não der para saber."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice") as k:
+            return str(winreg.QueryValueEx(k, "ProgId")[0])
+    except (ImportError, OSError):
+        return ""
+
+
+def _chrome(env: dict) -> Path | None:
+    for var in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+        exe = Path(env.get(var) or "") / "Google/Chrome/Application/chrome.exe"
+        if env.get(var) and exe.is_file():
+            return exe
+    return None
+
+
+def abrir_site(url: str) -> bool:
+    """1.8.1 (pedido da dona): página de fora (login, licença, vídeo) abre no navegador do dia a dia, onde a pessoa já está logada, e não na
+    janela do app, que é do Edge. Vale o navegador padrão; se o padrão for o Edge (o de fábrica do Windows) e houver Chrome, o Chrome.
+    False fora do Windows ou se não deu: a tela abre do jeito antigo."""
+    import subprocess
+    if not re.fullmatch(r"https?://[^\s\"<>]{3,4000}", url or ""):
+        raise ValueError("Endereço inválido.")
+    if os.name != "nt":
+        return False
+    env, padrao = _env_do_windows(), _navegador_padrao().lower()
+    chrome = _chrome(env) if not padrao or "edge" in padrao else None
+    try:
+        # rundll32: abre no padrão do Windows sem passar pelo cmd (o & do endereço não vira outro comando)
+        subprocess.Popen([str(chrome), url] if chrome else ["rundll32.exe", "url.dll,FileProtocolHandler", url], env=env)
+        return True
+    except OSError:
+        return False
+
+
 def abrir_janela(url: str) -> None:
     """Abre o app numa janela própria (Edge/Chrome em modo app), com o perfil do navegador no D:."""
     import subprocess
@@ -19,11 +67,7 @@ def abrir_janela(url: str) -> None:
             candidatos += [Path(base) / "Microsoft/Edge/Application/msedge.exe",
                            Path(base) / "Google/Chrome/Application/chrome.exe"]
     # o navegador roda com as pastas normais do Windows, mas com o perfil e o cache dentro de dados/ (D:)
-    env = dict(os.environ)
-    for var, orig in (("USERPROFILE", "CORTES_PERFIL_ORIGINAL"), ("APPDATA", "CORTES_APPDATA_ORIGINAL"),
-                      ("LOCALAPPDATA", "CORTES_LOCALAPPDATA_ORIGINAL")):
-        if os.environ.get(orig):
-            env[var] = os.environ[orig]
+    env = _env_do_windows()
     if os.name == "nt" and env.get("LOCALAPPDATA"):
         candidatos.append(Path(env["LOCALAPPDATA"]) / "Google/Chrome/Application/chrome.exe")
     for exe in candidatos:

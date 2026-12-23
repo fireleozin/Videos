@@ -240,6 +240,8 @@ export const api = {
   escolherPasta: (para?: 'downloads') =>
     pedir<{ caminho: string; videos: number; minutos?: number }>('POST', `/api/escolher_pasta${para ? `?para=${para}` : ''}`),
   /** 1.8.1: janela do Windows que mostra os vídeos (um ou vários); vazio se cancelar */
+  /** no navegador do dia a dia (Chrome, se tiver), não na janela do app; false = a tela abre do jeito antigo */
+  abrirSite: (url: string) => pedir<{ aberto: boolean }>('POST', '/api/abrir_site', { url }),
   escolherVideos: () => pedir<{ caminhos: string[] }>('POST', '/api/escolher_videos'),
   reagendar: (id: string) => pedir<{ ok: boolean; plano: Plano }>('POST', `/api/lotes/${encodeURIComponent(id)}/reagendar`),
   editarLote: (id: string, d: { nome?: string; postar_em?: string }) =>

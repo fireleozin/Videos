@@ -214,6 +214,11 @@ export async function responderMockVoz(metodo: string, caminho: string, corpo?: 
     if (t && (t.estado === 'na_fila' || t.estado === 'gerando')) Object.assign(t, { estado: 'cancelado', mensagem: 'Cancelado' })
     return { ...t }
   }
+  if (metodo === 'DELETE' && (r = rota.match(/^\/api\/voz\/tarefas\/([^/]+)$/))) {
+    const k = tarefas.findIndex((x) => x.id === r![1])
+    if (k >= 0) tarefas.splice(k, 1)
+    return { ok: true }
+  }
   if (rota === '/api/voz/narracao') return { ok: true, caminho: c.arquivo, narracao_disponivel: true,
     como: 'No Estúdio, escolha "Edição completa", depois "Narração por cima", e use este arquivo como narração. O aviso de IA entra sozinho na descrição.' }
   if (rota === '/api/voz/mostrar') return { ok: true, caminho: c.arquivo }

@@ -256,3 +256,29 @@ def test_download_com_uma_parte_em_uso_fica_inteiro(bib):
     _lote("2026-12-20_100000", "revisao", opcoes={"narracao": str(narr)})
     limpeza.executar(cfg=dict(config.carregar(), limpeza_ativa=True))
     assert v.exists() and narr.exists() and _itens(bib)["download:p1"]["some_em_dias"] is None
+
+
+def test_excluir_a_fala_na_propria_tela_de_voz(bib):
+    """1.8.1 (pedido da dona): a fala que não agradou sai dali mesmo, com a regra da Biblioteca."""
+    from cortes_app import voz_clone
+    pasta = config.DADOS / "downloads" / "Voz clonada"
+    pasta.mkdir(parents=True, exist_ok=True)
+    base = {"perfil": "p", "perfil_nome": "Voz", "texto": "oi", "motor": "chatterbox", "criado": 1.0}
+    try:
+        for tid, estado in (("t1", "pronto"), ("t2", "gerando"), ("t3", "erro"), ("t4", "pronto")):
+            arq = pasta / f"{tid}.wav"
+            if estado == "pronto":
+                arq.write_bytes(b"x" * 9)
+                voz_clone._anotar({"acao": "gerado", "arquivo": str(arq), "nome": "Voz", "texto": "oi", "duracao": 1})
+            voz_clone._tarefas[tid] = {**base, "id": tid, "estado": estado, "arquivo": str(arq) if estado == "pronto" else None}
+        assert voz_clone.excluir_tarefa("t1") == {"ok": True} and not (pasta / "t1.wav").exists()
+        with pytest.raises(voz_clone.ErroVoz):
+            voz_clone.excluir_tarefa("t2")
+        voz_clone.excluir_tarefa("t3")
+        (pasta / "t4.wav").unlink()                      # apagada por fora: some da lista sozinha
+        assert [t["id"] for t in voz_clone.tarefas()] == ["t2"]
+        with pytest.raises(voz_clone.ErroVoz):
+            voz_clone.excluir_tarefa("t1")
+    finally:
+        for tid in ("t1", "t2", "t3", "t4"):
+            voz_clone._tarefas.pop(tid, None)

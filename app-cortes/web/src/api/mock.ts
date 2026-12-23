@@ -1527,6 +1527,7 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     setTimeout(() => { sistema.claude = { ...sistema.claude, claude_code_instalado: true, claude_code_logado: true } }, 6000)
     return { ok: true }
   }
+  if (rota === '/api/abrir_site') return { aberto: false }
   if (rota === '/api/escolher_videos') {
     await espera(500)
     return { caminhos: [596, 597, 598, 599, 600].map((n) => `D:\\Videos\\viagem\\GH010${n}.MP4`) }

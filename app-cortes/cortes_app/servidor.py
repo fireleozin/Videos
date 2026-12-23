@@ -1032,6 +1032,15 @@ def escolher_pasta(para: str = ""):
     return {"caminho": pasta, "videos": len(arquivos), "minutos": round(segundos / 60, 1)}
 
 
+@app.post("/api/abrir_site")
+def abrir_site(d: dict = Body(...)):
+    from . import janela
+    try:
+        return {"aberto": janela.abrir_site(str(d.get("url") or ""))}
+    except ValueError as e:
+        erro(400, str(e))
+
+
 @app.post("/api/escolher_videos")
 def escolher_videos():
     """1.8.1: a janela do Windows que MOSTRA os vídeos (a de pasta só mostra pastas), para pegar um ou vários. {caminhos: []} se cancelar."""

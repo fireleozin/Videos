@@ -10,6 +10,7 @@ import type { ContaEleven, EstadoEleven, EstadoVoiceStudio, EstadoVoiceStudioApp
 import { useTrilha } from '../components/Layout'
 import { garantirVcRedist } from '../components/VcRedist'
 import { useToast } from '../components/Toast'
+import { abrirSite } from '../lib/abrirSite'
 import { Aviso, Barra, Botao, BotaoIcone, Campo, Cartao, Deslizante, ErroCarregar, Esqueleto, Interruptor, Pagina, Segmentado, Selecao, Selo, TituloSecao, Vazio, useConfirmar } from '../components/ui'
 import { recursosDo, useCanais } from '../lib/contexto'
 import { copiar, cx, dataHora, plural } from '../lib/formato'
@@ -137,8 +138,8 @@ function ContaElevenLabs({ est, mudou }: { est: EstadoEleven; mudou: (e: EstadoE
   })
   const entrar = () => acao('entrar', async () => {
     const { url } = await apiVoz.entrar()
-    window.open(url, '_blank', 'noopener')
-    toast.info('Entre na sua conta na janela que abriu. Depois é só voltar para cá.')
+    await abrirSite(url)
+    toast.info('Entre na sua conta no navegador que abriu. Depois é só voltar para cá.')
     clearInterval(espera.current)
     const ate = Date.now() + 5 * 60_000
     espera.current = setInterval(async () => {
@@ -589,8 +590,17 @@ function CartaoPerfil({ p, provedor, precisaTexto, eleven, mudou, apagado }:
 }
 
 // ------------------------------------------------------------------ resultado de uma geração
-function CartaoTarefa({ t, lotes, refazer }: { t: TarefaVoz; lotes: LoteResumo[]; refazer?: (t: TarefaVoz) => void }) {
+function CartaoTarefa({ t, lotes, refazer, aoExcluir }: { t: TarefaVoz; lotes: LoteResumo[]; refazer?: (t: TarefaVoz) => void; aoExcluir: () => void }) {
   const toast = useToast()
+  const confirmar = useConfirmar()
+  const [excluindo, setExcluindo] = useState(false)
+  const excluir = async () => {
+    if (t.estado === 'pronto' && !(await confirmar({ titulo: 'Excluir esta fala?', confirmar: 'Excluir', perigo: true,
+      texto: 'O áudio sai do seu PC e não dá para desfazer. A voz clonada continua, e você pode gerar o mesmo texto de novo.' }))) return
+    setExcluindo(true)                    // tira o tocador da tela: no Windows, arquivo tocando não sai
+    try { await apiVoz.excluir(t.id); aoExcluir(); toast.ok(t.estado === 'pronto' ? 'Fala excluída.' : 'Tirada da lista.') }
+    catch (e) { toast.erro(e); setExcluindo(false) }
+  }
   const [lote, setLote] = useState(t.lote ?? '')
   const [narr, setNarr] = useState<string | null>(null)
   const rodando = t.estado === 'na_fila' || t.estado === 'gerando'
@@ -619,6 +629,9 @@ function CartaoTarefa({ t, lotes, refazer }: { t: TarefaVoz; lotes: LoteResumo[]
         </div>
       )}
       {t.erro && <Aviso tipo="erro" className="mt-2">{t.erro}</Aviso>}
+      {(t.estado === 'erro' || t.estado === 'cancelado') && (
+        <Botao tam="sm" variante="fantasma" icone={Trash2} carregando={excluindo} onClick={excluir} className="mt-2">Tirar da lista</Botao>
+      )}
       {t.estado === 'pronto' && (
         <>
           {t.licenca?.aviso && (
@@ -635,7 +648,7 @@ function CartaoTarefa({ t, lotes, refazer }: { t: TarefaVoz; lotes: LoteResumo[]
           {t.conferencia && !t.conferencia.aviso && (
             <p className="mt-2 flex items-center gap-1.5 text-[12px] text-sucesso"><Check className="h-3.5 w-3.5" />O app ouviu a fala e confere com o texto.</p>
           )}
-          {t.url && <audio src={t.url} controls preload="metadata" className="mt-2 h-8 w-full" />}
+          {t.url && !excluindo && <audio src={t.url} controls preload="metadata" className="mt-2 h-8 w-full" />}
           <div className="mt-2 flex flex-wrap items-center gap-2">
             {t.arquivo && <Botao tam="sm" icone={FolderOpen} onClick={() => apiVoz.mostrar(t.arquivo!).catch(toast.erro)}>Mostrar na pasta</Botao>}
             {t.arquivo && <Botao tam="sm" variante="fantasma" icone={Copy} onClick={async () => { if (await copiar(t.arquivo!)) toast.ok('Caminho copiado.') }}>Copiar caminho</Botao>}
@@ -644,6 +657,7 @@ function CartaoTarefa({ t, lotes, refazer }: { t: TarefaVoz; lotes: LoteResumo[]
               {lotes.map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
             </Selecao>
             <Botao tam="sm" variante="suave" icone={Wand2} onClick={usar}>Usar como narração</Botao>
+            <Botao tam="sm" variante="fantasma" icone={Trash2} carregando={excluindo} onClick={excluir} className="ml-auto">Excluir</Botao>
           </div>
           {narr && <p className="mt-2 text-[12px] leading-[18px] text-texto2">{narr}</p>}
         </>
@@ -844,7 +858,8 @@ export default function Voz() {
           {dados.tarefas.length > 0 && (
             <Cartao className="p-5">
               <TituloSecao icone={FileAudio} titulo="3. Falas geradas" descricao="Ouça, mostre na pasta ou use como narração de um lote." />
-              <div className="space-y-3">{dados.tarefas.map((t) => <CartaoTarefa key={t.id} t={t} lotes={lotes ?? []} refazer={refazer} />)}</div>
+              <div className="space-y-3">{dados.tarefas.map((t) => <CartaoTarefa key={t.id} t={t} lotes={lotes ?? []} refazer={refazer}
+                aoExcluir={() => { setDados((d) => d && { ...d, tarefas: d.tarefas.filter((x) => x.id !== t.id) }); recarregar() }} />)}</div>
             </Cartao>
           )}
         </div>

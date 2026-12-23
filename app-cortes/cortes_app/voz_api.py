@@ -199,6 +199,11 @@ def cancelar(tid: str):
     return _rodar(vc.cancelar, tid)
 
 
+@router.delete("/tarefas/{tid}")
+def excluir_tarefa(tid: str):
+    return _rodar(vc.excluir_tarefa, tid)
+
+
 @router.get("/arquivo")
 def arquivo(caminho: str):
     p = _rodar(vc.caminho_permitido, caminho)

@@ -701,8 +701,34 @@ def _publico_tarefa(t: dict) -> dict:
 
 
 def tarefas() -> list[dict]:
+    """As falas desta vez que o app abriu. A que já foi apagada (na Biblioteca ou na pasta) sai da lista."""
     with _trava:
-        return [_publico_tarefa(t) for t in sorted(_tarefas.values(), key=lambda t: -t["criado"])][:30]
+        vivas = [t for t in _tarefas.values() if not (t["estado"] == "pronto" and t.get("arquivo") and not Path(t["arquivo"]).is_file())]
+        return [_publico_tarefa(t) for t in sorted(vivas, key=lambda t: -t["criado"])][:30]
+
+
+def excluir_tarefa(tid: str) -> dict:
+    """"Excluir" na fala gerada (1.8.1): apaga o arquivo pela regra da Biblioteca (lote que ainda vai usar impede) e tira da lista."""
+    with _trava:
+        t = _tarefas.get(tid)
+        if not t:
+            raise ErroVoz("Essa fala não está mais na lista.", 404)
+        if t["estado"] in ("na_fila", "gerando"):
+            raise ErroVoz("Essa fala ainda está sendo gerada. Cancele antes de excluir.", 409)
+        arq = t.get("arquivo") if t["estado"] == "pronto" else None
+    if arq and Path(arq).is_file():
+        from . import acervo
+        try:
+            acervo.apagar(f"fala:{acervo._id_fala(arq)}")
+        except acervo.NaoPode as e:
+            raise ErroVoz(str(e), 409) from None
+        except KeyError:
+            raise ErroVoz("Não achei essa fala no registro do app. Apague pela pasta.", 404) from None
+        except OSError as e:
+            raise ErroVoz(f"O Windows não deixou apagar o arquivo ({e.strerror or e}).", 409) from None
+    with _trava:
+        _tarefas.pop(tid, None)
+    return {"ok": True}
 
 
 def estimativa(provedor: str, motor: str, texto: str) -> dict:

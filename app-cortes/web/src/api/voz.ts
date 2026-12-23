@@ -284,6 +284,7 @@ export const apiVoz = {
   estimar: (provedor: Provedor, motor: string, texto: string) => chamar<Estimativa>('POST', '/api/voz/estimar', { provedor, motor, texto }),
   gerar: (d: NovaGeracao) => chamar<TarefaVoz>('POST', '/api/voz/gerar', d),
   tarefas: () => chamar<TarefaVoz[]>('GET', '/api/voz/tarefas'),
+  excluir: (tid: string) => chamar<{ ok: boolean }>('DELETE', `/api/voz/tarefas/${id(tid)}`),
   cancelar: (tid: string) => chamar<TarefaVoz>('POST', `/api/voz/tarefas/${id(tid)}/cancelar`),
   usarComoNarracao: (arquivo: string, lote?: string) =>
     chamar<{ ok: boolean; caminho: string; como: string; narracao_disponivel: boolean }>('POST', '/api/voz/narracao', { arquivo, lote }),
