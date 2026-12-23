@@ -36,16 +36,16 @@ const it = (id: string, tipo: TipoAcervo, nome: string, origem: string, mb: numb
   usado_em: [], some_em_dias: null, guardado: null, acao: 'apagar', ...x })
 let itens: ItemAcervo[] = [
   it('download:1', 'video', 'Live de sábado, parte 1', 'YouTube', 2210, 1, { duracao: 3610, some_em_dias: 2, guardado: false }),
-  it('download:2', 'video', 'Vlog do Danilo, GoPro', 'Google Drive', 8900, 0.1, { n: 25, guardado: false, usado_em: [{ id: 'l1', nome: 'Vlog: um dia inteiro rodando', livre: false }] }),
+  it('download:2', 'video', 'Viagem de sábado, GoPro', 'Google Drive', 8900, 0.1, { n: 25, guardado: false, usado_em: [{ id: 'l1', nome: 'Vlog: um dia inteiro', livre: false }] }),
   it('download:3', 'audio', 'Podcast sobre investimentos', 'YouTube', 58, 0.4, { duracao: 2400, some_em_dias: 0, guardado: false }),
-  it('download:4', 'video', 'Passageiro do bebê reborn (versão do TikTok)', 'TikTok', 46, 5, { acao: 'tirar' }),
-  it('musica:yt_a', 'audio', 'Funk do motorista (instrumental)', 'Música do YouTube', 3.4, 9, { usado_em: [{ id: 'l2', nome: 'Novelinha do bebê', livre: true }] }),
+  it('download:4', 'video', 'Bebê reborn no mercado (versão do TikTok)', 'TikTok', 46, 5, { acao: 'tirar' }),
+  it('musica:yt_a', 'audio', 'Funk instrumental', 'Música do YouTube', 3.4, 9, { usado_em: [{ id: 'l2', nome: 'Bebê reborn', livre: true }] }),
   it('musica:l', 'audio', 'Lofi Estrada', 'Música livre', 3.1, 20),
   it('meme:1', 'meme', 'Susto do gato', 'Lista do app', 1.2, 12, { ver: 'video', duracao: 2 }),
   it('meme:2', 'meme', 'Cara de deboche', 'Meme seu', 0.4, 2, { ver: 'imagem', duracao: null }),
   it('efeito:1', 'efeito', 'Whoosh rápido', 'Lista do app', 0.2, 30, { duracao: 1 }),
-  it('voz:1', 'voz', 'Voz do Danilo', 'Voz clonada', 1.4, 6, { duracao: 22, nuvem: true }),
-  it('fala:1', 'voz', 'Fala galera, hoje eu bati a meta do dia', 'Fala de Voz do Danilo', 0.6, 3, { duracao: 4 }),
+  it('voz:1', 'voz', 'Minha voz', 'Voz clonada', 1.4, 6, { duracao: 22, nuvem: true }),
+  it('fala:1', 'voz', 'Fala galera, hoje eu bati a meta do dia', 'Fala de Minha voz', 0.6, 3, { duracao: 4 }),
 ].sort((a, b) => b.tamanho - a.tamanho)
 
 const espera = <T,>(r: T) => new Promise<T>((ok) => setTimeout(() => ok(r), 200))
