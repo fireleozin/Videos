@@ -28,6 +28,14 @@ export function paraOEstudio(d: Download): { arquivos: string[]; pasta?: string 
   return { arquivos, pasta: pastas.size === 1 && arquivos.length ? pastaDe(arquivos[0]) : undefined }
 }
 
+/** a lista de quando o app não sabe o que o link tem */
+const QUALIDADES = ['melhor', '1440p', '1080p', '720p', '480p', '360p']
+const AVISO_SEM_LISTA = {
+  sem_info: 'Não deu para ver as qualidades deste link: vem a maior até a escolhida.',
+  playlist: 'Este link é uma lista: vêm todos os vídeos dela.',
+  login: 'Este site pediu login. Escolha em Configurações › Downloads o navegador em que a sua conta está aberta.',
+  indisponivel: 'Este vídeo parece ter sido removido ou é privado.',
+}
 const rotuloQualidade = (q: string) => (q === '2160p' ? '4K (2160p)' : q === '1080p' ? '1080p (recomendado)' : q)
 
 export default function Baixar() {
@@ -56,8 +64,9 @@ export default function Baixar() {
   // o Drive entrega o arquivo como está lá: não há o que converter
   const som = formato === 'audio' && plataforma !== 'drive'
   const link = url.trim()
+  const inteiro = /^https?:\/\/[^/]+\.[^/]{2,}\/\S+/i.test(link)      // link pela metade não é consultado
   useEffect(() => {
-    if (!plataforma || plataforma === 'drive') { setConsulta(null); return }
+    if (!inteiro || plataforma === 'drive') { setConsulta(null); return }
     let vivo = true
     const t = setTimeout(() => {
       setConsulta({ url: link })
@@ -65,13 +74,17 @@ export default function Baixar() {
       api.consultarLink(link).then(usar).catch(() => usar({ titulo: null, duracao: null, opcoes: [] }))
     }, 700)
     return () => { vivo = false; clearTimeout(t) }
-  }, [link, plataforma])
+  }, [link, inteiro, plataforma])
   const doLink = consulta?.url === link ? consulta : null
   const vendo = !!doLink && !doLink.r
   const opcoes = doLink?.r?.opcoes.length ? doLink.r.opcoes : null
   // a escolha é um teto: vale a maior que o vídeo tem até ela (ou a menor de todas)
   const lado = (q: string) => (q === 'melhor' ? 9999 : parseInt(q, 10))
-  const escolhida = opcoes ? (opcoes.find((o) => lado(o.qualidade) <= lado(qualidade)) ?? opcoes[opcoes.length - 1]).qualidade : qualidade
+  const escolhida = opcoes ? (opcoes.find((o) => lado(o.qualidade) <= lado(qualidade)) ?? opcoes[opcoes.length - 1]).qualidade
+    : QUALIDADES.includes(qualidade) ? qualidade : lado(qualidade) > 1440 ? 'melhor' : '1080p'
+  const pesado = lado(escolhida) > 1080 && !opcoes?.find((o) => o.qualidade === escolhida)?.h264
+  const semLista = doLink?.r && !opcoes ? AVISO_SEM_LISTA[doLink.r.motivo ?? 'sem_info'] : null
+  const segundos = doLink?.r?.duracao ?? 0
 
   async function escolherPasta() {
     setEscolhendo(true)
@@ -131,7 +144,7 @@ export default function Baixar() {
   const recentes = dados?.filter((d) => d.estado === 'pronto' || d.estado === 'erro') ?? []
 
   return (
-    <Pagina titulo="Baixar mídia" descricao="Traga vídeos do YouTube, TikTok, Instagram, Twitch, Kick ou Google Drive para o PC e use no Estúdio.">
+    <Pagina titulo="Baixar mídia" descricao="Traga vídeos do YouTube, TikTok, Instagram, Facebook, Twitch, Kick ou Google Drive para o PC e use no Estúdio.">
       <Cartao className="p-6">
         <h2 className="text-[16px] font-semibold">Comece por um link</h2>
         <div className="mt-4 flex gap-2">
@@ -211,19 +224,22 @@ export default function Baixar() {
               <option value="m4a">M4A: leve, costuma vir sem converter</option>
               <option value="wav">WAV: bem maior, para editar som</option>
             </Selecao>
+            {segundos > 0 && <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">Cerca de {gb(Math.max(segundos * { mp3: 24000, m4a: 17000, wav: 190000 }[tipoAudio], 1024 ** 2))}.</p>}
+            {semLista && doLink?.r?.motivo !== 'sem_info' && <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">{semLista}</p>}
           </div> : <div>
             <label className="rotulo" htmlFor="qual">Qualidade</label>
             <Selecao id="qual" value={escolhida} onChange={(e) => setQualidade(e.target.value)} className="w-[340px]">
               {opcoes ? opcoes.map((o) => (
-                <option key={o.qualidade} value={o.qualidade}>{rotuloQualidade(o.qualidade)}{o.tamanho ? ` · cerca de ${gb(o.tamanho)}` : ''}</option>
-              )) : [['melhor', 'A melhor disponível (até 4K)'], ...['1440p', '1080p', '720p', '480p', '360p'].map((q) => [q, `Até ${rotuloQualidade(q)}`])].map(([v, t]) => (
+                <option key={o.qualidade} value={o.qualidade}>{rotuloQualidade(o.nome ?? o.qualidade)}{o.tamanho ? ` · cerca de ${gb(o.tamanho)}` : ''}</option>
+              )) : [['melhor', 'A melhor disponível (até 4K)'], ...QUALIDADES.slice(1).map((q) => [q, `Até ${rotuloQualidade(q)}`])].map(([v, t]) => (
                 <option key={v} value={v}>{t}</option>
               ))}
             </Selecao>
             <p className="mt-1.5 flex min-h-[18px] items-center gap-1.5 text-[12px] leading-[18px] text-texto3" role="status">
               {vendo ? <><Loader2 className="h-3 w-3 animate-spin" aria-hidden />Vendo as qualidades deste vídeo… (já dá para baixar)</>
-                : opcoes ? 'São as qualidades que este vídeo tem.' : doLink ? 'Este site não informou as qualidades: vem a maior até a escolhida.' : null}
+                : semLista ?? (opcoes ? 'São as qualidades que este vídeo tem.' : null)}
             </p>
+            {pesado && <p className="max-w-[60ch] text-[12px] leading-[18px] text-texto3">Acima de 1080p o arquivo funciona no Destaq, mas o player do Windows e alguns celulares podem não abrir.</p>}
           </div>}
           <Botao tam="lg" variante="primario" icone={IconeDownload} disabled={!plataforma} carregando={!!enviando} onClick={() => baixar(acao)}>
             {som ? `Baixar o ${tipoAudio.toUpperCase()}` : acao === 'nada' ? 'Baixar' : acao === 'cortes' ? 'Baixar e fazer cortes' : 'Baixar e fazer edição completa'}
@@ -289,7 +305,7 @@ export default function Baixar() {
                 <Cartao key={d.id} className={cx('group overflow-hidden', erro && 'border-erro/30')}>
                   <div className="relative aspect-video bg-painel2">
                     {d.audio ? <span className="flex h-full items-center justify-center gap-3"><AudioLines className="h-8 w-8 text-texto3" aria-hidden />
-                        {!erro && <BotaoTocar url={`/api/downloads/${d.id}/audio`} rotulo={d.titulo} className="h-11 w-11" />}</span>
+                        {!erro && <BotaoTocar url={`/api/downloads/${d.id}/audio`} rotulo={nArq > 1 ? `${d.titulo} (1º de ${nArq})` : d.titulo} className="h-11 w-11" />}</span>
                       : <Miniatura src={d.miniatura_url} className="h-full w-full" />}
                     {!erro && nArq > 1 ? (
                       <span className="num absolute bottom-2 right-2 flex items-center gap-1 rounded bg-black/75 px-1.5 text-[12px] leading-[18px] text-white"><Layers className="h-3 w-3" />{nArq} {d.audio ? 'áudios' : 'vídeos'}</span>

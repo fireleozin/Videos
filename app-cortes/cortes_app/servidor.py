@@ -1467,8 +1467,8 @@ def _plataforma(url: str) -> str:
                         ("twitch", "twitch"), ("kick.com", "kick"), ("drive.google", "drive"), ("docs.google", "drive")):
         if chave in u:
             return nome
-    host = re.sub(r"^https?://(www\.|m\.|web\.)?", "", u).split("/")[0]
-    return "facebook" if host in ("facebook.com", "fb.watch", "fb.com") else "outro"
+    host = "." + re.sub(r"^https?://", "", u).split("/")[0]
+    return "facebook" if host.endswith((".facebook.com", ".fb.watch", ".fb.com")) else "outro"
 
 
 def _dl_carregar():

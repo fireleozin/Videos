@@ -42,14 +42,45 @@ def test_qualidades_do_link_com_tamanho():
     assert ops[2]["tamanho"] == 540_000_000 + 5_000_000               # o H.264 (o que baixa) mais o som M4A
     assert [o["qualidade"] for o in pipeline._opcoes_do_video(_video(True, 1080))][0] == "1080p"
     sem = {"duration": None, "formats": [{"width": 576, "height": 1024, "vcodec": "h264", "acodec": "aac"}, {"vcodec": "none"}, None, {"width": "x"}]}
-    assert pipeline._opcoes_do_video(sem) == [{"qualidade": "576p", "tamanho": None}] and pipeline._opcoes_do_video({}) == []
+    assert pipeline._opcoes_do_video(sem) == [{"qualidade": "576p", "nome": "576p", "tamanho": None, "h264": True}] and pipeline._opcoes_do_video({}) == []
 
 
-@pytest.mark.parametrize("saida", [(1, ["ERROR: qualquer"]), (0, ["nada"]), (0, ['{"_type": "playlist", "title": "L", "entries": []}']),
-                                   (1, ["ERROR: Sign in to confirm you're not a bot"])])
-def test_consulta_que_nao_da_certo_nunca_atrapalha(app_isolado, monkeypatch, saida):
+@pytest.mark.parametrize("saida,motivo", [
+    ((1, ["ERROR: qualquer"]), "sem_info"), ((0, ["nada"]), "sem_info"), ((0, ['{"_type": "playlist", "title": "L", "entries": []}']), "playlist"),
+    ((1, ["ERROR: Video unavailable"]), "indisponivel"), ((1, ["ERROR: Sign in to confirm you're not a bot"]), "login")])
+def test_consulta_que_nao_da_certo_diz_o_motivo(app_isolado, monkeypatch, saida, motivo):
     monkeypatch.setattr(pipeline, "_rodar_ytdlp", lambda *a, **k: saida)
-    assert pipeline.consultar_link("https://exemplo.com/v")["opcoes"] == []
+    r = pipeline.consultar_link(f"https://exemplo.com/{motivo}/{len(saida[1][0])}")
+    assert r["opcoes"] == [] and r["motivo"] == motivo
+
+
+def test_uma_consulta_por_vez_e_sem_repetir(app_isolado, monkeypatch):
+    import threading
+    import time
+    chamadas, canceladas = [], []
+
+    def lento(args, progresso=None, timeout=None, cancelar=None):
+        chamadas.append(args[-1])
+        fim = time.time() + (5 if "velho" in args[-1] else 0.4)
+        while time.time() < fim:
+            if cancelar():
+                canceladas.append(args[-1])
+                return 1, ["ERROR: cancelado"]
+            time.sleep(0.02)
+        return 0, ['{"title": "t", "duration": 10, "formats": [{"width": 1920, "height": 804, "vcodec": "avc1", "acodec": "mp4a"}]}']
+    monkeypatch.setattr(pipeline, "_rodar_ytdlp", lento)
+    res = []
+    fios = [threading.Thread(target=lambda u=u: res.append((u, pipeline.consultar_link(u)))) for u in ["https://e.com/velho"] + ["https://e.com/novo"] * 4]
+    for f in fios:
+        f.start()
+        time.sleep(0.05)
+    for f in fios:
+        f.join(10)
+    assert chamadas == ["https://e.com/velho", "https://e.com/novo"] and canceladas == ["https://e.com/velho"]
+    novos = [r for u, r in res if "novo" in u]
+    assert len(novos) == 4 and all(r["opcoes"][0]["nome"] == "1080p" and r["opcoes"][0]["qualidade"] == "804p" for r in novos)
+    pipeline.consultar_link("https://e.com/novo")
+    assert len(chamadas) == 2
 
 
 def test_consulta_de_verdade_num_site_local(app_isolado, cliente, site):  # noqa: F811
@@ -66,5 +97,5 @@ def test_tipos_de_audio(app_isolado, tmp_path, site, tipo, codec):  # noqa: F811
 
 
 def test_facebook_tem_nome():
-    assert servidor._plataforma("https://www.facebook.com/watch?v=1") == servidor._plataforma("https://fb.watch/abc/") == "facebook"
+    assert servidor._plataforma("https://www.facebook.com/watch?v=1") == servidor._plataforma("https://pt-br.facebook.com/reel/1") == "facebook"
     assert servidor._plataforma("https://exemplo.com/?u=facebook.com") == "outro"

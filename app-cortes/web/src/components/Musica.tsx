@@ -79,7 +79,7 @@ export function BarraTocador() {
   if (!atual) return null
   const ir = (s: number) => { const a = elemento(); a.currentTime = Math.min(Math.max(s, 0), duracao || 0); setTempo(a.currentTime) }
   const trilho = (pct: number) => ({ backgroundImage: `linear-gradient(90deg,rgb(var(--primario)) ${pct}%,rgb(var(--painel3)) ${pct}%)`, backgroundSize: '100% 6px' })
-  const barra = 'h-8 cursor-pointer appearance-none rounded-full bg-transparent bg-center bg-no-repeat accent-primario disabled:cursor-default disabled:opacity-50'
+  const barra = 'h-5 cursor-pointer appearance-none rounded-full bg-transparent bg-center bg-no-repeat accent-primario disabled:cursor-default disabled:opacity-50'
   return (
     <div role="region" aria-label="Tocador" className="sticky bottom-4 z-20 mt-6 rounded-2xl border border-linha2 bg-painel px-4 py-2.5 shadow-flutua">
       <div className="flex items-center gap-3">
@@ -89,10 +89,11 @@ export function BarraTocador() {
         <div className="min-w-0 flex-1">
           <div className="truncate text-[13px] font-medium text-texto" title={atual.titulo}>{atual.titulo || 'Áudio'}</div>
           {erro ? <p role="alert" className="text-[12px] leading-5 text-erro">Não deu para tocar este arquivo aqui. Use “Mostrar na pasta” e abra pelo Windows.</p> : (
-            <div className="-mt-1 flex items-center gap-2.5">
+            <div className="mt-0.5 flex items-center gap-2.5">
               <span className="num w-11 text-right text-[12px] text-texto2">{relogio(tempo)}</span>
               <input type="range" min={0} max={duracao || 1} step={0.1} value={Math.min(tempo, duracao || 1)} disabled={!duracao} aria-label="Posição do áudio"
                 aria-valuetext={`${relogio(tempo)} de ${relogio(duracao)}`} onChange={(e) => ir(Number(e.target.value))}
+                onKeyDown={(e) => { const p = { ArrowRight: 5, ArrowUp: 5, ArrowLeft: -5, ArrowDown: -5 }[e.key]; if (p) { e.preventDefault(); ir(tempo + p) } }}
                 className={cx(barra, 'min-w-0 flex-1')} style={trilho(duracao ? (tempo / duracao) * 100 : 0)} />
               <span className="num w-11 text-[12px] text-texto3">{duracao ? relogio(duracao) : '–:––'}</span>
             </div>

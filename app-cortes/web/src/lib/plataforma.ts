@@ -10,7 +10,7 @@ export function detectarPlataforma(url: string): Plataforma | null {
   if (u.includes('instagram.com')) return 'instagram'
   if (u.includes('twitch.tv')) return 'twitch'
   if (u.includes('kick.com')) return 'kick'
-  if (/^https?:\/\/([a-z]+\.)?(facebook\.com|fb\.watch|fb\.com)(\/|$)/.test(u)) return 'facebook'
+  if (/^https?:\/\/([a-z0-9-]+\.)*(facebook\.com|fb\.watch|fb\.com)(\/|$)/.test(u)) return 'facebook'
   if (u.includes('drive.google.com') || u.includes('docs.google.com')) return 'drive'
   if (/^https?:\/\/\S+\.\S+/.test(u)) return 'outro'
   return null

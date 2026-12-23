@@ -13,7 +13,7 @@ import { cx } from '../lib/formato'
 import { IconeAntigo, IconeDestaq, LogoDestaq, SLOGAN } from './LogoDestaq'
 
 /** Versões com novidades, em ordem. A janela abre sozinha quando o app passa para uma versão mais nova que a última vista. */
-export const VERSOES_NOVIDADES = ['1.4.0', '1.4.1', '1.5.0', '1.6.0', '1.6.1', '1.6.2', '1.6.3', '1.7.0', '1.7.1', '1.7.2', '1.7.3', '1.7.4', '1.7.5', '1.7.6', '1.7.7', '1.7.8'] as const
+export const VERSOES_NOVIDADES = ['1.4.0', '1.4.1', '1.5.0', '1.6.0', '1.6.1', '1.6.2', '1.6.3', '1.7.0', '1.7.1', '1.7.2', '1.7.3', '1.7.4', '1.7.5', '1.7.6', '1.7.7', '1.7.8', '1.7.9'] as const
 type VersaoNovidade = (typeof VERSOES_NOVIDADES)[number]
 /** A versão mais nova com novidades. */
 export const VERSAO_NOVIDADES: VersaoNovidade = VERSOES_NOVIDADES[VERSOES_NOVIDADES.length - 1]
@@ -79,6 +79,11 @@ const DESTAQUES: Novidade[] = [
 const VERSAO_NOME_NOVO: VersaoNovidade = '1.7.0'
 
 export const NOVIDADES: Novidade[] = [
+  // 1.7.9 — qualidades de verdade
+  { versao: '1.7.9', icone: SlidersHorizontal, titulo: 'As qualidades que o vídeo tem', onde: '/baixar',
+    texto: 'Cole o link e veja as qualidades daquele vídeo, com o tamanho aproximado. O 4K agora vem em 4K, e o vídeo em pé vem na qualidade pedida.' },
+  { versao: '1.7.9', icone: AudioLines, titulo: 'Áudio em MP3, M4A ou WAV', onde: '/baixar',
+    texto: 'MP3 toca em tudo, M4A é leve e WAV é para editar som.' },
   // 1.7.8 — baixar em MP3
   { versao: '1.7.8', icone: AudioLines, titulo: 'Baixar vídeo ou só o áudio', onde: '/baixar',
     texto: 'Em Baixar mídia, cole o link e escolha “Vídeo (MP4)” ou “Só o áudio (MP3)”.' },

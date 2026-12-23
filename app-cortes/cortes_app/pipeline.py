@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import traceback
 from datetime import datetime
@@ -604,8 +605,8 @@ def baixar_link(link: str, destino: Path, qualidade: str = "1080p", progresso=No
     qualidade "mp3", "m4a" ou "wav" (1.7.9): só o som (não vale para o Drive, que entrega o arquivo como está lá)."""
     link = link.strip()
     destino.mkdir(parents=True, exist_ok=True)
-    if qualidade in TIPOS_AUDIO:
-        return _baixar_som(link, destino, progresso, qualidade)
+    if qualidade in TIPOS_AUDIO and ("drive.google.com" in link or "docs.google.com" in link):
+        raise RuntimeError("Do Google Drive o arquivo vem como está lá. Escolha “Vídeo (MP4)”.")
     if ("drive.google.com" in link or "docs.google.com" in link) and "/folders/" in link:
         return _baixar_pasta_drive(link, destino, progresso, cancelar)
     from . import drive          # 1.4.1: arquivo único do Drive (vídeo ou áudio), com as checagens de segurança
@@ -623,7 +624,7 @@ def baixar_link(link: str, destino: Path, qualidade: str = "1080p", progresso=No
         _chamar(gdown.download, url=link, output=str(destino) + os.sep, fuzzy=True, quiet=True, resume=True,
                 retries=3)
     else:
-        _baixar_ytdlp(link, destino, qualidade, progresso)
+        return _baixar_do_site(link, destino, qualidade, progresso)
     novos = [p for p in set(destino.rglob("*")) - antes
              if p.suffix.lower() in EXT_VIDEO and ".part" not in p.name and not _de_passagem(p)]
     if not novos:
@@ -695,33 +696,53 @@ def _rodar_ytdlp(args: list, progresso=None, timeout: float | None = None, cance
 TIPOS_AUDIO = ("mp3", "m4a", "wav")
 
 
-def _baixar_som(link: str, destino: Path, progresso=None, tipo: str = "mp3") -> list:
-    """Só o som do link: MP3 192 kbps, M4A (cópia, sem converter, quando a fonte já é AAC) ou WAV (sem perda, grande). Baixa numa pasta de passagem só deste download: dois ao mesmo tempo na mesma pasta não se
-    misturam. Nunca troca um arquivo que já está na pasta da pessoa: o novo vira "nome (2)". Link com vários itens traz todos."""
+_passagens: set = set()          # pastas de passagem em uso agora (dois downloads iguais ao mesmo tempo)
+_trava_passagens = threading.Lock()
+
+
+def _baixar_do_site(link: str, destino: Path, qualidade: str, progresso=None) -> list:
+    """Vídeo (MP4) ou só o som (MP3 192 kbps, M4A ou WAV) de um site. Baixa numa pasta de passagem só deste download e depois leva para a
+    pasta certa: dois ao mesmo tempo não se misturam, e o mesmo vídeo em outra qualidade não esbarra no que já está lá (nunca troca um
+    arquivo da pessoa: o novo vira "nome (2)"). Link com vários itens traz todos."""
+    import hashlib
     import shutil as _sh
     import uuid
-    if "drive.google.com" in link or "docs.google.com" in link:
-        raise RuntimeError("Do Google Drive o arquivo vem como está lá. Escolha “Vídeo (MP4)”.")
     for velha in destino.glob(".parcial_*"):         # sobra de um download interrompido (app fechado no meio) há mais de um dia
         if re.fullmatch(r"\.parcial_[0-9a-f]{8}", velha.name) and velha.is_dir() and time.time() - velha.stat().st_mtime > 86400:
             _sh.rmtree(velha, ignore_errors=True)
-    passagem = destino / f".parcial_{uuid.uuid4().hex[:8]}"
-    passagem.mkdir(parents=True)
+    with _trava_passagens:
+        # o mesmo pedido usa a mesma pasta: tentar de novo continua de onde a internet caiu
+        passagem = destino / f".parcial_{hashlib.sha1(f'{link}|{qualidade}'.encode()).hexdigest()[:8]}"
+        if passagem in _passagens:
+            passagem = destino / f".parcial_{uuid.uuid4().hex[:8]}"
+        _passagens.add(passagem)
+    exts = {f".{qualidade}"} if qualidade in TIPOS_AUDIO else EXT_VIDEO
+    guardar = False
     try:
-        _baixar_ytdlp(link, passagem, tipo, progresso)
-        prontos = sorted(passagem.glob(f"*.{tipo}"))
+        passagem.mkdir(parents=True, exist_ok=True)
+        try:
+            _baixar_ytdlp(link, passagem, qualidade, progresso)
+        except Exception:
+            # na pasta do app o pedaço fica para a próxima tentativa; na pasta da pessoa não sobra nada
+            guardar = config.DADOS in passagem.parents and any(".part" in p.name for p in passagem.iterdir())
+            raise
+        prontos = ordem_natural(p for p in passagem.iterdir() if p.suffix.lower() in exts and ".part" not in p.name)
         if not prontos:
-            raise RuntimeError("Este vídeo não tem som para salvar.")
+            raise RuntimeError("Este vídeo não tem som para salvar." if qualidade in TIPOS_AUDIO else
+                               f"Nenhum vídeo veio de {link}. O link é público (qualquer pessoa com o link)?")
         finais = []
-        for p in prontos:
+        for p in map(Path, prontos):
             final, n = destino / p.name, 2
             while final.exists():
                 final, n = destino / f"{p.stem} ({n}){p.suffix}", n + 1
             os.rename(p, final)
-            finais.append(final)
-        return ordem_natural(finais)
+            finais.append(str(final))
+        return finais
     finally:
-        _sh.rmtree(passagem, ignore_errors=True)
+        if not guardar:
+            _sh.rmtree(passagem, ignore_errors=True)
+        with _trava_passagens:
+            _passagens.discard(passagem)
 
 
 def altura_da_qualidade(qualidade: str) -> int:
@@ -735,7 +756,7 @@ def _formato_ytdlp(qualidade: str) -> list:
     tem 1920 de altura), e o 4K vinha em 1080p, porque a busca começava pelo H.264, que no YouTube para em 1080p. Na mesma resolução, o
     H.264 continua primeiro (abre em qualquer PC e a placa decodifica)."""
     if qualidade in TIPOS_AUDIO:
-        return ["-f", "ba[ext=m4a]/ba/b", "-x", "--audio-format", qualidade, *(["--audio-quality", "192K"] if qualidade == "mp3" else [])]
+        return ["-f", "ba[ext=m4a]/ba/b", "-x", "--audio-format", qualidade, *({"mp3": ["--audio-quality", "192K"], "m4a": ["--audio-quality", "160K"]}.get(qualidade, []))]
     return ["-f", "bv*+ba/b", "-S", f"res:{altura_da_qualidade(qualidade)},vcodec:h264,acodec:aac", "--merge-output-format", "mp4"]
 
 
@@ -747,6 +768,10 @@ def _logins_ytdlp(cfg: dict) -> list:
     if cfg.get("cookies_navegador"):
         tentativas.append(["--cookies-from-browser", cfg["cookies_navegador"]])
     return tentativas
+
+
+def nota_h264(nota: tuple) -> bool:
+    return nota[0] == 3
 
 
 def _opcoes_do_video(d: dict) -> list:
@@ -765,7 +790,9 @@ def _opcoes_do_video(d: dict) -> list:
         w, h = num(f.get("width")), num(f.get("height"))
         if f.get("vcodec") == "none" or not w or not h or not 144 <= min(w, h) <= 2160:
             continue
-        nota = (str(f.get("vcodec")).startswith(("avc", "h264")), num(f.get("tbr")))
+        cod = str(f.get("vcodec")).lower()       # a ordem do yt-dlp com vcodec:h264: H.264, VP9 comum, o resto (HDR e AV1)
+        nota = (3 if cod.startswith(("avc", "h264")) else 2 if cod.startswith(("vp9", "vp09")) and not cod.startswith(("vp9.2", "vp09.02"))
+                else 1, num(f.get("fps")), num(f.get("tbr")))
         res = int(min(w, h))
         if res not in melhor or nota > melhor[res][0]:
             melhor[res] = (nota, f)
@@ -775,32 +802,76 @@ def _opcoes_do_video(d: dict) -> list:
         t = tam(f)
         if t and f.get("acodec") == "none" and som:
             t += tam(som)
-        out.append({"qualidade": f"{res}p", "tamanho": int(t) or None})
+        # vídeo de cinema (1920x804) é o "1080p" que o site mostra
+        lado = max(num(f.get("width")), num(f.get("height")))
+        nome = next((n for n, x in ((2160, 3840), (1440, 2560), (1080, 1920), (720, 1280), (480, 854), (360, 640))
+                     if abs(lado - x) <= x * 0.01 and res < n), res)
+        out.append({"qualidade": f"{res}p", "nome": f"{nome}p", "tamanho": int(t) or None, "h264": nota_h264(melhor[res][0])})
     return out
 
 
+_consultas: dict = {}            # link -> (hora, resultado); vale 10 min
+_consulta_agora: dict = {"link": None, "vez": 0, "fim": None}
+_trava_consulta = threading.Lock()
+
+
 def consultar_link(link: str) -> dict:
-    """1.7.9: título, duração e qualidades que o link tem, sem baixar nada. {opcoes: []} quando não dá para saber (site que não informa,
-    playlist, login): a tela fica com a lista de sempre."""
-    vazio = {"titulo": None, "duracao": None, "opcoes": []}
+    """1.7.9: título, duração e qualidades que o link tem, sem baixar nada. Sem `opcoes`, `motivo` diz por quê (login, indisponivel,
+    playlist, sem_info). Uma por vez: link novo cancela a consulta do anterior; o mesmo link espera a que já está rodando."""
+    with _trava_consulta:
+        q = _consultas.get(link)
+        if q and time.time() - q[0] < 600:
+            return q[1]
+        esperar = _consulta_agora["fim"] if _consulta_agora["link"] == link else None
+        if esperar is None:
+            _consulta_agora["vez"] += 1
+            vez, fim = _consulta_agora["vez"], threading.Event()
+            _consulta_agora.update(link=link, fim=fim)
+    if esperar is not None:
+        esperar.wait(100)
+        with _trava_consulta:
+            q = _consultas.get(link)
+        return q[1] if q else {"titulo": None, "duracao": None, "opcoes": [], "motivo": "sem_info"}
+    try:
+        r = _consultar_link(link, lambda: _consulta_agora["vez"] != vez)
+        with _trava_consulta:
+            if _consulta_agora["vez"] == vez:            # cancelada: o resultado não vale
+                if len(_consultas) > 50:
+                    _consultas.clear()
+                _consultas[link] = (time.time() - (0 if r["opcoes"] else 570), r)      # sem resposta boa: vale só 30 s
+        return r
+    finally:
+        with _trava_consulta:
+            if _consulta_agora["vez"] == vez:
+                _consulta_agora.update(link=None, fim=None)
+        fim.set()
+
+
+def _consultar_link(link: str, cancelar) -> dict:
+    vazio = {"titulo": None, "duracao": None, "opcoes": [], "motivo": "sem_info"}
     if "drive.google.com" in link or "docs.google.com" in link:
         return vazio
+    linhas: list = []
     for extra in _logins_ytdlp(config.carregar()):
         codigo, linhas = _rodar_ytdlp(["--no-playlist", "--playlist-items", "1", "--no-warnings", "--cache-dir", str(config.CACHE / "yt-dlp"),
-                                       "--retries", "1", "--socket-timeout", "15", "-J"] + extra + ["--", link], timeout=45)
+                                       "--retries", "1", "--socket-timeout", "15", "-J"] + extra + ["--", link], timeout=45, cancelar=cancelar)
         if codigo == 0:
             break
-        if not any(k in " ".join(linhas).lower() for k in _PEDE_LOGIN):
-            return vazio
+        texto = " ".join(linhas).lower()
+        if not any(k in texto for k in _PEDE_LOGIN) or cancelar():
+            sumiu = any(k in texto for k in ("video unavailable", "removed", "404", "not exist"))
+            return dict(vazio, motivo="indisponivel" if sumiu else "sem_info")
+    else:
+        return dict(vazio, motivo="login")
     try:
         d = json.loads(next(x for x in reversed(linhas) if x.startswith("{")))
     except (StopIteration, ValueError):
         return vazio
     if d.get("_type") in ("playlist", "multi_video"):
-        return dict(vazio, titulo=str(d.get("title") or "")[:200] or None)
-    dur = d.get("duration")
+        return dict(vazio, titulo=str(d.get("title") or "")[:200] or None, motivo="playlist")
+    dur, ops = d.get("duration"), _opcoes_do_video(d)
     return {"titulo": str(d.get("title") or "")[:200] or None, "duracao": float(dur) if isinstance(dur, (int, float)) else None,
-            "opcoes": _opcoes_do_video(d)}
+            "opcoes": ops, "motivo": None if ops else "sem_info"}
 
 
 def _baixar_ytdlp(link: str, destino: Path, qualidade: str, progresso=None) -> None:

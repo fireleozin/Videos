@@ -53,13 +53,24 @@ def test_link_com_varios_itens_traz_todos(app_isolado, tmp_path, monkeypatch):
     assert [a.rsplit("_", 1)[1] for a in map(str, arqs)] == ["1.mp3", "2.mp3", "10.mp3"]
 
 
-def test_mp4_nao_pega_o_arquivo_de_passagem_do_mp3(app_isolado, tmp_path, monkeypatch):
-    def falso(link, destino, qualidade, progresso=None):
-        (destino / ".parcial_0a1b2c3d").mkdir()
-        (destino / ".parcial_0a1b2c3d" / "outro.mp4").write_bytes(b"x")
-        (destino / "filme.mp4").write_bytes(b"x")
-    monkeypatch.setattr(pipeline, "_baixar_ytdlp", falso)
-    assert [a.rsplit("/", 1)[-1] for a in pipeline.baixar_link("https://exemplo.com/v", tmp_path / "d")] == ["filme.mp4"]
+def test_mesmo_video_em_outra_qualidade_na_mesma_pasta(app_isolado, tmp_path, site):
+    a = pipeline.baixar_link(f"{site}/musica.mp4", tmp_path / "d", "720p")
+    b = pipeline.baixar_link(f"{site}/musica.mp4", tmp_path / "d", "2160p")
+    assert b[0].endswith(" (2).mp4") and sorted(str(p) for p in (tmp_path / "d").iterdir()) == sorted(a + b)
+
+
+def test_internet_que_cai_continua_so_na_pasta_do_app(app_isolado, tmp_path, monkeypatch):
+    from cortes_app import config
+
+    def cai(link, destino, qualidade, progresso=None):
+        (destino / "v.mp4.part").write_bytes(b"x")
+        raise RuntimeError("caiu")
+    monkeypatch.setattr(pipeline, "_baixar_ytdlp", cai)
+    for pasta, sobra in ((config.DADOS / "downloads" / "k", 1), (tmp_path / "da pessoa", 0)):
+        for _ in range(2):                                     # de novo: usa a mesma pasta de passagem
+            with pytest.raises(RuntimeError, match="caiu"):
+                pipeline.baixar_link("https://exemplo.com/v", pasta)
+        assert len(list(pasta.iterdir())) == sobra
 
 
 def test_limpeza_guarda_o_mp3_que_um_lote_usa_como_narracao(app_isolado):

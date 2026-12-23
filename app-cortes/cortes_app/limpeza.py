@@ -90,8 +90,10 @@ def executar(simular: bool = False, cfg: dict | None = None, incluir_cartao: boo
         if not vencido:
             usados_ativos.update(str(p.resolve()) for p in origem if p.exists())
             narr = (dados.get("opcoes") or {}).get("narracao")       # 1.7.8: o MP3 baixado que este lote usa como narração
-            if isinstance(narr, str) and narr and Path(narr).exists():
-                usados_ativos.add(str(Path(narr).resolve()))
+            est = pipeline.ler(lote, "narracao.json", {}) or {}
+            for a_ in (narr, est.get("arquivo") if isinstance(est, dict) else None):
+                if isinstance(a_, str) and a_ and Path(a_).exists():
+                    usados_ativos.add(str(Path(a_).resolve()))
         infos.append((lote, lj.parent, dados, ativo, vencido, origem))
 
     # 2ª passada: apaga
@@ -128,6 +130,8 @@ def executar(simular: bool = False, cfg: dict | None = None, incluir_cartao: boo
     dl_dir = config.DADOS / "downloads"
     if dl_dir.exists():
         for d in dl_dir.iterdir():
+            if d.name == "Voz clonada":        # 1.7.9: falas geradas pela pessoa (voz_clone.pasta_saida): não são download, nunca somem sozinhas
+                continue
             if d.is_dir() and d.stat().st_mtime < limite:
                 arqs = [str(f.resolve()) for f in d.rglob("*") if f.is_file()]
                 if not any(a in usados_ativos for a in arqs):
