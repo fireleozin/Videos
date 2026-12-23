@@ -84,6 +84,8 @@ export const NOVIDADES: Novidade[] = [
     texto: 'O sol (ou a lua) ao lado do sino troca o app inteiro num clique. Em Configurações dá para deixar igual ao Windows.' },
   { versao: '1.8.1', icone: Film, titulo: 'Escolher só alguns vídeos', onde: '/estudio',
     texto: 'No Estúdio, “Escolher vídeos” abre uma janela que mostra os arquivos: pegue um só para testar, ou vários de uma vez.' },
+  { versao: '1.8.1', icone: Sparkles, titulo: 'Cartão e plim na narração',
+    texto: 'Quando a narração diz um valor, aparece o cartão com o plim. Dá para desligar em cada vídeo. No “Só juntar os vídeos” é uma opção, desligada de fábrica.' },
   // 1.8.0 — Biblioteca
   { versao: '1.8.0', icone: HardDriveDownload, titulo: 'Biblioteca: tudo num lugar só', onde: '/biblioteca',
     texto: 'Vídeos e áudios baixados, músicas, memes, efeitos e vozes, do maior para o menor. Ouça, veja, mostre na pasta ou apague.' },
