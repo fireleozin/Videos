@@ -11,7 +11,7 @@ import { ErroApi, api } from '../api/client'
 import type { AcessoClaude, Avaliador, Config, Download, Enquadramento, Formato, Modo, ModeloWhisper, Qualidade } from '../api/types'
 import { useTrilha } from '../components/Layout'
 import { BotaoEntrarClaude, OPCOES_ACESSO, situacaoClaude } from '../components/AcessoClaude'
-import { partesModelo, textoCusto } from '../components/CustoIA'
+import { SeletorModelo, partesModelo, textoCusto } from '../components/CustoIA'
 import { OrdemVideos } from '../components/OrdemVideos'
 import type { VideoOrdem } from '../components/OrdemVideos'
 import { PreviaCelular, aparenciaDaPrevia } from '../components/PreviaCelular'
@@ -328,7 +328,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
   const [continuando] = useState(() => !!inicial && temEscolha(inicial))
   const [busca] = useSearchParams()
   const local = useLocation()
-  const { dados: config } = useDados(api.config)
+  const { dados: config, recarregar: atualizarConfig } = useDados(api.config)
   const { dados: aparencia, erro: erroAparencia, recarregar: recarregarAparencia } = useDados(api.aparencia)
   const { sistema } = useApp()
   const canais = useCanais()
@@ -713,6 +713,19 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
   const { dados: custo } = useDados(() => (minutosConhecidos && acesso !== 'offline'
     ? api.custoIA(minutosConhecidos, { canal: canal || undefined, cortes: modo === 'cortes' ? quantidade : undefined }) : Promise.resolve(undefined)),
     [Math.round(minutosConhecidos), acesso, canal, quantidade, modo])
+  /** 1.8.1: troca o modelo aqui mesmo, sem sair do lote que está sendo montado */
+  const [trocandoModelo, setTrocandoModelo] = useState(false)
+  const [modeloNovo, setModeloNovo] = useState<string | null>(null)
+  async function trocarModelo(m: string) {
+    if (m === config?.modelo_claude) { setTrocandoModelo(false); return }
+    setModeloNovo(m)
+    try {
+      await api.salvarConfig({ modelo_claude: m })
+      atualizarConfig()
+      setTrocandoModelo(false)
+      toast.ok('Modelo trocado. Vale para este lote e para os próximos.')
+    } catch (e) { toast.erro(e) } finally { setModeloNovo(null) }
+  }
   const modeloEscolhido = custo?.modelos.find((m) => m.modelo === config?.modelo_claude) ?? custo?.modelos.find((m) => m.modelo === custo.modelo_atual)
   // "Outras origens" fica aberto até a primeira pasta; depois recolhe (a não ser que a pessoa abra)
   const outrasVisiveis = outrasAbertas ?? !temPasta
@@ -1141,7 +1154,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                   ))}
                 </div>
                 {situacao && !situacao.ok && (
-                  <Aviso tipo="alerta" icone={AlertTriangle} className="mt-3" acao={podeEntrar ? <BotaoEntrarClaude tam="sm" /> : <Link to="/configuracoes?aba=ia" className="text-[13px] font-medium text-primario-claro hover:underline">Resolver</Link>}>
+                  <Aviso tipo="alerta" icone={AlertTriangle} className="mt-3" acao={podeEntrar ? <BotaoEntrarClaude tam="sm" /> : <Link to="/configuracoes?aba=ia" state={{ voltar: '/estudio' }} className="text-[13px] font-medium text-primario-claro hover:underline">Resolver</Link>}>
                     {situacao.texto}. {acesso === 'assinatura' ? 'Enquanto isso, o lote pode usar “Sem IA”.' : ''}
                   </Aviso>
                 )}
@@ -1150,9 +1163,12 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                     <span>Modelo: <span className="font-medium text-texto">{partesModelo(modeloEscolhido.nome).nome}</span></span>
                     <span className="text-texto3">·</span>
                     <span className="num">{acesso === 'assinatura' ? 'na assinatura, o uso conta no limite do seu plano' : `custo estimado ${textoCusto(modeloEscolhido.usd)} para ${Math.round(minutosConhecidos)} min de vídeo${modo === 'cortes' && custo?.extras_ia ? `, com ${custo.extras_ia} sugestões extras` : ''}`}</span>
-                    <Link to="/configuracoes?aba=ia#claude" className="text-primario-claro hover:underline">Trocar modelo</Link>
+                    <button type="button" onClick={() => setTrocandoModelo(true)} className="text-primario-claro hover:underline">Trocar modelo</button>
                   </p>
                 )}
+                <Modal aberto={trocandoModelo} fechar={() => setTrocandoModelo(false)} titulo="Modelo do Claude" largura="max-w-2xl">
+                  <SeletorModelo custo={custo} valor={modeloNovo ?? config?.modelo_claude ?? ''} acesso={acesso} desativado={!!modeloNovo} mudar={trocarModelo} />
+                </Modal>
               </Bloco>
 
               <Bloco titulo="O que você quer neste vídeo? (opcional)" descricao={`Um pedido só para este lote. O Claude segue isto antes das regras do canal; privacidade, a regra do lote (${textoLote(canalObj)}) e nada de encher linguiça continuam valendo.`}>
@@ -1307,7 +1323,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
               <div className="mt-4 rounded-xl border border-atencao/30 bg-atencao/[0.07] p-3 text-[13px] leading-5">
                 <div className="flex gap-2 text-atencao"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /><span>{situacao.texto}. Sem isso, a análise não começa.</span></div>
                 <div className="mt-2.5 flex flex-wrap items-center gap-2 pl-6">
-                  {podeEntrar ? <BotaoEntrarClaude tam="sm" /> : <Link to="/configuracoes?aba=ia" className="text-[13px] font-medium text-primario-claro hover:underline">Resolver</Link>}
+                  {podeEntrar ? <BotaoEntrarClaude tam="sm" /> : <Link to="/configuracoes?aba=ia" state={{ voltar: '/estudio' }} className="text-[13px] font-medium text-primario-claro hover:underline">Resolver</Link>}
                   <Botao tam="sm" onClick={() => setAcesso('offline')}>Usar “Sem IA” desta vez</Botao>
                 </div>
               </div>

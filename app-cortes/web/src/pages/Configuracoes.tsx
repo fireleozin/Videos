@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { useContaMudanca } from '../lib/sairSemSalvar'
 import type { ReactNode } from 'react'
-import { ArrowDown, Bot, Check, ChevronDown, Download, ExternalLink, HardDrive, KeyRound, ListChecks, Loader2, LogIn, MapPin, MonitorCog, RotateCcw, Save, Search, ShieldAlert, ShieldCheck, Terminal, Trash2, Tv, Undo2, X } from 'lucide-react'
+import { ArrowDown, ArrowLeft, Bot, Check, ChevronDown, Download, ExternalLink, HardDrive, KeyRound, ListChecks, Loader2, LogIn, MapPin, MonitorCog, RotateCcw, Save, Search, ShieldAlert, ShieldCheck, Terminal, Trash2, Tv, Undo2, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { api, apiClima } from '../api/client'
 import type { AcessoClaude, Atualizacao, CidadeClima, Config } from '../api/types'
@@ -10,7 +10,7 @@ import { useTrilha } from '../components/Layout'
 import { useToast } from '../components/Toast'
 import { Abas, Aviso, BarraSalvar, Botao, Cartao, ErroCarregar, Esqueleto, Interruptor, Pagina, Segmentado, Selecao, useConfirmar } from '../components/ui'
 import { recursosDo, useApp, useCanais } from '../lib/contexto'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { avisoNomeNovo, useInstalarAtualizacao } from '../components/Atualizacao'
 import { cx, gb } from '../lib/formato'
 import { useLiberarEspaco } from '../components/Limpeza'
@@ -425,6 +425,8 @@ function SeletorCanal({ valor, mudar, pendente }: { valor: string; mudar: (v: st
 
 export default function Configuracoes() {
   const nav = useNavigate()
+  // 1.8.1: veio do Estúdio para resolver algo: um caminho de volta à vista (o lote montado lá continua guardado)
+  const [voltar] = useState((useLocation().state as { voltar?: string } | null)?.voltar === '/estudio')
   useTrilha([{ rotulo: 'Ajustes' }, { rotulo: 'Configurações' }])
   const canaisLista = useCanais()
   const [canalEscolhido, setCanalEscolhido] = useState<string | null>(() => { try { return new URLSearchParams(window.location.search).get('canal') } catch { return null } })
@@ -630,7 +632,8 @@ export default function Configuracoes() {
   if (!c) return <Pagina titulo="Configurações"><div className="space-y-4"><Esqueleto className="h-48" /><Esqueleto className="h-48" /></div></Pagina>
 
   return (
-    <Pagina titulo="Configurações" descricao="Ajustes do canal e do app. Valem para os próximos lotes.">
+    <Pagina titulo="Configurações" descricao="Ajustes do canal e do app. Valem para os próximos lotes."
+      acoes={voltar && <Botao variante="secundario" icone={ArrowLeft} onClick={() => nav('/estudio')} title="O lote que você estava montando continua como deixou">Voltar ao Estúdio</Botao>}>
       <Abas rotulo="Grupos de configuração" fixa className="mb-5" abas={ABAS} valor={aba} mudar={trocarAba} />
 
       <div role="tabpanel" id={`aba-painel-${aba}`} aria-labelledby={`aba-${aba}`} className="min-w-0 space-y-5">

@@ -255,7 +255,7 @@ export function Abas<T extends string>({ abas, valor, mudar, rotulo, fixa, class
   }
   return (
     <div role="tablist" aria-label={rotulo}
-      className={cx('flex gap-1 overflow-x-auto border-b border-linha', fixa && 'sticky top-0 z-20 -mx-8 bg-barra px-8 backdrop-blur', className)}>
+      className={cx('flex gap-1 overflow-x-auto overflow-y-hidden border-b border-linha', fixa && 'sticky top-0 z-20 -mx-8 bg-barra px-8 backdrop-blur', className)}>
       {abas.map((x, i) => {
         const ativa = x.id === valor
         return (
