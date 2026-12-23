@@ -21,6 +21,7 @@ import { ChipAtualizacao } from './Atualizacao'
 import { ModalNovidades } from './ModalNovidades'
 import { BoasVindas } from './BoasVindas'
 import { AjudaTopo } from './Diagnostico'
+import { ErrosGuardados } from './ErrosGuardados'
 import { TelaAtualizando, avisarQueFechou } from './TelaAtualizando'
 import { PerguntaRetomarFila } from './FilaNoite'
 import { LogoDestaq, SLOGAN } from './LogoDestaq'
@@ -310,6 +311,7 @@ function Cabecalho({ trilha }: { trilha: Migalha[] }) {
         <ChipAtualizacao />
         <AjudaTopo />
         <BotaoClaroEscuro />
+        <ErrosGuardados />
         <Notificacoes />
       </div>
     </header>

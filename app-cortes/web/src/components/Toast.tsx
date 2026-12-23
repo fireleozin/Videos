@@ -15,9 +15,17 @@ interface Api {
 const Ctx = createContext<Api>({ ok: () => {}, erro: () => {}, info: () => {} })
 export const useToast = () => useContext(Ctx)
 
+/** 1.8.1 (pedido da dona): o aviso de erro some em 7 s, mas a mensagem fica no "!" ao lado do sino até a pessoa tirar. */
+export interface ErroGuardado { texto: string; quando: number; vezes: number; visto: boolean }
+interface ErrosApi { erros: ErroGuardado[]; verTodos: () => void; tirar: (texto?: string) => void }
+const CtxErros = createContext<ErrosApi>({ erros: [], verTodos: () => {}, tirar: () => {} })
+export const useErrosGuardados = () => useContext(CtxErros)
+const MAX_ERROS = 20
+
 let seq = 0
 export function ProvedorToast({ children }: { children: ReactNode }) {
   const [itens, setItens] = useState<Item[]>([])
+  const [erros, setErros] = useState<ErroGuardado[]>([])
   const relogios = useRef(new Map<number, ReturnType<typeof setTimeout>>())
   const tirar = useCallback((id: number) => {
     clearTimeout(relogios.current.get(id))
@@ -30,6 +38,10 @@ export function ProvedorToast({ children }: { children: ReactNode }) {
   }, [tirar])
   const por = useCallback(
     (tipo: Tipo, texto: string) => {
+      if (tipo === 'erro') {
+        setErros((l) => [{ texto, quando: Date.now(), vezes: (l.find((e) => e.texto === texto)?.vezes ?? 0) + 1, visto: false },
+          ...l.filter((e) => e.texto !== texto)].slice(0, MAX_ERROS))
+      }
       setItens((l) => {
         // mesmo texto já aberto: não empilha, só conta "×2" e reinicia o tempo
         const igual = l.find((i) => i.texto === texto && i.tipo === tipo)
@@ -52,9 +64,14 @@ export function ProvedorToast({ children }: { children: ReactNode }) {
     }),
     [por],
   )
+  const guardados = useMemo<ErrosApi>(() => ({
+    erros,
+    verTodos: () => setErros((l) => (l.some((e) => !e.visto) ? l.map((e) => ({ ...e, visto: true })) : l)),
+    tirar: (texto) => setErros((l) => (texto === undefined ? [] : l.filter((e) => e.texto !== texto))),
+  }), [erros])
   return (
     <Ctx.Provider value={api}>
-      {children}
+      <CtxErros.Provider value={guardados}>{children}</CtxErros.Provider>
       <div className="pointer-events-none fixed right-6 top-[68px] z-[60] flex w-[380px] flex-col gap-2" aria-live="polite">
         {itens.map((i) => {
           const Icone = i.tipo === 'ok' ? CheckCircle2 : i.tipo === 'erro' ? AlertCircle : Info
@@ -62,7 +79,7 @@ export function ProvedorToast({ children }: { children: ReactNode }) {
             <div key={i.id} className="pointer-events-auto flex animate-entra items-start gap-3 rounded-xl border border-linha2 bg-painel2 px-3.5 py-3 shadow-flutua">
               <Icone className={cx('mt-0.5 h-4 w-4 shrink-0', i.tipo === 'ok' ? 'text-sucesso' : i.tipo === 'erro' ? 'text-erro' : 'text-primario-claro')} />
               <p className="min-w-0 flex-1 text-[13px] leading-5 text-texto">{i.texto}{i.vezes > 1 && <span className="num ml-1.5 text-texto3">×{i.vezes}</span>}</p>
-              <button aria-label="Fechar aviso" onClick={() => tirar(i.id)} className="text-texto3 hover:text-texto"><X className="h-4 w-4" /></button>
+              <button aria-label="Fechar aviso" onClick={() => { tirar(i.id); if (i.tipo === 'erro') guardados.tirar(i.texto) }} className="text-texto3 hover:text-texto"><X className="h-4 w-4" /></button>
             </div>
           )
         })}

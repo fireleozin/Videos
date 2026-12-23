@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowRight, AudioWaveform, Captions, Clapperboard, FileAudio, Link2, Mic, Music2, EyeOff, Images, Layers, PartyPopper, ShieldCheck, Split, SpellCheck2, Target, Type, Wand2, Smartphone } from 'lucide-react'
-import { Camera, Film, ImagePlus, Scissors, Sparkles } from 'lucide-react'
+import { AlertCircle, Camera, Film, ImagePlus, Scissors, Sparkles } from 'lucide-react'
 import { CalendarClock, CircleDollarSign, HardDriveDownload, LifeBuoy, MessageSquarePlus, MessageSquareText, Package, Palette, QrCode } from 'lucide-react'
 import { AudioLines, Clock, Sun, FolderOpen, Gauge, KeyRound, ListOrdered, Moon, Phone, Pin, Power, RefreshCw, Search, SlidersHorizontal, Tv } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -84,6 +84,8 @@ export const NOVIDADES: Novidade[] = [
     texto: 'O sol (ou a lua) ao lado do sino troca o app inteiro num clique. Em Configurações dá para deixar igual ao Windows.' },
   { versao: '1.8.1', icone: Film, titulo: 'Escolher só alguns vídeos', onde: '/estudio',
     texto: 'No Estúdio, “Escolher vídeos” abre uma janela que mostra os arquivos: pegue um só para testar, ou vários de uma vez.' },
+  { versao: '1.8.1', icone: AlertCircle, titulo: 'O erro não some mais',
+    texto: 'Quando algo dá errado, a mensagem fica guardada no “!” ao lado do sino até você tirar. Dá para copiar e mandar para quem ajuda.' },
   { versao: '1.8.1', icone: Sparkles, titulo: 'Cartão e plim na narração',
     texto: 'Quando a narração diz um valor, aparece o cartão com o plim. Dá para desligar em cada vídeo. No “Só juntar os vídeos” é uma opção, desligada de fábrica.' },
   // 1.8.0 — Biblioteca

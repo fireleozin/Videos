@@ -155,7 +155,7 @@ export function ChipAtualizacao() {
         className={cx('flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium transition-colors',
           aberto ? 'border-info/50 bg-info/15 text-texto' : 'border-info/30 bg-info/10 text-texto2 hover:border-info/50 hover:text-texto')}>
         <ArrowUpCircle className="h-4 w-4 text-info" />
-        <span className="max-[1279px]:sr-only">Nova versão <span className="num">{versao}</span></span>
+        <span className="max-[1399px]:sr-only">Nova versão <span className="num">{versao}</span></span>
       </button>
       {aberto && (
         <div role="dialog" aria-label={`Versão ${versao} disponível`}
