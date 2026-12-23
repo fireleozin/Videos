@@ -285,7 +285,7 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarSeguro, 
       </div>
 
       {/* 1.6.2 (R2): capítulos do YouTube (renomear, tirar, desligar, copiar); nunca na versão curta */}
-      {curta?.destino !== 'curto' && (
+      {curta?.destino !== 'curto' && !juntar && (
         <CapitulosYoutube loteId={lote.id} bloqueado={gerando} className="mt-6"
           chave={JSON.stringify([e.trechos.map((t) => [t.video, t.inicio, t.fim, t.capitulo ?? '']), curta?.destino, lote.etapa, lote.prontos?.length, narr?.resumo?.duracao])} />
       )}
@@ -303,16 +303,16 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarSeguro, 
       )}
       {!semCenas && !vazio && (
       <Cartao className="mt-6 p-5">
-        <div className="mb-4 flex items-baseline justify-between">
+        <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
           <h3 className="text-[15px] font-semibold">{juntar ? 'Vídeos e ordem' : 'Capítulos e cenas'}</h3>
           {juntar && comHora > 1 && <Botao tam="sm" variante="fantasma" icone={Clock}
             onClick={() => mudar((x) => { x.trechos.sort((a, b) => (videoDe(a.video)?.gravado_em ?? '9').localeCompare(videoDe(b.video)?.gravado_em ?? '9')) })}>Ordenar pela hora da gravação</Botao>}
-          <span className="text-[13px] text-texto2">{e.trechos.length} {juntar ? 'vídeos' : 'cenas'} · os campos são tempos do vídeo original; embaixo, onde a cena cai no vídeo final</span>
+          <span className="text-[13px] text-texto2">{juntar ? `${e.trechos.length} vídeos, nesta ordem` : `${e.trechos.length} cenas · os campos são tempos do vídeo original; embaixo, onde a cena cai no vídeo final`}</span>
         </div>
         <div className="space-y-4">
           {caps.map((cap, ci) => (
             <div key={ci} className="rounded-xl border border-linha bg-painel2/30">
-              <div className="flex items-center gap-3 border-b border-linha px-3.5 py-2.5">
+              {!juntar && <div className="flex items-center gap-3 border-b border-linha px-3.5 py-2.5">
                 <span className="h-6 w-1.5 rounded-full" style={{ background: CORES[ci % CORES.length] }} />
                 <input aria-label={`Nome do capítulo ${ci + 1}`} value={cap.nome} placeholder="Sem nome"
                   onChange={(ev) => { const v = ev.target.value; mudar((x) => cap.itens.forEach(({ i }) => { x.trechos[i].capitulo = v })) }}
@@ -320,7 +320,7 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarSeguro, 
                 <span className="num whitespace-nowrap text-[12px] text-texto2" title="Começo do capítulo no vídeo final, já sem as pausas (aproximado). É o tempo que vai na descrição do YouTube.">
                   começa em <span className="font-medium text-texto">{mmss(inicios[ci])}</span> no vídeo final · {duracaoLonga(cap.itens.reduce((s, { t }) => s + t.fim - t.inicio, 0) * fator)}
                 </span>
-              </div>
+              </div>}
               <div className="divide-y divide-linha/70">
                 {cap.itens.map(({ t, i }, k) => (
                   <div key={i} className="flex items-center gap-3 px-3.5 py-2">
@@ -331,14 +331,15 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarSeguro, 
                       <span className="absolute inset-0 bg-black/0 transition-colors group-hover/c:bg-black/30" />
                     </button>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[13px] text-texto" title={primeiraFala(t)}>
-                        {(t as Trecho & { sem_fala?: boolean }).sem_fala ? <span className="text-texto2">Cena sem fala (imagem entre as falas)</span> : primeiraFala(t) ? `“${primeiraFala(t)}”` : falas[t.video] ? <span className="text-texto3">Sem fala no começo</span> : <span className="text-texto3">…</span>}
+                      <span className="block truncate text-[13px] text-texto" title={juntar ? videoDe(t.video)?.nome : primeiraFala(t)}>
+                        {juntar ? videoDe(t.video)?.nome : (t as Trecho & { sem_fala?: boolean }).sem_fala ? <span className="text-texto2">Cena sem fala (imagem entre as falas)</span> : primeiraFala(t) ? `“${primeiraFala(t)}”` : falas[t.video] ? <span className="text-texto3">Sem fala no começo</span> : <span className="text-texto3">…</span>}
                       </span>
                       {lote.videos.length > 1 && <span className="block truncate text-[12px] text-texto3">{juntar
-                        ? `${videoDe(t.video)?.nome ?? ''}${videoDe(t.video)?.gravado_em ? ` · gravado às ${videoDe(t.video)!.gravado_em!.slice(11, 16)}` : ''}`
+                        ? (videoDe(t.video)?.gravado_em ?? '').replace(/^\d+-(\d+)-(\d+)T(\d+:\d+).*$/, 'gravado $2/$1 às $3') || 'sem a hora da gravação'
                         : `Vídeo ${numVideo(t.video)}`}</span>}
                     </span>
-                    <span className="flex shrink-0 flex-col items-end">
+                    {juntar && <span className="num shrink-0 text-[13px] text-texto2">{mmss(t.fim - t.inicio)}</span>}
+                    {!juntar && <span className="flex shrink-0 flex-col items-end">
                       <span className="flex items-center gap-1.5" role="group" aria-label={`Tempos da cena ${k + 1} no vídeo original`}>
                         <span className="text-[12px] text-texto3">original</span>
                         <CampoTempo rotulo={`Início da cena ${k + 1} no vídeo original`} valor={t.inicio} max={t.fim - 0.5} mudar={(s) => mudar((x) => { x.trechos[i].inicio = s })} />
@@ -348,7 +349,7 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarSeguro, 
                       <span className="num mt-0.5 text-[12px] text-texto2" title="Onde a cena aparece no vídeo final, já sem as pausas (aproximado)">
                         começa em {mmss(iniciosCena[i] ?? 0)} no vídeo final · trecho de {mmss(t.fim - t.inicio)}
                       </span>
-                    </span>
+                    </span>}
                     {/* 1.7.7: "Só juntar os vídeos" muda a ordem aqui também */}
                     {juntar && <span className="flex shrink-0">
                       <BotaoIcone icone={ChevronUp} rotulo={`Cena ${k + 1}: mais cedo`} disabled={i === 0} onClick={() => mudar((x) => { x.trechos.splice(i - 1, 0, ...x.trechos.splice(i, 1)) })} />
@@ -358,10 +359,10 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarSeguro, 
                   </div>
                 ))}
               </div>
-              <button className="flex items-center gap-1.5 px-3.5 py-2 text-[13px] text-primario-claro hover:underline"
+              {!juntar && <button className="flex items-center gap-1.5 px-3.5 py-2 text-[13px] text-primario-claro hover:underline"
                 onClick={() => mudar((x) => { const u = cap.itens[cap.itens.length - 1]; const ult = x.trechos[u.i]; x.trechos.splice(u.i + 1, 0, { video: ult.video, inicio: ult.fim + 1, fim: ult.fim + 21, capitulo: cap.nome }) })}>
                 <Plus className="h-3.5 w-3.5" />Adicionar cena neste capítulo
-              </button>
+              </button>}
             </div>
           ))}
         </div>

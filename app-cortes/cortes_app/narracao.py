@@ -1952,6 +1952,8 @@ def ajustar(lote: str, mudancas: dict, cfg: dict) -> dict:
                 item["trechos_fala"] = [dict(t) for t in item.get("trechos") or []]
             era_juntar = item.get("tipo_video") == "juntar"
             item["tipo_video"] = est["tipo"]
+            if era_juntar and est["tipo"] != "juntar":
+                item["legendas"] = bool(cfg.get("legendas_edicao", True))
             if est["tipo"] in TIPOS_PROPRIO:
                 fala = [dict(t) for t in item["trechos_fala"]]
                 if tipo in ("conversa", "vlog") and not fala:
@@ -1962,8 +1964,6 @@ def ajustar(lote: str, mudancas: dict, cfg: dict) -> dict:
                 if est["tipo"] == "vlog":
                     item["placas_auto"] = bool(est.get("placas", True))
                 item["tirar_pausas"] = bool(cfg.get("tirar_pausas", True))
-                if era_juntar:
-                    item["legendas"] = bool(cfg.get("legendas_edicao", True))
                 if est["tipo"] == "juntar":
                     aplicar_juntar(item, dados.get("videos") or [])
                 item.pop("narracao", None)
@@ -1982,6 +1982,12 @@ def ajustar(lote: str, mudancas: dict, cfg: dict) -> dict:
                     item["duracao_estimada"] = p["duracao"]
             item["previa_estado"] = None if item.get("previa_estado") != "gerando" else item["previa_estado"]
             pipeline.gravar(lote, "plano.json", plano)
+    if tipo is not None:              # 1.7.7: "Analisar de novo" respeita o tipo escolhido na revisão
+        with config.trava(config.LOTES / lote / "lote.json"):
+            dados = pipeline.ler(lote, "lote.json", {}) or {}
+            if dados:
+                dados["opcoes"] = dict(dados.get("opcoes") or {}, tipo_video=est["tipo"])
+                pipeline.gravar(lote, "lote.json", dados)
     gravar_estado(lote, est)
     if item is not None and item.get("destino") in ("curto", "os_dois"):   # 1.6.1: a versão curta acompanha
         from . import versao_curta

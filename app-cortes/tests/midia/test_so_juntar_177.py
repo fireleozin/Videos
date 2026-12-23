@@ -116,3 +116,14 @@ def test_palavrao_continua_com_bipe(lote, monkeypatch):
     cfg["bipe_palavrao"] = True
     pipeline._analisar_edicao(lid, dados, videos, cfg, "")
     assert any(o["acao"] == "bipar" for o in _plano(lid)["ocultar"])
+
+
+def test_analisar_de_novo_respeita_o_tipo_escolhido_na_revisao(lote):
+    lid, dados, videos, cfg = lote(["red", "green"], [9.0, 8.0], {})
+    pipeline.gravar(lid, "plano.json", {"modo": "edicao", "edicao": {"id": "E1", "trechos": [], "titulos": [], "titulo": "", "legendas": True}})
+    narracao.ajustar(lid, {"tipo": "juntar"}, cfg)
+    pipeline._analisar_edicao(lid, pipeline.ler(lid, "lote.json"), videos, cfg, "")
+    e = _plano(lid)
+    assert e["tipo_video"] == "juntar" and round(e["trechos"][0]["fim"]) == 9
+    narracao.ajustar(lid, {"tipo": "conversa"}, cfg)              # as cenas pela imagem da análise permitem voltar
+    assert narracao.tipo_do_lote(pipeline.ler(lid, "lote.json")) == "conversa" and _plano(lid)["legendas"] is True
