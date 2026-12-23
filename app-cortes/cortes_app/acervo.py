@@ -15,7 +15,7 @@ from urllib.parse import quote
 
 from . import config
 
-_trava = threading.Lock()
+TRAVA = threading.RLock()           # também da limpeza: guardar e apagar nunca se cruzam
 _textos: dict = {}            # arquivo json do lote -> ((mtime, tamanho), textos dentro dele)
 _ocupado: dict = {"t": 0.0, "r": None}
 
@@ -45,21 +45,50 @@ def _arq_guardados() -> Path:
     return config.DADOS / "guardados.json"
 
 
+def _ler_guardados(arq: Path) -> set:
+    d = json.loads(arq.read_text(encoding="utf-8"))
+    if not isinstance(d, list):
+        raise ValueError("lista de guardados inválida")
+    return {x for x in d if isinstance(x, str)}
+
+
 def guardados() -> set:
+    """Os itens guardados. Arquivo estragado (queda de energia): vale a cópia de antes. Sem nenhuma das duas, levanta ValueError/OSError
+    e quem apaga não apaga nada."""
+    arq = _arq_guardados()
+    if not arq.exists() and not arq.with_suffix(".bak").exists():
+        return set()
     try:
-        d = json.loads(_arq_guardados().read_text(encoding="utf-8"))
-        return {x for x in d if isinstance(x, str)} if isinstance(d, list) else set()
-    except FileNotFoundError:
+        return _ler_guardados(arq)
+    except (OSError, ValueError):
+        return _ler_guardados(arq.with_suffix(".bak"))
+
+
+def _gravar_guardados(g: set) -> None:
+    texto = json.dumps(sorted(g), ensure_ascii=False)
+    config.gravar_atomico(_arq_guardados(), texto)
+    config.gravar_atomico(_arq_guardados().with_suffix(".bak"), texto)
+
+
+def _guardados_ou_nada() -> set:
+    try:
+        return guardados()
+    except (OSError, ValueError):
         return set()
 
 
 def guardar(chave: str, ligado: bool) -> None:
-    if not chave.startswith("download:") or not any(i["id"] == chave for i in listar()["itens"]):
+    from . import servidor
+    tipo, _, did = chave.partition(":")
+    d = next((d for d in servidor._downloads_lista() if d["id"] == did and d.get("estado") == "pronto"), None) if tipo == "download" else None
+    if not d or d.get("pasta"):
         raise KeyError(chave)
-    with _trava:
-        g = guardados()
+    with TRAVA:
+        if not any(p.is_file() for p in (config.DADOS / "downloads" / did).rglob("*")):
+            raise KeyError(chave)               # a limpeza levou neste instante
+        g = _guardados_ou_nada()
         (g.add if ligado else g.discard)(chave)
-        config.gravar_atomico(_arq_guardados(), json.dumps(sorted(g), ensure_ascii=False))
+        _gravar_guardados(g)
 
 
 # ---------------------------------------------------------------- quem usa
@@ -75,48 +104,61 @@ def _colher(x, out: set) -> None:
             _colher(v, out)
 
 
-def _textos_do_lote(pasta: Path) -> set:
-    """Todos os textos dos arquivos do lote que dizem o que ele usa (caminhos dos vídeos, da narração, ids de música e de efeito)."""
+def _ler_textos(arq: Path) -> set:
+    for n in range(4):                   # antivírus ou o próprio render segurando o arquivo por um instante
+        try:
+            bruto = arq.read_text(encoding="utf-8")
+            break
+        except OSError:
+            if n == 3:
+                raise
+            time.sleep(0.15)
+    achados: set = set()
+    try:
+        _colher(json.loads(bruto), achados)
+    except ValueError:                   # arquivo estragado: ainda dá para achar os caminhos escritos nele
+        for x in re.findall(r'"((?:[^"\\]|\\.)*)"', bruto):
+            try:
+                _colher(json.loads(f'"{x}"'), achados)
+            except ValueError:
+                continue
+    return achados
+
+
+def _textos_do_lote(pasta: Path) -> set | None:
+    """Todos os textos dos arquivos do lote que dizem o que ele usa (caminhos dos vídeos, da narração, ids de música e de efeito).
+    None: não deu para ler agora (quem apaga tem de recusar)."""
     out: set = set()
     for nome in ("lote.json", "plano.json", "narracao.json", "voz_ia.json"):
         arq = pasta / nome
+        if not arq.exists():
+            continue
         try:
             st = arq.stat()
+            chave = (st.st_mtime_ns, st.st_size)
+            guardado = _textos.get(str(arq))
+            if not guardado or guardado[0] != chave:
+                guardado = _textos[str(arq)] = (chave, _ler_textos(arq))
         except OSError:
-            _textos.pop(str(arq), None)
-            continue
-        chave = (st.st_mtime_ns, st.st_size)
-        guardado = _textos.get(str(arq))
-        if not guardado or guardado[0] != chave:
-            achados: set = set()
-            try:
-                _colher(json.loads(arq.read_text(encoding="utf-8")), achados)
-            except (OSError, ValueError):
-                pass
-            guardado = _textos[str(arq)] = (chave, achados)
+            return None
         out |= guardado[1]
     return out
 
 
-def _lotes() -> list:
-    """[{id, nome, textos, livre}]: livre = pronto e fora da fila (perder o original só impede gerar de novo)."""
-    from . import fila, pipeline
-    out = []
-    for lj in sorted(config.LOTES.glob("*/lote.json")) if config.LOTES.exists() else []:
-        lote = lj.parent.name
-        dados = pipeline.ler(lote, "lote.json", {}) or {}
-        try:
-            na_fila = fila.item(lote) is not None
-        except Exception:  # noqa: BLE001
-            na_fila = False
-        out.append({"id": lote, "nome": str(dados.get("nome") or lote), "textos": _textos_do_lote(lj.parent),
-                    "livre": pipeline.status_real(lote).get("etapa") == "pronto" and not na_fila})
-    return out
+def _lotes(cfg: dict) -> list:
+    """[{id, nome, textos, livre, vence_em}] pela regra da limpeza. livre = já gerado e parado: perder o original só impede gerar de novo."""
+    from . import limpeza
+    return [{"id": x["id"], "nome": str(x["dados"].get("nome") or x["id"]), "textos": _textos_do_lote(x["pasta"]),
+             "livre": x["vence_em"] is not None, "vence_em": x["vence_em"]} for x in limpeza.lotes_e_usos(cfg)]
+
+
+def _usam(lotes: list, marcas) -> list:
+    ms = {os.path.normcase(str(m)) for m in marcas if m}
+    return [x for x in lotes if x["textos"] and ms & x["textos"]]
 
 
 def _quem_usa(lotes: list, marcas) -> list:
-    ms = {os.path.normcase(str(m)) for m in marcas if m}
-    return [{"id": x["id"], "nome": x["nome"], "livre": x["livre"]} for x in lotes if ms & x["textos"]]
+    return [{"id": x["id"], "nome": x["nome"], "livre": x["livre"]} for x in _usam(lotes, marcas)]
 
 
 # ---------------------------------------------------------------- a lista
@@ -141,38 +183,40 @@ _PLATAFORMA = {"youtube": "YouTube", "tiktok": "TikTok", "instagram": "Instagram
 
 def _downloads(lotes: list, cfg: dict) -> list:
     from . import servidor
-    out, g, dias = [], guardados(), float(cfg.get("limpeza_dias", 3))
+    out, g, dias = [], _guardados_ou_nada(), float(cfg.get("limpeza_dias", 3))
     for d in servidor._downloads_lista():
-        arqs = [Path(a) for a in d.get("arquivos") or [d.get("arquivo")] if a and Path(a).is_file()]
+        arqs = [Path(a) for a in dict.fromkeys([*(d.get("arquivos") or [d.get("arquivo")]), *(d.get("audios") or [])]) if a and Path(a).is_file()]
         if d.get("estado") != "pronto" or not arqs:
             continue
-        chave = f"download:{d['id']}"
-        usos = _quem_usa(lotes, arqs)
-        do_app = not d.get("pasta")
+        chave, do_app = f"download:{d['id']}", not d.get("pasta")
+        pasta = config.DADOS / "downloads" / str(d["id"])
+        # apagar leva a pasta inteira do download: conta (e procura quem usa) tudo que está nela
+        todos = [p for p in pasta.rglob("*") if p.is_file()] if do_app else arqs
+        usam = _usam(lotes, [*arqs, *todos])
         some = None
-        if do_app and cfg.get("limpeza_ativa", True) and chave not in g and not usos:
+        if do_app and cfg.get("limpeza_ativa", True) and chave not in g and all(x["livre"] for x in usam):
             try:
-                some = max(0, int((arqs[0].parent.stat().st_mtime + dias * 86400 - time.time()) // 86400))
+                falta = (max(x["vence_em"] for x in usam) if usam else pasta.stat().st_mtime + dias * 86400) - time.time()
+                some = 0 if falta < 86400 else max(1, round(falta / 86400))
             except OSError:
                 pass
         audio = bool(d.get("audio"))
-        ver = _ver(arqs[0])
         out.append(_item(chave, "audio" if audio else "video", d.get("titulo"), _PLATAFORMA.get(d.get("plataforma"), "Link"),
-                         sum(_tamanho(a) for a in arqs), d.get("criado"), "audio" if audio and ver else ver, duracao=d.get("duracao"),
-                         n=len(arqs), miniatura_url=None if audio else d.get("miniatura_url"), usado_em=usos, some_em_dias=some,
-                         guardado=(chave in g) if do_app else None, acao="apagar" if do_app else "tirar"))
+                         sum(_tamanho(a) for a in todos), d.get("criado"), _ver(arqs[0]), duracao=d.get("duracao"),
+                         n=len(arqs), miniatura_url=None if audio else d.get("miniatura_url"), usado_em=_quem_usa(usam, [*arqs, *todos]),
+                         some_em_dias=some, guardado=(chave in g) if do_app else None, acao="apagar" if do_app else "tirar"))
     return out
 
 
-def _musicas(lotes: list) -> list:
+def _musicas(lotes: list, cfg: dict) -> list:
     from . import musica_yt
-    out = []
+    out, padrao = [], os.path.normcase(str(cfg.get("musica_arquivo") or ""))
     for f in musica_yt.listar():
         arq = Path(f.get("arquivo") or "")
         if arq.name and arq.is_file():
             yt = str(f["id"]).startswith("yt_")
             out.append(_item(f"musica:{f['id']}", "audio", f.get("titulo"), "Música do YouTube" if yt else "Música livre", _tamanho(arq),
-                             f.get("criado"), _ver(arq, True), duracao=f.get("duracao"), usado_em=_quem_usa(lotes, [f["id"], arq])))
+                             f.get("criado"), _ver(arq, True), duracao=f.get("duracao"), usado_em=_quem_usa(lotes, [f["id"], arq]), padrao=os.path.normcase(str(arq)) == padrao))
     for arq in musica_yt.pasta("audios").glob("*.mp3"):
         if ".parcial" not in arq.name:
             out.append(_item(f"extraido:{arq.name}", "audio", arq.stem.replace("_", " "), "Tirado de um vídeo", _tamanho(arq), arq.stat().st_mtime,
@@ -182,11 +226,12 @@ def _musicas(lotes: list) -> list:
 
 def _memes() -> list:
     from . import memes
-    out = []
+    out, est = [], memes._ler_estado()           # o estado é lido uma vez só (com centenas de memes, reler a cada um demorava)
     for m in memes.biblioteca()["memes"]:
-        arq = memes.caminho_arquivo(m["id"]) if m["baixado"] else None
+        b = memes._base(m["id"], est) if m["baixado"] else None
+        arq = memes._arquivo(b) if b else None
         if arq:
-            orig = memes.caminho_arquivo(m["id"], original=True) if m["proprio"] else None
+            orig = memes._original(b) if m["proprio"] else None
             out.append(_item(f"meme:{m['id']}", "meme", m["nome"], "Meme seu" if m["proprio"] else "Lista do app",
                              _tamanho(arq) + (_tamanho(orig) if orig else 0), m.get("baixado_em") or arq.stat().st_mtime, _ver(arq), duracao=m.get("duracao")))
     return out
@@ -194,9 +239,11 @@ def _memes() -> list:
 
 def _efeitos(lotes: list) -> list:
     from . import efeitos_prontos
+    with efeitos_prontos._trava:
+        est = efeitos_prontos._ler_estado()["itens"]
     out = []
     for e in efeitos_prontos.itens():
-        arq = efeitos_prontos.caminho_arquivo(e["id"]) if e["baixado"] else None
+        arq = efeitos_prontos._arquivo(est.get(e["id"], {})) if e["baixado"] else None
         if arq:
             out.append(_item(f"efeito:{e['id']}", "efeito", e["nome"], "Pacote importado" if e["proprio"] else "Lista do app", _tamanho(arq),
                              arq.stat().st_mtime, _ver(arq), duracao=e.get("duracao"), usado_em=_quem_usa(lotes, [e["id"]])))
@@ -233,9 +280,9 @@ def _vozes(lotes: list) -> list:
 def listar() -> dict:
     """{itens, falhas}: um tipo que não abre não esconde os outros."""
     cfg = config.carregar()
-    lotes = _lotes()
+    lotes = _lotes(cfg)
     itens, falhas = [], []
-    for nome, f in (("vídeos e áudios baixados", lambda: _downloads(lotes, cfg)), ("músicas", lambda: _musicas(lotes)), ("memes", _memes),
+    for nome, f in (("vídeos e áudios baixados", lambda: _downloads(lotes, cfg)), ("músicas", lambda: _musicas(lotes, cfg)), ("memes", _memes),
                     ("efeitos", lambda: _efeitos(lotes)), ("vozes", lambda: _vozes(lotes))):
         try:
             itens += f()
@@ -243,7 +290,11 @@ def listar() -> dict:
             print(f"biblioteca, {nome}: {type(e).__name__}: {e}", flush=True)
             falhas.append(nome)
     itens.sort(key=lambda i: -i["tamanho"])
-    return {"itens": itens, "falhas": falhas, "limpeza_dias": float(cfg.get("limpeza_dias", 3)) if cfg.get("limpeza_ativa", True) else None}
+    try:
+        guardados()
+    except (OSError, ValueError):
+        falhas.append("lista do que você guardou (clique em Guardar de novo no que quiser manter)")
+    return {"itens": itens, "falhas": falhas, "lotes_ilegiveis": [x["nome"] for x in lotes if x["textos"] is None], "limpeza_dias": float(cfg.get("limpeza_dias", 3)) if cfg.get("limpeza_ativa", True) else None}
 
 
 # ---------------------------------------------------------------- um item
@@ -280,29 +331,36 @@ def caminho(chave: str) -> Path:
 
 def apagar(chave: str) -> dict:
     """Apaga do PC (ou tira da lista, se o arquivo está na pasta da pessoa). Lote que ainda vai usar o arquivo impede."""
-    i = next((i for i in listar()["itens"] if i["id"] == chave), None)
+    with TRAVA:
+        return _apagar(chave)
+
+
+def _apagar(chave: str) -> dict:
+    lista = listar()
+    i = next((i for i in lista["itens"] if i["id"] == chave), None)
     if not i:
         raise KeyError(chave)
+    so_lista = i["acao"] == "tirar"
     presos = [u["nome"] for u in i["usado_em"] if not u["livre"]]
-    if presos and i["acao"] == "apagar":
+    if presos and not so_lista:
         raise NaoPode(f"O lote “{presos[0]}” ainda usa este arquivo e não foi gerado. Gere ou apague o lote antes.")
+    if lista["lotes_ilegiveis"] and not so_lista:
+        raise NaoPode(f"Não consegui conferir agora se o lote “{lista['lotes_ilegiveis'][0]}” usa este arquivo. Tente de novo em instantes.")
     tipo, _, x = chave.partition(":")
     aviso = None
     if tipo == "download":
-        aviso = _apagar_download(x, i["acao"] == "tirar")
+        _apagar_download(x, so_lista)
     elif tipo == "musica":
         from . import musica_yt
+        _conferir_solto(caminho(chave))
         musica_yt.apagar(x)
     elif tipo in ("extraido", "fala"):
-        try:
-            caminho(chave).unlink()
-        except PermissionError:
-            raise NaoPode("O arquivo está aberto (tocando na tela ou em outro programa). Pare e tente de novo.") from None
+        p = caminho(chave)
+        _conferir_solto(p)
+        p.unlink()
     elif tipo == "meme":
         from . import memes
-        arq = memes.caminho_arquivo(x)
-        if arq:
-            _conferir_solto(arq)
+        _conferir_solto(caminho(chave))
         memes.apagar(x) if i["origem"] == "Meme seu" else memes.apagar_arquivo(x)
     elif tipo == "efeito":
         from . import efeitos_prontos
@@ -310,19 +368,32 @@ def apagar(chave: str) -> dict:
         efeitos_prontos.apagar(x)
     elif tipo == "voz":
         from . import voz_clone
+        pasta = voz_clone._perfis() / x
+        for a in [p for p in pasta.rglob("*") if p.is_file()]:
+            _conferir_solto(a)                 # antes de tudo: a cópia na ElevenLabs sai primeiro e não volta
         aviso = voz_clone.apagar_perfil(x).get("aviso")
+        if any(p.is_file() for p in pasta.rglob("*")):
+            raise NaoPode(f"A voz saiu da lista, mas a gravação continua no PC, aberta em outro programa. Feche e apague a pasta {pasta}.")
     _ocupado["t"] = 0.0
-    return {"ok": True, "liberado": 0 if i["acao"] == "tirar" else i["tamanho"], "aviso": aviso}
+    return {"ok": True, "liberado": 0 if so_lista else i["tamanho"], "aviso": aviso}
+
+
+def _solto(p: Path) -> bool:
+    try:
+        os.rename(p, p)                        # no Windows, arquivo aberto não deixa
+        return True
+    except OSError:
+        return False
 
 
 def _conferir_solto(p: Path) -> None:
-    """No Windows, arquivo aberto não sai: descobre ANTES de tirar da lista (senão o item some e o arquivo fica)."""
-    if os.name != "nt":
-        return
-    try:
-        os.rename(p, p)
-    except OSError:
-        raise NaoPode("O arquivo está aberto (tocando na tela ou em outro programa). Pare e tente de novo.") from None
+    """No Windows, arquivo aberto não sai: descobre ANTES de tirar da lista (senão o item some e o arquivo fica). O tocador da tela acabou
+    de parar: espera um pouco ele soltar."""
+    for _ in range(8):
+        if _solto(p):
+            return
+        time.sleep(0.25)
+    raise NaoPode("O arquivo está aberto (tocando na tela ou em outro programa). Pare e tente de novo.")
 
 
 def _apagar_download(did: str, so_lista: bool) -> None:
@@ -341,10 +412,10 @@ def _apagar_download(did: str, so_lista: bool) -> None:
         servidor._dl_carregar()
         servidor._dl_estado.pop(did, None)
         servidor._dl_salvar()
-    with _trava:
-        g = guardados()
+    with TRAVA:
+        g = _guardados_ou_nada()
         if f"download:{did}" in g:
-            config.gravar_atomico(_arq_guardados(), json.dumps(sorted(g - {f"download:{did}"}), ensure_ascii=False))
+            _gravar_guardados(g - {f"download:{did}"})
 
 
 # ---------------------------------------------------------------- o que mais ocupa

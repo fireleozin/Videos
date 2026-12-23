@@ -1,7 +1,7 @@
 // Aba Biblioteca (1.8.0): o que está guardado no PC, quanto pesa e o que dá para apagar. Usar, aprovar e baixar continuam nas telas próprias.
-import { useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
-import { AudioLines, FolderOpen, HardDrive, Laugh, Library, Mic, Pin, PinOff, Play, Search, Sparkles, Trash2, Video as IconeVideo } from 'lucide-react'
+import { useMemo, useRef, useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { AudioLines, FolderOpen, HardDrive, Laugh, Library, Mic, Pin, Play, Search, Sparkles, Trash2, Video as IconeVideo } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { apiAcervo } from '../api/acervo'
 import type { ItemAcervo, TipoAcervo } from '../api/acervo'
@@ -11,7 +11,7 @@ import { BarraTocador, BotaoTocar, pararAudio, usePararAoSair } from '../compone
 import { useToast } from '../components/Toast'
 import { Aviso, Botao, BotaoIcone, Cartao, ErroCarregar, Esqueleto, Ficha, Modal, Pagina, Selecao, Selo, Vazio, useConfirmar } from '../components/ui'
 import { useApp } from '../lib/contexto'
-import { bytes, cx, mmss, plural, relativo } from '../lib/formato'
+import { bytes, mmss, plural, relativo } from '../lib/formato'
 import { useDados } from '../lib/hooks'
 
 const TIPOS: { id: TipoAcervo; nome: string; icone: LucideIcon }[] = [
@@ -28,15 +28,20 @@ type Ordem = keyof typeof ORDENS
 const simples = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const soma = (l: ItemAcervo[]) => l.reduce((t, i) => t + i.tamanho, 0)
 
+/** Uso e prazo são coisas diferentes e aparecem juntos: "usado" não quer dizer protegido (depois de gerado, o original sai na limpeza). */
 function Situacao({ i }: { i: ItemAcervo }) {
-  if (i.usado_em.length) return <Selo cor={i.usado_em.some((u) => !u.livre) ? 'amarelo' : 'cinza'} titulo={i.usado_em.map((u) => u.nome).join('\n')}>{`Usado em ${plural(i.usado_em.length, 'lote', 'lotes')}`}</Selo>
-  if (i.guardado) return <Selo cor="verde" titulo="A limpeza automática nunca apaga este">Guardado</Selo>
-  if (i.some_em_dias != null) {
-    return <Selo cor="amarelo" titulo="A limpeza automática apaga downloads sem uso. Para ficar com ele, clique em Guardar.">
-      {i.some_em_dias < 1 ? 'Some em menos de 1 dia' : `Some em ${plural(i.some_em_dias, 'dia', 'dias')}`}</Selo>
-  }
-  if (i.acao === 'tirar') return <Selo titulo="O app nunca apaga nada desta pasta">Na sua pasta</Selo>
-  return null
+  const u = i.usado_em
+  return (
+    <>
+      {u.length === 1 ? <Link to={`/lotes/${encodeURIComponent(u[0].id)}`} title={`Abrir o lote “${u[0].nome}”`} className="rounded hover:underline"><Selo>Usado em 1 lote</Selo></Link>
+        : u.length > 1 && <Selo titulo={u.map((x) => x.nome).join('\n')}>{`Usado em ${u.length} lotes`}</Selo>}
+      {i.padrao && <Selo titulo="Escolhida em Configurações como a música dos vídeos">Música padrão</Selo>}
+      {i.guardado && <Selo cor="verde" titulo="A limpeza automática nunca apaga este">Guardado</Selo>}
+      {i.some_em_dias != null && <Selo cor="amarelo" titulo="A limpeza automática vai apagar. Para ficar com ele, clique em Guardar.">
+        {i.some_em_dias < 1 ? 'Some em menos de 1 dia' : `Some em ${plural(i.some_em_dias, 'dia', 'dias')}`}</Selo>}
+      {i.acao === 'tirar' && <Selo titulo="O app nunca apaga nada desta pasta">Na sua pasta</Selo>}
+    </>
+  )
 }
 
 function Linha({ i, ocupado, aoVer, aoMostrar, aoGuardar, aoApagar }:
@@ -55,30 +60,28 @@ function Linha({ i, ocupado, aoVer, aoMostrar, aoGuardar, aoApagar }:
         {i.miniatura_url ? <Miniatura src={i.miniatura_url} className="h-full w-full" /> : <Icone className="h-5 w-5 text-texto3" aria-hidden />}
       </span>
       <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="truncate text-[14px] font-medium text-texto" title={i.nome}>{i.nome}</span>
-          <span className="shrink-0"><Situacao i={i} /></span>
-        </div>
-        <div className="num mt-0.5 flex flex-wrap items-center gap-x-2 text-[12px] text-texto3">
+        <div className="truncate text-[14px] font-medium text-texto" title={i.nome}>{i.nome}</div>
+        <div className="num mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-texto3">
           <span>{i.origem}</span>
           {i.n && i.n > 1 ? <span>{i.n} arquivos</span> : i.duracao ? <span>{mmss(i.duracao)}</span> : null}
           {i.criado && <span>{relativo(i.criado)}</span>}
+          <Situacao i={i} />
         </div>
       </div>
       <span className="num w-[72px] shrink-0 text-right text-[13px] font-medium text-texto">{bytes(i.tamanho)}</span>
       <span className="flex shrink-0 items-center">
         {i.guardado != null
-          ? <BotaoIcone icone={i.guardado ? PinOff : Pin} ativo={i.guardado} aria-pressed={i.guardado} rotulo={i.guardado ? `Deixar de guardar ${i.nome}` : `Guardar ${i.nome} (a limpeza não apaga)`} disabled={ocupado} onClick={aoGuardar} />
+          ? <BotaoIcone icone={Pin} ativo={i.guardado} className={i.guardado ? '[&_svg]:fill-current' : ''} aria-pressed={i.guardado} rotulo={i.guardado ? `Deixar de guardar ${i.nome}` : `Guardar ${i.nome} (a limpeza não apaga)`} aria-disabled={ocupado} onClick={() => !ocupado && aoGuardar()} />
           : <span className="w-8" />}
         <BotaoIcone icone={FolderOpen} rotulo={`Mostrar ${i.nome} na pasta`} onClick={aoMostrar} />
-        <BotaoIcone icone={Trash2} rotulo={i.acao === 'tirar' ? `Tirar ${i.nome} da lista` : `Apagar ${i.nome} do PC`} disabled={ocupado} onClick={aoApagar} />
+        <BotaoIcone icone={Trash2} rotulo={i.acao === 'tirar' ? `Tirar ${i.nome} da lista` : `Apagar ${i.nome} do PC`} data-lixeira aria-disabled={ocupado} onClick={() => !ocupado && aoApagar()} />
       </span>
     </li>
   )
 }
 
-function OQueOcupa() {
-  const { dados, erro } = useDados(apiAcervo.ocupacao)
+function OQueOcupa({ vez }: { /** muda quando algo é apagado: soma de novo */ vez: number }) {
+  const { dados, erro } = useDados(apiAcervo.ocupacao, [vez])
   if (erro) return null
   const maior = dados?.partes[0]?.tamanho || 1
   return (
@@ -113,10 +116,13 @@ export default function Biblioteca() {
   const [q, setQ] = useSearchParams()
   const tipo = TIPOS.find((t) => t.id === q.get('tipo'))?.id ?? null
   const mudarTipo = (t: TipoAcervo | null) => setQ((p) => { const n = new URLSearchParams(p); if (t) n.set('tipo', t); else n.delete('tipo'); return n }, { replace: true })
-  const { dados, erro, carregando, recarregar } = useDados(apiAcervo.listar)
+  const { dados, erro, carregando, recarregar, setDados } = useDados(apiAcervo.listar)
   const [busca, setBusca] = useState('')
   const [ordem, setOrdem] = useState<Ordem>('tamanho')
   const [ocupado, setOcupado] = useState<string | null>(null)
+  const [vez, setVez] = useState(0)
+  const lista = useRef<HTMLUListElement>(null)
+  const nav = useNavigate()
   const [vendo, setVendo] = useState<ItemAcervo | null>(null)
   const itens = useMemo(() => dados?.itens ?? [], [dados])
   const vista = useMemo(() => {
@@ -132,23 +138,33 @@ export default function Biblioteca() {
   }
   async function apagar(i: ItemAcervo) {
     const preso = i.usado_em.find((u) => !u.livre)
-    if (preso && i.acao === 'apagar') { toast.info(`O lote “${preso.nome}” ainda usa este arquivo e não foi gerado. Gere ou apague o lote antes.`); return }
+    if (preso && i.acao === 'apagar') {
+      if (await confirmar({ titulo: 'Um lote ainda precisa deste arquivo',
+        texto: `“${preso.nome}” ainda usa este arquivo e não foi gerado. Gere ou apague o lote antes de apagar o arquivo.`, confirmar: 'Abrir o lote' })) nav(`/lotes/${encodeURIComponent(preso.id)}`)
+      return
+    }
     const tirar = i.acao === 'tirar'
     if (!(await confirmar({
       titulo: tirar ? `Tirar “${i.nome}” da lista?` : `Apagar “${i.nome}” do PC?`,
       texto: tirar ? 'O arquivo está numa pasta sua e continua lá. Só sai desta lista.' : (
         <>
-          Libera {bytes(i.tamanho)}. Não dá para desfazer.
-          {i.usado_em.length > 0 && <span className="mt-2 block text-atencao">Usado em {i.usado_em.map((u) => `“${u.nome}”`).join(', ')}, que já foi gerado. Os vídeos prontos ficam; {i.tipo === 'video' ? 'o lote não poderá ser gerado de novo' : 'se gerar de novo, sai sem ele'}.</span>}
+          Libera {bytes(i.tamanho)}{i.n && i.n > 1 ? ` (${i.n} arquivos)` : ''}. Não dá para desfazer.
+          {i.usado_em.length > 0 && <span className="mt-2 block text-atencao">Usado em {i.usado_em.map((u) => `“${u.nome}”`).join(', ')}, que já foi gerado. Os vídeos prontos ficam; {i.id.startsWith('download:') ? 'o lote não poderá ser gerado de novo' : 'se gerar de novo, sai sem ele'}.</span>}
           {i.id.startsWith('voz:') && <span className="mt-2 block text-atencao">Para ter esta voz de novo, será preciso gravar outra vez.{i.nuvem ? ' A cópia na ElevenLabs também é apagada, se a sua chave estiver no app.' : ''} As falas já geradas ficam.</span>}
+          {i.padrao && <span className="mt-2 block text-atencao">É a música padrão dos seus vídeos: os próximos saem sem música até você escolher outra em Configurações.</span>}
           {i.tipo === 'meme' && <span className="mt-2 block">Os vídeos já feitos não mudam.</span>}
         </>
       ),
       confirmar: tirar ? 'Tirar da lista' : 'Apagar', perigo: !tirar,
     }))) return
     pararAudio()          // no Windows, arquivo tocando não pode ser apagado
+    const pos = vista.findIndex((x) => x.id === i.id)
     await fazer(i, async () => {
       const r = await apiAcervo.apagar(i.id)
+      setDados((d) => d && { ...d, itens: d.itens.filter((x) => x.id !== i.id) })
+      setVez((n) => n + 1)
+      // teclado: continua no item seguinte, em vez de voltar para o topo da página
+      setTimeout(() => { const b = lista.current?.querySelectorAll<HTMLButtonElement>('[data-lixeira]'); b?.[Math.min(pos, b.length - 1)]?.focus() }, 60)
       toast.ok(tirar ? 'Saiu da lista. O arquivo continua na sua pasta.' : `${bytes(r.liberado)} liberados.`)
       if (r.aviso) toast.info(r.aviso)
       atualizarSistema()
@@ -186,10 +202,13 @@ export default function Biblioteca() {
                   : <Vazio icone={Library} titulo="Nada guardado ainda" texto="O que você baixar em Baixar mídia, Música, Memes e Efeitos, e as vozes que criar, aparece aqui." acao={<Link to="/baixar" className="text-[14px] text-primario-claro hover:underline">Ir para Baixar mídia</Link>} />
               ) : (
                 <Cartao className="overflow-hidden p-0">
-                  <ul className={cx('divide-y divide-linha')}>
+                  <ul ref={lista} className="divide-y divide-linha">
                     {vista.map((i) => <Linha key={i.id} i={i} ocupado={ocupado === i.id} aoVer={() => { pararAudio(); setVendo(i) }}
                       aoMostrar={() => { apiAcervo.mostrar(i.id).catch((e) => { toast.erro(e); recarregar() }) }}
-                      aoGuardar={() => fazer(i, async () => { await apiAcervo.guardar(i.id, !i.guardado) })} aoApagar={() => apagar(i)} />)}
+                      aoGuardar={() => fazer(i, async () => {
+                        await apiAcervo.guardar(i.id, !i.guardado)
+                        setDados((d) => d && { ...d, itens: d.itens.map((x) => (x.id === i.id ? { ...x, guardado: !i.guardado, some_em_dias: null } : x)) })
+                      })} aoApagar={() => apagar(i)} />)}
                   </ul>
                 </Cartao>
               )}
@@ -197,12 +216,12 @@ export default function Biblioteca() {
           )}
         </div>
         <aside className="space-y-4">
-          <OQueOcupa />
+          <OQueOcupa vez={vez} />
           <Cartao className="p-4">
             <h2 className="text-[15px] font-semibold text-texto">O que some sozinho</h2>
             <p className="mt-1 text-[13px] leading-5 text-texto2">
               {dados?.limpeza_dias == null ? 'A limpeza automática está desligada: nada some sozinho.'
-                : <>Vídeos e áudios de Baixar mídia que nenhum lote usa somem depois de {plural(dados.limpeza_dias, 'dia', 'dias')}. Clique em <b className="font-medium text-texto">Guardar</b> (<Pin className="inline h-3 w-3" aria-label="alfinete" />) para ficar com um. Músicas, memes, efeitos e vozes nunca somem.</>}
+                : <>O que você traz por Baixar mídia some {plural(dados.limpeza_dias, 'dia', 'dias')} depois, se nenhum lote usa, ou {plural(dados.limpeza_dias, 'dia', 'dias')} depois de o lote ser gerado. Clique em <b className="font-medium text-texto">Guardar</b> (<Pin className="inline h-3 w-3" aria-label="alfinete" />) para ficar com um. Músicas, memes, efeitos e vozes nunca somem.</>}
             </p>
             <p className="mt-2 text-[13px]"><Link to="/cortes" className="text-primario-claro hover:underline">Os vídeos prontos ficam em Meus cortes</Link></p>
           </Cartao>

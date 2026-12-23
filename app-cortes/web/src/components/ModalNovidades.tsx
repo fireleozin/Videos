@@ -13,7 +13,7 @@ import { cx } from '../lib/formato'
 import { IconeAntigo, IconeDestaq, LogoDestaq, SLOGAN } from './LogoDestaq'
 
 /** Versões com novidades, em ordem. A janela abre sozinha quando o app passa para uma versão mais nova que a última vista. */
-export const VERSOES_NOVIDADES = ['1.4.0', '1.4.1', '1.5.0', '1.6.0', '1.6.1', '1.6.2', '1.6.3', '1.7.0', '1.7.1', '1.7.2', '1.7.3', '1.7.4', '1.7.5', '1.7.6', '1.7.7', '1.7.8', '1.7.9'] as const
+export const VERSOES_NOVIDADES = ['1.4.0', '1.4.1', '1.5.0', '1.6.0', '1.6.1', '1.6.2', '1.6.3', '1.7.0', '1.7.1', '1.7.2', '1.7.3', '1.7.4', '1.7.5', '1.7.6', '1.7.7', '1.7.8', '1.7.9', '1.8.0'] as const
 type VersaoNovidade = (typeof VERSOES_NOVIDADES)[number]
 /** A versão mais nova com novidades. */
 export const VERSAO_NOVIDADES: VersaoNovidade = VERSOES_NOVIDADES[VERSOES_NOVIDADES.length - 1]
@@ -79,6 +79,13 @@ const DESTAQUES: Novidade[] = [
 const VERSAO_NOME_NOVO: VersaoNovidade = '1.7.0'
 
 export const NOVIDADES: Novidade[] = [
+  // 1.8.0 — Biblioteca
+  { versao: '1.8.0', icone: HardDriveDownload, titulo: 'Biblioteca: tudo num lugar só', onde: '/biblioteca',
+    texto: 'Vídeos e áudios baixados, músicas, memes, efeitos e vozes, do maior para o menor. Ouça, veja, mostre na pasta ou apague.' },
+  { versao: '1.8.0', icone: Pin, titulo: 'Guardar', onde: '/biblioteca',
+    texto: 'Cada item avisa se um lote usa e em quantos dias some. Clique no alfinete e a limpeza automática nunca apaga.' },
+  { versao: '1.8.0', icone: Power, titulo: 'Fechar fecha de verdade',
+    texto: 'O botão “Fechar” e o “Sair” perto do relógio agora fecham a janela junto com o app.' },
   // 1.7.9 — qualidades de verdade
   { versao: '1.7.9', icone: SlidersHorizontal, titulo: 'As qualidades que o vídeo tem', onde: '/baixar',
     texto: 'Cole o link e veja as qualidades daquele vídeo, com o tamanho aproximado. O 4K agora vem em 4K, e o vídeo em pé vem na qualidade pedida.' },

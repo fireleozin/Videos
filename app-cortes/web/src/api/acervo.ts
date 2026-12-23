@@ -24,6 +24,8 @@ export interface ItemAcervo {
   acao: 'apagar' | 'tirar'
   /** download com vários arquivos */
   n?: number
+  /** é a música padrão dos vídeos (Configurações) */
+  padrao?: boolean
   /** a voz também está na ElevenLabs */
   nuvem?: boolean
 }
@@ -39,7 +41,7 @@ let itens: ItemAcervo[] = [
   it('download:2', 'video', 'Viagem de sábado, GoPro', 'Google Drive', 8900, 0.1, { n: 25, guardado: false, usado_em: [{ id: 'l1', nome: 'Vlog: um dia inteiro', livre: false }] }),
   it('download:3', 'audio', 'Podcast sobre investimentos', 'YouTube', 58, 0.4, { duracao: 2400, some_em_dias: 0, guardado: false }),
   it('download:4', 'video', 'Bebê reborn no mercado (versão do TikTok)', 'TikTok', 46, 5, { acao: 'tirar' }),
-  it('musica:yt_a', 'audio', 'Funk instrumental', 'Música do YouTube', 3.4, 9, { usado_em: [{ id: 'l2', nome: 'Bebê reborn', livre: true }] }),
+  it('musica:yt_a', 'audio', 'Funk instrumental', 'Música do YouTube', 3.4, 9, { padrao: true, usado_em: [{ id: 'l2', nome: 'Bebê reborn', livre: true }] }),
   it('musica:l', 'audio', 'Lofi Estrada', 'Música livre', 3.1, 20),
   it('meme:1', 'meme', 'Susto do gato', 'Lista do app', 1.2, 12, { ver: 'video', duracao: 2 }),
   it('meme:2', 'meme', 'Cara de deboche', 'Meme seu', 0.4, 2, { ver: 'imagem', duracao: null }),

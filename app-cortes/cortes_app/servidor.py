@@ -1492,6 +1492,10 @@ def _downloads_lista() -> list:
         _dl_carregar()
         for d in _dl_estado.values():   # arquivo apagado pela limpeza (ou pela usuária)
             if d.get("estado") == "pronto" and d.get("arquivo") and not Path(d["arquivo"]).exists():
+                resta = next((a for a in d.get("arquivos") or [] if Path(a).exists()), None)
+                if resta:                # 1.8.0: vieram vários e só alguns saíram
+                    d["arquivo"] = resta
+                    continue
                 d.update(estado="erro", erro="O arquivo foi apagado para liberar espaço.", arquivo=None,
                          miniatura_url=None)
         return sorted(_dl_estado.values(), key=lambda d: -d["criado"])
