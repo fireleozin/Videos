@@ -167,9 +167,9 @@ def test_abertura_chama_a_troca_sem_atrasar_a_janela():
 
 # ---------------------------------------------------------------- textos e o que fica igual de propósito
 def test_textos_visiveis_com_o_nome_novo():
-    from cortes_app import inicio
+    from cortes_app import bandeja, inicio
     import inspect
-    src = inspect.getsource(inicio)
+    src = inspect.getsource(inicio) + inspect.getsource(bandeja)
     assert 'pystray.MenuItem("Abrir o Destaq"' in src
     assert 'titulo: str = "Destaq"' in src
     assert '"destaq.png"' in src
