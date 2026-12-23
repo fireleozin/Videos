@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AlertTriangle, AudioLines, Clapperboard, ClipboardPaste, FolderOpen, HardDrive, Download as IconeDownload, Film, Layers, Link2, Loader2, Scissors, ShieldAlert, Trash2, Wand2, X } from 'lucide-react'
 import { api } from '../api/client'
-import type { Download, NovoDownload } from '../api/types'
+import type { ConsultaLink, Download, FormatoBaixar } from '../api/types'
 import { useTrilha } from '../components/Layout'
 import { Miniatura } from '../components/Midia'
 import { BarraTocador, BotaoTocar, usePararAoSair } from '../components/Musica'
@@ -28,6 +28,8 @@ export function paraOEstudio(d: Download): { arquivos: string[]; pasta?: string 
   return { arquivos, pasta: pastas.size === 1 && arquivos.length ? pastaDe(arquivos[0]) : undefined }
 }
 
+const rotuloQualidade = (q: string) => (q === '2160p' ? '4K (2160p)' : q === '1080p' ? '1080p (recomendado)' : q)
+
 export default function Baixar() {
   useTrilha([{ rotulo: 'Criar' }, { rotulo: 'Baixar mídia' }])
   usePararAoSair()
@@ -35,8 +37,11 @@ export default function Baixar() {
   const toast = useToast()
   const { atualizarAtividade } = useApp()
   const [url, setUrl] = useState('')
-  const [qualidade, setQualidade] = useState<NovoDownload['qualidade']>('1080p')
-  const [formato, setFormato] = useState<'mp4' | 'mp3'>('mp4')
+  const [qualidade, setQualidade] = useState('1080p')
+  const [formato, setFormato] = useState<'video' | 'audio'>('video')
+  const [tipoAudio, setTipoAudio] = useState<Exclude<FormatoBaixar, 'mp4'>>('mp3')
+  /** 1.7.9: as qualidades que ESTE link tem; undefined = ainda vendo */
+  const [consulta, setConsulta] = useState<{ url: string; r?: ConsultaLink } | null>(null)
   const [enviando, setEnviando] = useState<'nada' | 'cortes' | 'edicao' | null>(null)
   const [acao, setAcao] = useState<'nada' | 'cortes' | 'edicao'>('nada')
   const { dados, carregando, setDados, recarregar } = useDados(api.downloads, [],
@@ -49,7 +54,24 @@ export default function Baixar() {
   }, [])
   const plataforma = detectarPlataforma(url)
   // o Drive entrega o arquivo como está lá: não há o que converter
-  const mp3 = formato === 'mp3' && plataforma !== 'drive'
+  const som = formato === 'audio' && plataforma !== 'drive'
+  const link = url.trim()
+  useEffect(() => {
+    if (!plataforma || plataforma === 'drive') { setConsulta(null); return }
+    let vivo = true
+    const t = setTimeout(() => {
+      setConsulta({ url: link })
+      const usar = (r: ConsultaLink) => { if (vivo) setConsulta({ url: link, r }) }
+      api.consultarLink(link).then(usar).catch(() => usar({ titulo: null, duracao: null, opcoes: [] }))
+    }, 700)
+    return () => { vivo = false; clearTimeout(t) }
+  }, [link, plataforma])
+  const doLink = consulta?.url === link ? consulta : null
+  const vendo = !!doLink && !doLink.r
+  const opcoes = doLink?.r?.opcoes.length ? doLink.r.opcoes : null
+  // a escolha é um teto: vale a maior que o vídeo tem até ela (ou a menor de todas)
+  const lado = (q: string) => (q === 'melhor' ? 9999 : parseInt(q, 10))
+  const escolhida = opcoes ? (opcoes.find((o) => lado(o.qualidade) <= lado(qualidade)) ?? opcoes[opcoes.length - 1]).qualidade : qualidade
 
   async function escolherPasta() {
     setEscolhendo(true)
@@ -79,13 +101,13 @@ export default function Baixar() {
 
   async function baixar(escolha: 'nada' | 'cortes' | 'edicao') {
     if (!plataforma) return
-    const acao = mp3 ? 'nada' : escolha
+    const acao = som ? 'nada' : escolha
     setEnviando(acao)
     try {
       const depois = acao === 'nada' ? 'nada' : 'criar_lote'
-      await api.baixar({ url: url.trim(), formato: mp3 ? 'mp3' : 'mp4', qualidade, depois, modo: acao === 'edicao' ? 'edicao' : 'cortes', pasta })
+      await api.baixar({ url: url.trim(), formato: som ? tipoAudio : 'mp4', qualidade: escolhida, depois, modo: acao === 'edicao' ? 'edicao' : 'cortes', pasta })
       setUrl('')
-      toast.ok(mp3 ? 'Áudio na fila. O MP3 aparece em Downloads recentes.' : acao === 'nada' ? 'Download na fila. Quando terminar, use no Estúdio.'
+      toast.ok(som ? 'Áudio na fila. Ele aparece em Downloads recentes.' : acao === 'nada' ? 'Download na fila. Quando terminar, use no Estúdio.'
         : `Download na fila. Quando terminar, ${acao === 'edicao' ? 'a edição completa' : 'o lote de cortes'} começa sozinho.`)
       recarregar()
       atualizarAtividade()
@@ -136,11 +158,13 @@ export default function Baixar() {
         {url && !plataforma && <p className="mt-2 text-[12px] text-erro">Isso não parece um link. Ele precisa começar com https://</p>}
         {plataforma === 'outro' && <p className="mt-2 text-[12px] text-texto3">Não reconheci o site, mas dá para tentar: muitos sites funcionam.</p>}
 
+        {doLink?.r?.titulo && <p className="mt-2 truncate text-[13px] text-texto2" title={doLink.r.titulo}>{doLink.r.titulo}{doLink.r.duracao ? <span className="num text-texto3"> · {mmss(doLink.r.duracao)}</span> : null}</p>}
+
         <div className="mt-5">
           <div className="rotulo">O que baixar</div>
-          {plataforma !== 'drive' && <Segmentado valor={mp3 ? 'mp3' : 'mp4'} mudar={setFormato} opcoes={[
-            { valor: 'mp4', rotulo: 'Vídeo (MP4)', icone: Film },
-            { valor: 'mp3', rotulo: 'Só o áudio (MP3)', icone: AudioLines },
+          {plataforma !== 'drive' && <Segmentado valor={formato} mudar={setFormato} opcoes={[
+            { valor: 'video', rotulo: 'Vídeo (MP4)', icone: Film },
+            { valor: 'audio', rotulo: 'Só o áudio', icone: AudioLines },
           ]} />}
           {plataforma === 'drive' && <p className="text-[13px] text-texto2">Do Google Drive o arquivo vem como está lá, seja vídeo ou áudio.</p>}
         </div>
@@ -151,7 +175,7 @@ export default function Baixar() {
             <div className="text-[13px] text-texto3">Salvar em</div>
             {pasta
               ? <div className="truncate text-[14px] font-medium" title={pasta}>{pasta}</div>
-              : <div className="text-[14px] font-medium">Pasta do app <span className="font-normal text-texto3">{mp3 ? `· o MP3 é apagado depois de ${diasLimpeza} dias; para guardar, escolha uma pasta` : `· apagada sozinha depois de ${diasLimpeza} dias se não virar lote`}</span></div>}
+              : <div className="text-[14px] font-medium">Pasta do app <span className="font-normal text-texto3">{som ? `· o áudio é apagado depois de ${diasLimpeza} dias; para guardar, escolha uma pasta` : `· apagada sozinha depois de ${diasLimpeza} dias se não virar lote`}</span></div>}
             {pasta && <div className="text-[12px] text-texto3">Sua pasta: a limpeza automática nunca apaga nada aqui.</div>}
           </div>
           <div className="flex gap-2">
@@ -160,7 +184,7 @@ export default function Baixar() {
           </div>
         </div>
 
-        {!mp3 && <fieldset className="mt-5">
+        {!som && <fieldset className="mt-5">
           <legend className="rotulo">Depois de baixar</legend>
           <div className="grid grid-cols-3 gap-3" role="radiogroup">
             {([
@@ -180,16 +204,29 @@ export default function Baixar() {
         </fieldset>}
 
         <div className="mt-5 flex flex-wrap items-end justify-between gap-4">
-          {mp3 ? <p className="text-[13px] text-texto2">MP3 de 192 kbps. Dá para ouvir aqui mesmo depois de baixar.</p> : <div>
-            <label className="rotulo" htmlFor="qual">Qualidade</label>
-            <Selecao id="qual" value={qualidade} onChange={(e) => setQualidade(e.target.value as NovoDownload['qualidade'])} className="w-[240px]">
-              <option value="1080p">Até 1080p (recomendado)</option>
-              <option value="720p">Até 720p (mais leve)</option>
-              <option value="melhor">A melhor disponível</option>
+          {som ? <div>
+            <label className="rotulo" htmlFor="tipo-audio">Tipo do áudio</label>
+            <Selecao id="tipo-audio" value={tipoAudio} onChange={(e) => setTipoAudio(e.target.value as typeof tipoAudio)} className="w-[340px]">
+              <option value="mp3">MP3: toca em qualquer lugar (recomendado)</option>
+              <option value="m4a">M4A: leve, costuma vir sem converter</option>
+              <option value="wav">WAV: bem maior, para editar som</option>
             </Selecao>
+          </div> : <div>
+            <label className="rotulo" htmlFor="qual">Qualidade</label>
+            <Selecao id="qual" value={escolhida} onChange={(e) => setQualidade(e.target.value)} className="w-[340px]">
+              {opcoes ? opcoes.map((o) => (
+                <option key={o.qualidade} value={o.qualidade}>{rotuloQualidade(o.qualidade)}{o.tamanho ? ` · cerca de ${gb(o.tamanho)}` : ''}</option>
+              )) : [['melhor', 'A melhor disponível (até 4K)'], ...['1440p', '1080p', '720p', '480p', '360p'].map((q) => [q, `Até ${rotuloQualidade(q)}`])].map(([v, t]) => (
+                <option key={v} value={v}>{t}</option>
+              ))}
+            </Selecao>
+            <p className="mt-1.5 flex min-h-[18px] items-center gap-1.5 text-[12px] leading-[18px] text-texto3" role="status">
+              {vendo ? <><Loader2 className="h-3 w-3 animate-spin" aria-hidden />Vendo as qualidades deste vídeo… (já dá para baixar)</>
+                : opcoes ? 'São as qualidades que este vídeo tem.' : doLink ? 'Este site não informou as qualidades: vem a maior até a escolhida.' : null}
+            </p>
           </div>}
           <Botao tam="lg" variante="primario" icone={IconeDownload} disabled={!plataforma} carregando={!!enviando} onClick={() => baixar(acao)}>
-            {mp3 ? 'Baixar o MP3' : acao === 'nada' ? 'Baixar' : acao === 'cortes' ? 'Baixar e fazer cortes' : 'Baixar e fazer edição completa'}
+            {som ? `Baixar o ${tipoAudio.toUpperCase()}` : acao === 'nada' ? 'Baixar' : acao === 'cortes' ? 'Baixar e fazer cortes' : 'Baixar e fazer edição completa'}
           </Botao>
         </div>
         <Aviso tipo="alerta" icone={ShieldAlert} className="mt-5">
@@ -206,7 +243,7 @@ export default function Baixar() {
               return (
                 <div key={d.id} className="flex items-center gap-4 px-4 py-3">
                   <div className="relative h-[54px] w-24 shrink-0 overflow-hidden rounded-lg bg-painel2">
-                    {d.formato === 'mp3' ? <span className="flex h-full items-center justify-center"><AudioLines className="h-6 w-6 text-texto3" aria-label="Só o áudio (MP3)" /></span>
+                    {d.formato && d.formato !== 'mp4' ? <span className="flex h-full items-center justify-center"><AudioLines className="h-6 w-6 text-texto3" aria-label="Só o áudio" /></span>
                       : <Miniatura src={d.miniatura_url} className="h-full w-full" />}
                   </div>
                   <div className="min-w-0 flex-1">
@@ -219,7 +256,7 @@ export default function Baixar() {
                       <span className="num w-10 text-right text-[12px] text-texto2">{d.estado === 'na_fila' ? '' : `${Math.round(d.progresso * 100)}%`}</span>
                     </div>
                     <div className="mt-1 text-[12px] text-texto3">
-                      {d.estado === 'na_fila' ? 'Na fila' : d.formato === 'mp3' && d.progresso >= 0.99 ? 'Convertendo para MP3…' : [
+                      {d.estado === 'na_fila' ? 'Na fila' : d.formato && d.formato !== 'mp4' && d.progresso >= 0.99 ? `Preparando o ${d.formato.toUpperCase()}…` : [
                         d.bytes_total ? `${gb(d.bytes_baixados ?? 0)} de ${gb(d.bytes_total)}` : null,
                         d.arquivos_total ? `${d.arquivos_prontos ?? 0} de ${d.arquivos_total} arquivos` : null,
                         d.velocidade, d.eta && `falta ${d.eta}`,

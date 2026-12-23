@@ -601,11 +601,11 @@ def _de_passagem(p: Path) -> bool:
 
 def baixar_link(link: str, destino: Path, qualidade: str = "1080p", progresso=None, cancelar=None) -> list:
     """Baixa um link (Google Drive ou qualquer site que o yt-dlp aceite). Devolve os caminhos dos vídeos.
-    qualidade "mp3" (1.7.8): só o som, em MP3 (não vale para o Drive, que entrega o arquivo como está lá)."""
+    qualidade "mp3", "m4a" ou "wav" (1.7.9): só o som (não vale para o Drive, que entrega o arquivo como está lá)."""
     link = link.strip()
     destino.mkdir(parents=True, exist_ok=True)
-    if qualidade == "mp3":
-        return _baixar_mp3(link, destino, progresso)
+    if qualidade in TIPOS_AUDIO:
+        return _baixar_som(link, destino, progresso, qualidade)
     if ("drive.google.com" in link or "docs.google.com" in link) and "/folders/" in link:
         return _baixar_pasta_drive(link, destino, progresso, cancelar)
     from . import drive          # 1.4.1: arquivo único do Drive (vídeo ou áudio), com as checagens de segurança
@@ -692,9 +692,12 @@ def _rodar_ytdlp(args: list, progresso=None, timeout: float | None = None, cance
     return codigo, ultimas
 
 
-def _baixar_mp3(link: str, destino: Path, progresso=None) -> list:
-    """Só o som do link, em MP3 192 kbps. Baixa numa pasta de passagem só deste download: dois ao mesmo tempo na mesma pasta não se
-    misturam. Nunca troca um MP3 que já está na pasta da pessoa: o novo vira "nome (2).mp3". Link com vários itens traz todos."""
+TIPOS_AUDIO = ("mp3", "m4a", "wav")
+
+
+def _baixar_som(link: str, destino: Path, progresso=None, tipo: str = "mp3") -> list:
+    """Só o som do link: MP3 192 kbps, M4A (cópia, sem converter, quando a fonte já é AAC) ou WAV (sem perda, grande). Baixa numa pasta de passagem só deste download: dois ao mesmo tempo na mesma pasta não se
+    misturam. Nunca troca um arquivo que já está na pasta da pessoa: o novo vira "nome (2)". Link com vários itens traz todos."""
     import shutil as _sh
     import uuid
     if "drive.google.com" in link or "docs.google.com" in link:
@@ -705,15 +708,15 @@ def _baixar_mp3(link: str, destino: Path, progresso=None) -> list:
     passagem = destino / f".parcial_{uuid.uuid4().hex[:8]}"
     passagem.mkdir(parents=True)
     try:
-        _baixar_ytdlp(link, passagem, "mp3", progresso)
-        prontos = sorted(passagem.glob("*.mp3"))
+        _baixar_ytdlp(link, passagem, tipo, progresso)
+        prontos = sorted(passagem.glob(f"*.{tipo}"))
         if not prontos:
-            raise RuntimeError("Este vídeo não tem som para salvar em MP3.")
+            raise RuntimeError("Este vídeo não tem som para salvar.")
         finais = []
         for p in prontos:
             final, n = destino / p.name, 2
             while final.exists():
-                final, n = destino / f"{p.stem} ({n}).mp3", n + 1
+                final, n = destino / f"{p.stem} ({n}){p.suffix}", n + 1
             os.rename(p, final)
             finais.append(final)
         return ordem_natural(finais)
@@ -721,22 +724,93 @@ def _baixar_mp3(link: str, destino: Path, progresso=None) -> list:
         _sh.rmtree(passagem, ignore_errors=True)
 
 
-def _baixar_ytdlp(link: str, destino: Path, qualidade: str, progresso=None) -> None:
-    """Baixa com o yt-dlp. Se o site pedir login/verificação, tenta de novo com o login do navegador escolhido
-    nas Configurações (cookies), e explica o que fazer quando não der."""
-    cfg = config.carregar()
-    altura = {"720p": 720, "1080p": 1080, "1440p": 1440}.get(qualidade, 2160)
-    # H.264 primeiro (abre em qualquer PC e a placa decodifica); cai para o que houver
-    fmt = (f"bv*[height<={altura}][vcodec^=avc1]+ba[ext=m4a]/bv*[height<={altura}]+ba/b[height<={altura}]/b")
-    base = ["--no-playlist", "--restrict-filenames", "--newline", "--cache-dir", str(config.CACHE / "yt-dlp"),
-            "--retries", "5", "--fragment-retries", "10", "-f", *([fmt, "--merge-output-format", "mp4"] if qualidade != "mp3" else
-                                                                  ["ba[ext=m4a]/ba/b", "-x", "--audio-format", "mp3", "--audio-quality", "192K"]),
-            "-o", str(destino / "%(title).70s_%(id)s.%(ext)s")]
+def altura_da_qualidade(qualidade: str) -> int:
+    """"1080p" -> 1080; "melhor" (ou desconhecida) -> 2160, o teto do app."""
+    m = re.fullmatch(r"(\d{3,4})p", str(qualidade or ""))
+    return min(max(int(m.group(1)), 144), 2160) if m else 2160
+
+
+def _formato_ytdlp(qualidade: str) -> list:
+    """1.7.9: a qualidade é o MENOR lado do vídeo ("res" do yt-dlp). Pela altura, um Short pedido em 1080p vinha em 480p (o 1080p em pé
+    tem 1920 de altura), e o 4K vinha em 1080p, porque a busca começava pelo H.264, que no YouTube para em 1080p. Na mesma resolução, o
+    H.264 continua primeiro (abre em qualquer PC e a placa decodifica)."""
+    if qualidade in TIPOS_AUDIO:
+        return ["-f", "ba[ext=m4a]/ba/b", "-x", "--audio-format", qualidade, *(["--audio-quality", "192K"] if qualidade == "mp3" else [])]
+    return ["-f", "bv*+ba/b", "-S", f"res:{altura_da_qualidade(qualidade)},vcodec:h264,acodec:aac", "--merge-output-format", "mp4"]
+
+
+def _logins_ytdlp(cfg: dict) -> list:
+    """Sem login e, se o site pedir, com o login que a pessoa escolheu nas Configurações."""
     tentativas = [[]]
     if cfg.get("cookies_arquivo") and Path(cfg["cookies_arquivo"]).exists():
         tentativas.append(["--cookies", cfg["cookies_arquivo"]])
     if cfg.get("cookies_navegador"):
         tentativas.append(["--cookies-from-browser", cfg["cookies_navegador"]])
+    return tentativas
+
+
+def _opcoes_do_video(d: dict) -> list:
+    """[{qualidade: "1080p", tamanho: bytes ou None}] do que o vídeo tem, da maior para a menor. Tamanho aproximado: o do formato que o
+    app baixaria (H.264 primeiro) mais o do som."""
+    def num(x):
+        return float(x) if isinstance(x, (int, float)) and not isinstance(x, bool) and 0 < x < float("inf") else 0.0
+
+    def tam(f):
+        return num(f.get("filesize")) or num(f.get("filesize_approx")) or num(f.get("tbr")) * 125 * num(d.get("duration"))
+    fs = [f for f in d.get("formats") or [] if isinstance(f, dict)]
+    sons = [f for f in fs if f.get("vcodec") == "none" and f.get("acodec") not in (None, "none")]
+    som = max(sons, key=lambda f: (str(f.get("acodec")).startswith("mp4a"), num(f.get("abr"))), default=None)
+    melhor: dict = {}
+    for f in fs:
+        w, h = num(f.get("width")), num(f.get("height"))
+        if f.get("vcodec") == "none" or not w or not h or not 144 <= min(w, h) <= 2160:
+            continue
+        nota = (str(f.get("vcodec")).startswith(("avc", "h264")), num(f.get("tbr")))
+        res = int(min(w, h))
+        if res not in melhor or nota > melhor[res][0]:
+            melhor[res] = (nota, f)
+    out = []
+    for res in sorted(melhor, reverse=True):
+        f = melhor[res][1]
+        t = tam(f)
+        if t and f.get("acodec") == "none" and som:
+            t += tam(som)
+        out.append({"qualidade": f"{res}p", "tamanho": int(t) or None})
+    return out
+
+
+def consultar_link(link: str) -> dict:
+    """1.7.9: título, duração e qualidades que o link tem, sem baixar nada. {opcoes: []} quando não dá para saber (site que não informa,
+    playlist, login): a tela fica com a lista de sempre."""
+    vazio = {"titulo": None, "duracao": None, "opcoes": []}
+    if "drive.google.com" in link or "docs.google.com" in link:
+        return vazio
+    for extra in _logins_ytdlp(config.carregar()):
+        codigo, linhas = _rodar_ytdlp(["--no-playlist", "--playlist-items", "1", "--no-warnings", "--cache-dir", str(config.CACHE / "yt-dlp"),
+                                       "--retries", "1", "--socket-timeout", "15", "-J"] + extra + ["--", link], timeout=45)
+        if codigo == 0:
+            break
+        if not any(k in " ".join(linhas).lower() for k in _PEDE_LOGIN):
+            return vazio
+    try:
+        d = json.loads(next(x for x in reversed(linhas) if x.startswith("{")))
+    except (StopIteration, ValueError):
+        return vazio
+    if d.get("_type") in ("playlist", "multi_video"):
+        return dict(vazio, titulo=str(d.get("title") or "")[:200] or None)
+    dur = d.get("duration")
+    return {"titulo": str(d.get("title") or "")[:200] or None, "duracao": float(dur) if isinstance(dur, (int, float)) else None,
+            "opcoes": _opcoes_do_video(d)}
+
+
+def _baixar_ytdlp(link: str, destino: Path, qualidade: str, progresso=None) -> None:
+    """Baixa com o yt-dlp. Se o site pedir login/verificação, tenta de novo com o login do navegador escolhido
+    nas Configurações (cookies), e explica o que fazer quando não der."""
+    cfg = config.carregar()
+    base = ["--no-playlist", "--restrict-filenames", "--newline", "--cache-dir", str(config.CACHE / "yt-dlp"),
+            "--retries", "5", "--fragment-retries", "10", *_formato_ytdlp(qualidade),
+            "-o", str(destino / "%(title).70s_%(id)s.%(ext)s")]
+    tentativas = _logins_ytdlp(cfg)
     ultimas = []
     for extra in tentativas:
         codigo, ultimas = _rodar_ytdlp(base + extra + ["--", link], progresso)
@@ -752,8 +826,8 @@ def _baixar_ytdlp(link: str, destino: Path, qualidade: str, progresso=None) -> N
                 "Mesmo com o login do navegador o site recusou. Abra o vídeo no navegador uma vez, com a sua conta "
                 "aberta, e tente de novo; se continuar, use outro navegador nas Configurações → Downloads.")
         raise RuntimeError(f"Não consegui baixar {link}. {dica}")
-    if qualidade == "mp3" and "audio codec" in texto:
-        raise RuntimeError("Este vídeo não tem som para salvar em MP3.")
+    if qualidade in TIPOS_AUDIO and "audio codec" in texto:
+        raise RuntimeError("Este vídeo não tem som para salvar.")
     if "unsupported url" in texto:
         raise RuntimeError(f"Este link não é de um site suportado: {link}")
     if "video unavailable" in texto or "removed" in texto or "404" in texto:

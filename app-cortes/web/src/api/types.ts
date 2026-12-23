@@ -939,13 +939,18 @@ export interface EdicaoBiblioteca {
 }
 
 // ------------------------------------------------------------------ Downloads
-export type Plataforma = 'youtube' | 'tiktok' | 'instagram' | 'twitch' | 'kick' | 'drive' | 'outro'
+export type Plataforma = 'youtube' | 'tiktok' | 'instagram' | 'twitch' | 'kick' | 'facebook' | 'drive' | 'outro'
+
+export type FormatoBaixar = 'mp4' | 'mp3' | 'm4a' | 'wav'
+/** O que o link tem (POST /api/downloads/consultar); opcoes vazias = não deu para saber */
+export interface ConsultaLink { titulo: string | null; duracao: number | null; opcoes: { qualidade: string; tamanho: number | null }[] }
 
 export interface NovoDownload {
   url: string
-  /** 1.7.8: "mp3" = só o som (a qualidade do vídeo não vale) */
-  formato?: 'mp4' | 'mp3'
-  qualidade: '1080p' | '720p' | 'melhor'
+  /** 1.7.9: mp3, m4a e wav = só o som (a qualidade do vídeo não vale) */
+  formato?: FormatoBaixar
+  /** "1080p", "576p"…: o menor lado do vídeo; "melhor" = até 4K */
+  qualidade: string
   depois: 'nada' | 'criar_lote'
   modo?: Modo
   /** pasta onde salvar ("" = pasta do app, que entra na limpeza automática) */
@@ -966,7 +971,7 @@ export interface Download {
   duracao: number | null
   miniatura_url: string | null
   criado: number
-  formato?: 'mp4' | 'mp3'
+  formato?: FormatoBaixar
   /** veio só som (MP3 ou narração do Drive) */
   audio?: boolean
   /** EXTRA: lote criado automaticamente quando depois = "criar_lote". */

@@ -928,7 +928,7 @@ function atualizarDownloads() {
       d.eta = `${resta} s`
       if (d.progresso >= 1) {
         d.estado = 'pronto'
-        d.arquivo = `D:\\CortesApp\\dados\\downloads\\${d.id}.${d.formato === 'mp3' ? 'mp3' : 'mp4'}`
+        d.arquivo = `D:\\CortesApp\\dados\\downloads\\${d.id}.${d.formato ?? 'mp4'}`
         d.velocidade = null
         d.eta = null
         const prox = downloads.find((x) => x.estado === 'na_fila')
@@ -1573,8 +1573,14 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
   }
   if (rota === '/api/miniatura_video') return null   // sem imagens no modo de demonstração (miniatura_url é null)
   if (rota === '/api/downloads' && metodo === 'GET') return downloads.map(({ _inicio, ...d }) => (void _inicio, { ...d }))
+  if (rota === '/api/downloads/consultar') {
+    const u = (corpo as { url: string }).url
+    if (/semqualidade/.test(u)) return { titulo: null, duracao: null, opcoes: [] }
+    return { titulo: 'Vlog: um dia inteiro rodando em SP', duracao: 1325, opcoes: ([[2160, 2900], [1440, 1450], [1080, 412], [720, 214], [480, 118], [360, 71]] as const)
+      .map(([q, m]) => ({ qualidade: `${q}p`, tamanho: m * 1024 ** 2 })) }
+  }
   if (rota === '/api/downloads' && metodo === 'POST') {
-    const b = corpo as { url: string; formato?: 'mp4' | 'mp3' }
+    const b = corpo as { url: string; formato?: Download['formato'] }
     if (!/^https?:\/\//.test(b.url)) throw new ErroApi(422, 'Esse link não parece válido. Ele precisa começar com https://')
     const id = `d${downloads.length + 1}${Math.round(Math.random() * 999)}`
     const ocupado = downloads.some((d) => d.estado === 'baixando')
@@ -1582,7 +1588,7 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
       id, url: b.url, plataforma: detectar(b.url), titulo: 'Buscando informações do vídeo…', progresso: 0,
       velocidade: ocupado ? null : '6,2 MB/s', eta: null, estado: ocupado ? 'na_fila' : 'baixando', erro: null,
       arquivo: null, duracao: null, miniatura_url: miniatura(downloads.length + 12, false), criado: Date.now() / 1000,
-      formato: b.formato ?? 'mp4', audio: b.formato === 'mp3',
+      formato: b.formato ?? 'mp4', audio: !!b.formato && b.formato !== 'mp4',
       _inicio: ocupado ? undefined : segundos() + 16.8,
     })
     return { id }

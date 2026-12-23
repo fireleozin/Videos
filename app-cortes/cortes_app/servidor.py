@@ -1467,7 +1467,8 @@ def _plataforma(url: str) -> str:
                         ("twitch", "twitch"), ("kick.com", "kick"), ("drive.google", "drive"), ("docs.google", "drive")):
         if chave in u:
             return nome
-    return "outro"
+    host = re.sub(r"^https?://(www\.|m\.|web\.)?", "", u).split("/")[0]
+    return "facebook" if host in ("facebook.com", "fb.watch", "fb.com") else "outro"
 
 
 def _dl_carregar():
@@ -1594,8 +1595,8 @@ async def novo_download(request: Request):
     url = (d.get("url") or "").strip()
     if not re.match(r"https?://", url):
         erro(400, "Cole um link começando com http:// ou https://")
-    mp3 = d.get("formato") == "mp3"                 # 1.7.8: só o som
-    if mp3 and _plataforma(url) == "drive":
+    som = d.get("formato") if d.get("formato") in pipeline.TIPOS_AUDIO else None      # 1.7.9: só o som (MP3, M4A ou WAV)
+    if som and _plataforma(url) == "drive":
         erro(400, "Do Google Drive o arquivo vem como está lá. Escolha “Vídeo (MP4)”.")
     pasta = _pasta_downloads_valida((d.get("pasta") or "").strip())
     did = uuid.uuid4().hex[:10]
@@ -1604,9 +1605,9 @@ async def novo_download(request: Request):
         _dl_estado[did] = {"id": did, "url": url, "pasta": pasta, "plataforma": _plataforma(url), "titulo": url, "progresso": 0.0,
                            "velocidade": None, "eta": None, "estado": "na_fila", "erro": None, "arquivo": None,
                            "duracao": None, "miniatura_url": None, "criado": time.time(), "lote": None,
-                           "formato": "mp3" if mp3 else "mp4"}
+                           "formato": som or "mp4"}
         _dl_salvar()
-    threading.Thread(target=_dl_trabalhar, args=(did, "mp3" if mp3 else d.get("qualidade", "1080p"), "nada" if mp3 else d.get("depois", "nada"),
+    threading.Thread(target=_dl_trabalhar, args=(did, som or d.get("qualidade", "1080p"), "nada" if som else d.get("depois", "nada"),
                                                  d.get("modo", "cortes")), daemon=True).start()
     return {"id": did}
 
@@ -1622,6 +1623,16 @@ def miniatura_download(did: str):
     if not jpg.exists():
         erro(404, "Sem miniatura.")
     return FileResponse(jpg)
+
+
+@app.post("/api/downloads/consultar")
+def consultar_link(d: dict = Body(...)):
+    """1.7.9: o que o link tem (título, duração e qualidades com o tamanho aproximado), antes de baixar."""
+    from .links_seguros import link_valido
+    url = str(d.get("url") or "").strip()
+    if not link_valido(url):
+        erro(400, "Cole um link começando com http:// ou https://")
+    return pipeline.consultar_link(url)
 
 
 @app.get("/api/downloads/{did}/audio")
