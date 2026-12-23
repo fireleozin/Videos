@@ -501,12 +501,21 @@ def escolher(videos: list, cfg: dict, regras: str) -> list:
               + _transcricoes(videos, cfg))
     from . import pedido as _pedido          # 1.4.1: "O que você quer neste vídeo?" (prioridade de conteúdo)
     extra = _pedido.bloco(cfg.get("pedido", ""))
-    res = chamar_claude(cfg, prompt_base(cfg) + regras + tarefa_cortes(cfg) + extra, pedido,
-                        _pedido.com_aviso(SCHEMA_CORTES) if extra else SCHEMA_CORTES,
-                        max_tokens=min(32000, 16000 + 1000 * extras))
+
+    def chamar(texto):
+        return chamar_claude(cfg, prompt_base(cfg) + regras + tarefa_cortes(cfg) + extra, texto,
+                             _pedido.com_aviso(SCHEMA_CORTES) if extra else SCHEMA_CORTES,
+                             max_tokens=min(32000, 16000 + 1000 * extras))
+    res = chamar(pedido)
     if extra:
         cfg["_aviso_pedido"] = _pedido.ler_aviso(res)
-    cortes = _cortes_validos(res, videos)
+    try:
+        cortes = _cortes_validos(res, videos)
+    except SemCorte:             # 1.8.1: acontece em vídeo curto ("não há 5 cortes, então nenhum"): pede uma vez mais, com o mínimo claro
+        res = chamar(pedido + "\n\nATENÇÃO: a resposta anterior veio sem nenhum corte aproveitável. Devolva pelo menos 1: o melhor momento do "
+                     "material, mesmo que o vídeo seja curto ou o corte não chegue à duração pedida (dê a nota que ele merece). Em \"trechos\", "
+                     f"use só estes vídeos: {', '.join(v['id'] for v in videos)}; e os tempos em segundos, como na transcrição.")
+        cortes = _cortes_validos(res, videos)
     for c in cortes:
         c["forca"] = forca(c)
         c["sugerido_por"] = "claude"
@@ -523,6 +532,10 @@ _COLOQUIAL = {"pra": ["para"], "pro": ["para", "o"], "pros": ["para", "os"], "pr
               "ta": ["esta"], "tava": ["estava"], "tao": ["estao"], "to": ["estou"], "tamo": ["estamos"],
               "ce": ["voce"], "ces": ["voces"], "vc": ["voce"], "num": ["nao"], "ne": [], "ai": [],
               "vamo": ["vamos"], "memo": ["mesmo"], "nois": ["nos"], "pa": ["para"]}
+
+
+class SemCorte(RuntimeError):
+    """O Claude respondeu, mas sem nenhum corte aproveitável (lista vazia ou trechos fora do vídeo)."""
 
 
 def _cortes_validos(res, videos: list) -> list:
@@ -550,7 +563,7 @@ def _cortes_validos(res, videos: list) -> list:
                 c[k] = 0
         out.append(c)
     if not out:
-        raise RuntimeError("O Claude devolveu uma resposta fora do formato esperado (nenhum corte válido).")
+        raise SemCorte("O Claude viu o vídeo, mas não indicou nenhum corte que desse para usar")
     return out
 
 

@@ -219,15 +219,20 @@ def escolher_enfases(cands: list, espaco: float, inicio_min: float = 2.0, evitar
     return sorted(escolhidos)
 
 
+# Vídeo comprido (narração, edição completa, "Só juntar"): só os valores da mesma frase disputam o cartão. Com os 15 s dos cortes, um valor a
+# cada 10 s ia tomando o lugar do anterior e sobrava só o último do vídeo; quem limita a poluição é cabe_na_janela (2 a cada 30 s).
+ESPACO_VALOR_LONGO = 4.0
+
+
 def cartoes_da_fala(palavras: list, memes: dict, motorista: bool) -> list:
     """Os cartões (pop-ups) dos números falados, pela mesma regra dos cortes (renderizar): dinheiro primeiro, no máximo 2 a cada 30 s, com
     as opções de Estilo dos vídeos. [{t, texto, rotulo, ganho, tipo}] em ordem de tempo."""
     if not memes.get("popup_dinheiro", True):
         return []
     vis = [w for w in palavras if "•" not in str(w[2])]
-    achados = [(tp, texto, *rotulo_dinheiro(vis, tp, motorista), "dinheiro") for tp, texto in achar_dinheiro(vis, espaco=15.0)]
+    achados = [(tp, texto, *rotulo_dinheiro(vis, tp, motorista), "dinheiro") for tp, texto in achar_dinheiro(vis, espaco=ESPACO_VALOR_LONGO)]
     if memes.get("popup_numeros", True):
-        achados += [(tp, texto, rot, False, "numero") for tp, texto, rot in achar_numeros(vis, 15.0, motorista)
+        achados += [(tp, texto, rot, False, "numero") for tp, texto, rot in achar_numeros(vis, ESPACO_VALOR_LONGO, motorista)
                     if all(abs(tp - x[0]) >= 6 for x in achados)]
     out: list = []
     for tp, texto, rotulo, ganho, tipo in sorted(achados, key=lambda x: (x[4] != "dinheiro", x[0])):

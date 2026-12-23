@@ -4,7 +4,7 @@ import copy
 import subprocess
 import re as _re
 # o borrão de área/placa (com a borda macia: alfa em rampa feito no geq da imagem reduzida)
-BORRAO = _re.compile(r"flags=area,(gblur=sigma=(1\.2|2\.5),)?(format=yuva420p,geq=.*?,)?scale=\d+:\d+:flags=bicubic")
+BORRAO = _re.compile(r"flags=area,(gblur=sigma=(1\.2|2\.5):threads=1,)?(format=yuva420p,geq=.*?,)?scale=\d+:\d+:flags=bicubic")
 
 import numpy as np
 import pytest

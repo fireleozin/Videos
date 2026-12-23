@@ -1279,7 +1279,8 @@ def _escolher_com_reserva(lote: str, dados: dict, func_ia, func_offline):
         dados["avaliador"] = "heuristica"
         motivo = str(e) if isinstance(e, (RuntimeError, TimeoutError, OSError)) and str(e) else \
             "resposta fora do formato esperado"
-        dados["aviso"] = f"O Claude não respondeu ({motivo}). As sugestões foram feitas no modo sem IA."
+        dados["aviso"] = (f"{motivo}. As sugestões foram feitas no modo sem IA." if isinstance(e, selecionar.SemCorte) else
+                          f"O Claude não respondeu ({motivo.rstrip('.')}). As sugestões foram feitas no modo sem IA.")
     gravar_lote(lote, dados)
     return func_offline()
 

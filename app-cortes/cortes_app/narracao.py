@@ -1512,19 +1512,24 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
     legs = []
     censura = cfg.get("censura") if isinstance(cfg.get("censura"), dict) else config.PADRAO.get("censura") or {}
     avisos_render = []
+    pal_video = ctx["pal_video"]
+    if item.get("legenda_trocas") and p.get("fala_camera"):      # 1.6.2 (E1): frases reescritas na aba "Legenda" (valem no cartão também)
+        try:
+            from . import legendas
+            trs_l = {vid: {"palavras": legendas.aplicar_trocas((ctx["trs"].get(vid) or {}).get("palavras") or [],
+                                                               item.get("legenda_trocas"), vid, curta=curta, cfg=cfg)}
+                     for vid, _c, _i, _d in ctx["linha"]}
+            pal_video = _palavras_linha(ctx["linha"], trs_l)
+        except Exception as e:  # noqa: BLE001
+            avisos_render.append(f"As frases reescritas da legenda não entraram ({str(e)[:120]}).")
+    em_pe = H > W                     # legenda da fala e cartões: na medida cheia, seja 720p ou prévia (o libass ajusta o tamanho)
     if item.get("legendas", True) and p.get("fala_camera"):
         try:
             from . import canais, legendas
-            pal_video = ctx["pal_video"]
-            if item.get("legenda_trocas"):      # 1.6.2 (E1): frases reescritas na aba "Legenda"
-                trs_l = {vid: {"palavras": legendas.aplicar_trocas((ctx["trs"].get(vid) or {}).get("palavras") or [],
-                                                                   item.get("legenda_trocas"), vid, curta=curta, cfg=cfg)}
-                         for vid, _c, _i, _d in ctx["linha"]}
-                pal_video = _palavras_linha(ctx["linha"], trs_l)
             pf = [(a, b, w, 0) for a, b, w in palavras_fala_na_saida(pal_video, p["segmentos"]) if a < total]
             if pf:
                 legendas.gerar_ass(pf, total, "", config.aparencia(cfg), item.get("modo") or "auto", _mapa_censura(censura),
-                                   str(trabalho / "fala.ass"), largura=W, altura=H,
+                                   str(trabalho / "fala.ass"), largura=1080 if em_pe else 1920, altura=1920 if em_pe else 1080,
                                    hora_algarismo=bool(cfg.get("hora_algarismo")),
                                    motorista=canais.eh_motorista(cfg, cfg.get("canal") or item.get("canal")))
                 legs.append("fala.ass")
@@ -1539,7 +1544,7 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
     plins = []
     if est.get("cartoes") is True:            # 1.8.1: cartão "R$ 300" na hora da fala, da narração e da câmera
         ditas = [(a, b, w) for a, b, w in palavras_narracao_na_saida(narr.get("palavras") or [], pecas)]
-        ditas += [(a, b, w) for a, b, w in palavras_fala_na_saida(ctx["pal_video"], p["segmentos"])]
+        ditas += [(a, b, w) for a, b, w in palavras_fala_na_saida(pal_video, p["segmentos"])]
         usados = _cartoes(cfg, item, ditas, pedacos, infos, total, W, H, trabalho, avisos_render)
         if usados:
             legs.append("cartoes.ass")
@@ -1808,7 +1813,8 @@ def _cartoes(cfg: dict, item: dict, palavras: list, pedacos: list, infos: dict, 
         from . import canais, efeitos, legendas
         mot = canais.eh_motorista(cfg, cfg.get("canal") or item.get("canal"))
         ap = config.aparencia(cfg)
-        cartoes = efeitos.cartoes_da_fala([w for w in sorted(palavras) if w[0] < total - 1.0], ap["memes"], mot)
+        cartoes = efeitos.cartoes_da_fala([w for w in sorted(palavras) if w[0] < total - legendas.dur_popup(ap["memes"].get("estilo_popup", "classico")) - 0.2],
+                                          ap["memes"], mot)
         if not cartoes:
             return []
         for c in cartoes:
@@ -1816,9 +1822,13 @@ def _cartoes(cfg: dict, item: dict, palavras: list, pedacos: list, infos: dict, 
         # na medida cheia, seja 720p ou prévia (a regra de lugar do cartão é em pixels dela; o libass ajusta o tamanho),
         # e nunca na faixa da legenda da narração/da fala
         em_pe = H > W
-        return legendas.gerar_ass([], total, "", ap, item.get("modo") or "auto", {}, str(trabalho / "cartoes.ass"),
+        usados = legendas.gerar_ass([], total, "", ap, item.get("modo") or "auto", {}, str(trabalho / "cartoes.ass"),
                                   largura=1080 if em_pe else 1920, altura=1920 if em_pe else 1080, mostrar_legendas=False,
                                   popups=cartoes, motorista=mot, reservado=[(0.56, 0.78) if em_pe else (0.74, 1.0)])
+        fora = len(cartoes) - len(usados)
+        if fora > 0:
+            avisos.append(f"{fora} valor{'es' if fora > 1 else ''} sem cartão: não havia lugar livre na tela, longe do rosto.")
+        return usados
     except Exception as e:  # noqa: BLE001
         avisos.append(f"Os cartões de valor não entraram ({str(e)[:120]}).")
         return []

@@ -2237,6 +2237,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     if usar_punch:
         espaco_enfase = PUNCH_ESPACO
     usar_popup = bool(memes.get("popup_dinheiro", True))
+    espaco_valor = efeitos.ESPACO_VALOR_LONGO if edicao else 15.0
     usar_sfx = bool(cfg.get("sfx_edicao" if edicao else "sfx_cortes", not edicao))
     usar_musica = bool(cfg.get("musica_edicao" if edicao else "musica_cortes", False))
     # 1.5 "Cortar no ritmo" (desligado por padrão): batidas da música no tempo do vídeo final (ver ritmo.py)
@@ -2294,7 +2295,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                 for t_ in trechos:
                     ws_ = [w for w in transcricoes.get(t_["video"], {}).get("palavras", [])
                            if float(t_["inicio"]) <= float(w[0]) < float(t_["fim"])]
-                    popups_orig += [(t_["video"], tp) for tp, _ in efeitos.achar_dinheiro(ws_, espaco=15.0)]
+                    popups_orig += [(t_["video"], tp) for tp, _ in efeitos.achar_dinheiro(ws_, espaco=espaco_valor)]
                     if memes.get("popup_numeros", True):
                         popups_orig += [(t_["video"], tp) for tp, _, _ in efeitos.achar_numeros(
                             ws_, 15.0, __import__("cortes_app.canais", fromlist=["x"]).eh_motorista(
@@ -2737,12 +2738,14 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     popups = []
     if usar_popup:
         visiveis = [w for w in palavras if "•" not in w[2]]
+        if edicao:           # valor sem tempo de aparecer inteiro no fim não toma o lugar do anterior
+            visiveis = [w for w in visiveis if w[0] < total - legendas.dur_popup(memes.get("estilo_popup", "classico")) - 0.2]
         _mot = _canal_de_motorista(cfg, corte)     # 1.7.2 (P7): rótulos de corrida só no tipo Motorista de app
         achados = [(tp, texto, *efeitos.rotulo_dinheiro(visiveis, tp, _mot), "dinheiro")
-                   for tp, texto in efeitos.achar_dinheiro(visiveis, espaco=15.0)]
+                   for tp, texto in efeitos.achar_dinheiro(visiveis, espaco=espaco_valor)]
         if memes.get("popup_numeros", True):          # km, horas, corridas (longe dos pop-ups de dinheiro)
             achados += [(tp, texto, rot, False, "numero")
-                        for tp, texto, rot in efeitos.achar_numeros(visiveis, 15.0, _mot)
+                        for tp, texto, rot in efeitos.achar_numeros(visiveis, espaco_valor, _mot)
                         if all(abs(tp - x[0]) >= 6 for x in achados)]
         from . import valores        # P2 (1.4.1): "Corrigir"/"Tirar" da revisão nos pop-ups de R$
         achados = valores.aplicar_render(achados, corte, info_trechos)

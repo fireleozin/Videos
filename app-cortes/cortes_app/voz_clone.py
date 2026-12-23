@@ -19,6 +19,7 @@ Regras que valem para os dois:
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -701,16 +702,44 @@ def _publico_tarefa(t: dict) -> dict:
 
 
 def tarefas() -> list[dict]:
-    """As falas desta vez que o app abriu. A que já foi apagada (na Biblioteca ou na pasta) sai da lista."""
+    """As falas geradas, com as de antes de o app fechar (1.8.1: a lista esvaziava e a pessoa achava que a fala tinha sumido). A que já foi
+    apagada (na Biblioteca ou na pasta) sai da lista."""
     with _trava:
         vivas = [t for t in _tarefas.values() if not (t["estado"] == "pronto" and t.get("arquivo") and not Path(t["arquivo"]).is_file())]
-        return [_publico_tarefa(t) for t in sorted(vivas, key=lambda t: -t["criado"])][:30]
+        ja = {os.path.normcase(str(t["arquivo"])) for t in vivas if t.get("arquivo")}
+        todas = vivas + [t for t in _falas_de_antes() if os.path.normcase(t["arquivo"]) not in ja]
+        return [_publico_tarefa(t) for t in sorted(todas, key=lambda t: -t["criado"])][:30]
+
+
+def _falas_de_antes() -> list[dict]:
+    """As últimas falas do registro que ainda estão no PC, no formato da lista."""
+    out, vistos = [], set()
+    for r in registro(200):
+        arq = r.get("arquivo")
+        if r.get("acao") != "gerado" or not isinstance(arq, str) or os.path.normcase(arq) in vistos:
+            continue
+        vistos.add(os.path.normcase(arq))
+        try:
+            criado = Path(arq).stat().st_mtime
+        except OSError:
+            continue
+        lic = {"texto": r["licenca"], "comercial": None, "aviso": r.get("aviso_licenca")} if r.get("licenca") else None
+        out.append({"id": f"antes-{hashlib.sha1(os.path.normcase(arq).encode('utf-8')).hexdigest()[:16]}", "estado": "pronto", "criado": criado,
+                    "perfil": r.get("perfil") or "", "perfil_nome": r.get("nome") or "Voz", "provedor": r.get("provedor") or "local",
+                    "motor": r.get("motor") or "", "via": r.get("via"), "texto": r.get("texto") or "", "velocidade": 1.0,
+                    "formato": "wav" if arq.lower().endswith(".wav") else "m4a", "lote": r.get("lote"), "progresso": 1.0, "mensagem": "Pronto",
+                    "arquivo": arq, "url": f"/api/voz/arquivo?{_q(arq)}", "duracao": r.get("duracao"), "erro": None, "conferencia": None,
+                    "semente": 7, "licenca": lic})
+        if len(out) >= 30:
+            break
+    return out
 
 
 def excluir_tarefa(tid: str) -> dict:
     """"Excluir" na fala gerada (1.8.1): apaga o arquivo pela regra da Biblioteca (lote que ainda vai usar impede) e tira da lista."""
+    antes = next((t for t in _falas_de_antes() if t["id"] == tid), None) if tid.startswith("antes-") else None
     with _trava:
-        t = _tarefas.get(tid)
+        t = antes or _tarefas.get(tid)
         if not t:
             raise ErroVoz("Essa fala não está mais na lista.", 404)
         if t["estado"] in ("na_fila", "gerando"):

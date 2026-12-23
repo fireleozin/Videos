@@ -356,6 +356,8 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
   // 1.4.1: de onde vem o áudio da edição completa e o tipo do vídeo (conversa, vlog, narração por cima)
   const [audioEd, setAudioEd] = useState<EscolhaAudio>(ESCOLHA_PADRAO)
   const [fontes, setFontes] = useState<Fonte[]>(() => inicial?.fontes ?? [])
+  const fontesAgora = useRef(fontes)
+  fontesAgora.current = fontes
   const fontesRef = useRef(fontes)
   fontesRef.current = fontes
   const [textoLinks, setTextoLinks] = useState(inicial?.textoLinks ?? '')
@@ -424,6 +426,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
   videosAgora.current = videos
   /** Ordem em que a janela "Escolher vídeos" devolveu os arquivos: cada um é lido à parte e as respostas chegam embaralhadas. */
   const ordemEscolha = useRef(new Map<string, number>())
+  if (!ordemEscolha.current.size) (inicial?.fontes ?? []).filter((f) => f.solto).forEach((f, i) => ordemEscolha.current.set(f.chave, i + 1))   // saiu da tela no meio da leitura
   const [listas, setListas] = useState<Record<string, 'carregando' | 'pronto' | 'erro'>>({})
   const pedidos = useRef(new Set<string>())
   /** Pastas/arquivos que vieram do rascunho: na primeira leitura, confere se ainda existem e tira da lista o que sumiu. */
@@ -434,10 +437,13 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
   const situacao = situacaoClaude(acesso, sistema?.claude ? { ...sistema.claude, tem_chave: config?.tem_chave ?? sistema.claude.tem_chave } : undefined)
 
   // valores padrão vindos das configurações (com rascunho: só o que mudou lá desde então)
+  // 1.8.1: compara com a última configuração vista: trocar o modelo aqui mesmo não pode desfazer o que a pessoa já escolheu no lote
+  const cfgVista = useRef<BaseConfig | undefined>(inicial?.cfgBase)
   useEffect(() => {
     if (!config) return
-    const base = inicial?.cfgBase
-    const mudou = <K extends keyof BaseConfig>(k: K) => !inicial || (!!base && base[k] !== config[k])
+    const base = cfgVista.current
+    cfgVista.current = config
+    const mudou = <K extends keyof BaseConfig>(k: K) => (base ? base[k] !== config[k] : !inicial)
     // (a quantidade segue as regras do lote do CANAL: efeito abaixo)
     if (mudou('whisper_modelo')) setWhisper(config.whisper_modelo)
     if (mudou('desfocar_padrao')) setDesfocar(config.desfocar_padrao)
@@ -599,6 +605,13 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
     setTimeout(() => setDestaque((d) => (d === chave ? null : d)), 1300)
   }
 
+  /** Fonte com erro (cartão tirado, arquivo que mudou de lugar) escolhida outra vez: sai o erro e entra de novo. */
+  function lerDeNovo(caminho: string) {
+    if (!fontesAgora.current.some((x) => x.caminho === caminho && x.estado === 'erro')) return
+    pedidos.current.delete(`p:${caminho}`)
+    setFontes((f) => f.filter((x) => !(x.caminho === caminho && x.estado === 'erro')))
+  }
+
   async function escolherVideos() {
     setEscolhendoPasta('videos')
     try {
@@ -614,11 +627,15 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
           setVideos((v) => v.map((x) => (repetidos.has(normal(x.caminho)) ? { ...x, marcado: true } : x)))
           toast.ok(`${plural(desmarcados, 'vídeo que já estava na lista foi marcado', 'vídeos que já estavam na lista foram marcados')}.`)
         } else if (!caminhos.length) toast.info(repetidos.size === 1 ? 'Esse vídeo já está na lista.' : 'Esses vídeos já estão na lista.')
+        else toast.info(`${plural(repetidos.size, 'vídeo já estava', 'vídeos já estavam')} na lista.`)
       }
-      if (!caminhos.length) return
+      const lendo = caminhos.filter((c) => fontesAgora.current.some((x) => x.caminho === c && x.estado !== 'erro'))
+      if (lendo.length) toast.info(lendo.length === 1 ? 'Esse vídeo já está sendo lido.' : 'Esses vídeos já estão sendo lidos.')
+      const caminhosNovos = caminhos.filter((c) => !lendo.includes(c))
+      if (!caminhosNovos.length) return
       const base = Math.max(0, ...ordemEscolha.current.values()) + 1
-      caminhos.forEach((c, i) => ordemEscolha.current.set(`p:${c}`, base + i))
-      setFontes((f) => [...f, ...caminhos.filter((c) => !f.some((x) => x.caminho === c)).map<Fonte>((c) => ({
+      caminhosNovos.forEach((c, i) => { ordemEscolha.current.set(`p:${c}`, base + i); lerDeNovo(c) })
+      setFontes((f) => [...f, ...caminhosNovos.filter((c) => !f.some((x) => x.caminho === c)).map<Fonte>((c) => ({
         chave: `p:${c}`, tipo: 'pasta', solto: true, rotulo: c.split(/[\\/]/).pop() || c, detalhe: `Vídeo no PC · ${c}`, caminho: c, estado: 'pronto' }))])
       if (caminhos.length === 1) realcar(`p:${caminhos[0]}`)
     } catch (e) {
@@ -654,6 +671,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
     }
     const nomeFinal = caminho.split(/[\\/]/).filter(Boolean).pop() || caminho
     const ehArquivo = /\.(mp4|mov|mkv|webm|m4v|avi)$/i.test(caminho)
+    lerDeNovo(caminho)
     setFontes((f) => f.some((x) => x.caminho === caminho) ? f : [...f, {
       chave: `p:${caminho}`, tipo: 'pasta', rotulo: nomeFinal, detalhe: detalhe ?? `${ehArquivo ? 'Arquivo' : 'Pasta'} no PC · ${caminho}`,
       caminho, estado: 'pronto', nVideos, duracao,

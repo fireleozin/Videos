@@ -282,3 +282,20 @@ def test_excluir_a_fala_na_propria_tela_de_voz(bib):
     finally:
         for tid in ("t1", "t2", "t3", "t4"):
             voz_clone._tarefas.pop(tid, None)
+
+
+def test_fala_continua_na_lista_depois_de_fechar_o_app(bib):
+    """1.8.1: "onde foi parar a voz que gerei?": a lista só valia enquanto o app estava aberto."""
+    from cortes_app import voz_clone
+    pasta = config.DADOS / "downloads" / "Voz clonada"
+    pasta.mkdir(parents=True, exist_ok=True)
+    arq = pasta / "de antes.m4a"
+    arq.write_bytes(b"x" * 9)
+    for _ in range(2):                                   # regravada no mesmo arquivo: uma linha só
+        voz_clone._anotar({"acao": "gerado", "arquivo": str(arq), "nome": "Leo", "perfil": "p1", "provedor": "elevenlabs", "motor": "elevenlabs",
+                           "via": "chave", "texto": "Salve", "duracao": 6.0})
+    voz_clone._anotar({"acao": "gerado", "arquivo": str(pasta / "apagada.m4a"), "nome": "Leo", "texto": "x"})
+    lista = voz_clone.tarefas()
+    assert [(t["texto"], t["estado"], t["perfil_nome"]) for t in lista] == [("Salve", "pronto", "Leo")]
+    assert voz_clone.excluir_tarefa(lista[0]["id"]) == {"ok": True}
+    assert not arq.exists() and voz_clone.tarefas() == []

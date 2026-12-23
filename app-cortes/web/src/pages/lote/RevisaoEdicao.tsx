@@ -1,3 +1,4 @@
+import { CartaoPlim } from './CartaoPlim'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Captions, Check, ChevronDown, ChevronUp, Clapperboard, Clock, Loader2, Moon, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { api, urlMiniatura } from '../../api/client'
@@ -259,8 +260,7 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarSeguro, 
                 <Botao tam="sm" variante="secundario" icone={Captions} onClick={() => setLegenda(true)}>Corrigir a legenda</Botao>
               </div>
             )}
-            {juntar && <Interruptor ligado={!!e.cartoes} mudar={(v) => mudar((x) => { x.cartoes = v })} rotulo="Cartão e plim no dinheiro"
-              descricao="Quando alguém diz um valor, aparece “R$ 300” com um plim. Nada é cortado." />}
+            {juntar && <CartaoPlim ligado={!!e.cartoes} mudar={(v) => mudar((x) => { x.cartoes = v })} />}
             {!juntar && <Interruptor ligado={e.tirar_pausas} mudar={(v) => mudar((x) => { x.tirar_pausas = v })} rotulo="Tirar pausas" descricao="Cortes secos nos silêncios; risadas e reações ficam." />}
             <Interruptor ligado={e.desfocar} mudar={(v) => mudar((x) => { x.desfocar = v })} rotulo="Desfocar outras pessoas" descricao="Desfoca o rosto de quem não é você no vídeo todo." />
             {/* 1.7.4: no vídeo longo não há editor de desfoque: diz o que vai acontecer com as placas e o que conferir */}

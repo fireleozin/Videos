@@ -61,6 +61,9 @@ ROSTO_LARGURA_MAX = 0.93     # largura/altura (da caixa já crescida) até onde 
                              # número curto enchendo uma caixa quase quadrada, "127", dava para adivinhar)
 ROSTO_SIGMA = 2.0            # gblur mínimo do borrão suave de rosto, pelo mesmo motivo
 REDUZ_PISO = (20, 12)        # imagem reduzida nunca menor que isso (gblur num quadro minúsculo deixava a placa VERDE)
+# 1.8.1 (print da dona): o gblur divide a imagem entre os núcleos; com mais núcleos que linhas (12+ num quadro de 12 linhas, 6 de cor) ele zera
+# linhas da cor e o borrão sai com faixas VERDES e ROXAS. Num fio só, sai certo em qualquer PC (e nessa imagem minúscula não custa nada)
+UM_FIO = "threads=1"
 VISTAS = ("estrada", "interior")
 LIMIAR_VISTA = 0.45          # correlação mínima com o quadro de referência para usar o recorte da vista
 SOM_PRONTO_LUFS = -20.0      # som pronto um pouco abaixo da fala (-14 LUFS)
@@ -681,7 +684,7 @@ def _borrar_mascara(areas: list, inf, r: str, pasta: str, fps: float) -> str:
     for i, k in enumerate(ks):
         nome, (cx0, cy0, cw, ch) = _gravar_mascara(faixas[k], W, H, fps, f"{r}f{k}", pasta)
         pw, ph, sigma = _reducao(cw, ch, 0, REDUZ_MIN * 2 ** k, forte=k not in suaves)
-        gb = f"gblur=sigma={sigma}," if pw >= REDUZ_PISO[0] and ph >= REDUZ_PISO[1] else ""
+        gb = f"gblur=sigma={sigma}:{UM_FIO}," if pw >= REDUZ_PISO[0] and ph >= REDUZ_PISO[1] else ""
         txt += (f";[{r}b{k}]crop={cw}:{ch}:{cx0}:{cy0},scale={pw}:{ph}:flags=area,{gb}"
                 f"scale={cw}:{ch}:flags=bicubic[{r}z{k}];"
                 f"movie={nome},setpts=PTS-STARTPTS,format=gray,scale={cw}:{ch}:flags=bilinear[{r}k{k}];"
@@ -845,7 +848,7 @@ def _cadeia_borrar(areas: list, inf, r: str) -> str:
         # 1.7.3 (crítico): redução ABSOLUTA pela altura da caixa (ver _reducao), não mais sempre 12x
         # 1.7.4: rosto com redução própria, mais suave (ver REDUZ_ALVO_ROSTO_PX); o resto, a forte
         pw, ph, sigma = _reducao(w2, h2, h, forte=not _so_rosto(ar, w, h))
-        gb = f"gblur=sigma={sigma}," if pw >= REDUZ_PISO[0] and ph >= REDUZ_PISO[1] else ""
+        gb = f"gblur=sigma={sigma}:{UM_FIO}," if pw >= REDUZ_PISO[0] and ph >= REDUZ_PISO[1] else ""
         # caixa pequena (placa longe): alfa no tamanho cheio, senão a folga curta não comporta rampa nenhuma
         mw = w2 if w2 <= 160 else max((w2 // 4) // 2 * 2, pw, 2)
         mh = h2 if h2 <= 160 else max((h2 // 4) // 2 * 2, ph, 2)

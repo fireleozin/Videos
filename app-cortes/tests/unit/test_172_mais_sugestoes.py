@@ -65,7 +65,7 @@ def test_pedido_ao_claude_inclui_as_extras(app_isolado, monkeypatch):
     for extras in (0, 13):
         with pytest.raises(RuntimeError):            # resposta falsa sem cortes: só o pedido importa
             selecionar.escolher(copy.deepcopy(vids), dict(base, sugestoes_extras_ia=extras), "")
-    (p0, t0), (p13, t13) = pedidos
+    (p0, t0), _, (p13, t13), _ = pedidos                 # 1.8.1: sem corte nenhum, pede uma vez mais
     assert "Escolha até 7 cortes" in p0 and "extras" not in p0.split("\n")[0] and t0 == 16000
     assert "Escolha até 20 cortes" in p13 and "mais 13 sugestões extras" in p13 and t13 > t0
 

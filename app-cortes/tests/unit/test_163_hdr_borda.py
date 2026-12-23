@@ -51,7 +51,7 @@ def test_alfa_e_1_na_caixa_e_a_rampa_fica_na_folga(caixa):
     x, y, w, h = caixa
     f = er.filtro_borrar({"borrar": [{"x": x / W, "y": y / H, "w": w / W, "h": h / H, "t0": None, "t1": None}],
                           "inf": SimpleNamespace(largura=W, altura=H)}, 0)
-    m = re.search(r"crop=(\d+):(\d+):(\d+):(\d+),scale=\d+:\d+:flags=area,(?:gblur=sigma=[\d.]+,)?"
+    m = re.search(r"crop=(\d+):(\d+):(\d+):(\d+),scale=\d+:\d+:flags=area,(?:gblur=sigma=[\d.]+:threads=1,)?"
                   r"(?:scale=(\d+):(\d+):flags=bicubic,format=yuva420p,geq=.*?a='255\*clip\((.*?),0,1\)',)?"
                   r"scale=(\d+):(\d+):flags=bicubic", f)
     assert m, f

@@ -1,6 +1,7 @@
 // Revisão da edição completa (1.4.1): tipo do vídeo e, quando tem narração por cima, o encaixe das falas nas cenas
 // ("Fala X encaixada na cena Y", com empurrão de ±0,5 s), o volume do som original e a legenda "só letra branca".
 // Cada ajuste refaz o plano no app só com o que já foi ouvido (nada é transcrito de novo).
+import { CartaoPlim } from './CartaoPlim'
 import { useEffect, useRef, useState } from 'react'
 import { AudioLines, ChevronLeft, ChevronRight, Eye, Loader2, Mic, Plus, Sparkles, Trash2, X } from 'lucide-react'
 import { apiNarracao, NOMES_TIPO, TEXTO_TIPO, TIPOS_NARRACAO } from '../../api/narracao'
@@ -174,8 +175,7 @@ export function PainelNarracao({ loteId, antes, aoMudarPlano, aoEstado }: { lote
                 descricao="Letra grande, em caixa alta, do jeito que foi falado; cada palavra aparece quando é dita." />
               <Interruptor compacto ligado={est.bipe_palavrao !== false} mudar={(v) => void mexer({ bipe_palavrao: v })} rotulo="Bipe no palavrão"
                 descricao="A voz some na palavra e entra o bipe; a legenda mostra C*RALHO." />
-              <Interruptor compacto ligado={!!est.cartoes} mudar={(v) => void mexer({ cartoes: v })} rotulo="Cartão e plim no dinheiro"
-                descricao="Quando a fala diz um valor, aparece “R$ 300” com um plim. O visual é o de Estilo dos vídeos › Memes e extras." />
+              <CartaoPlim compacto ligado={!!est.cartoes} mudar={(v) => void mexer({ cartoes: v })} />
               <Interruptor compacto ligado={est.encurtar_silencios !== false} mudar={(v) => void mexer({ encurtar_silencios: v })} rotulo="Encurtar silêncios longos"
                 descricao="Pausa de mais de 3 s na narração vira ~1 s (parecia que o vídeo tinha cortado)." />
               {tipo !== 'hibrido' && (

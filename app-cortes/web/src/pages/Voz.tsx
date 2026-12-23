@@ -697,6 +697,7 @@ export default function Voz() {
   const [gerando, setGerando] = useState(false)
   const [novaAberta, setNovaAberta] = useState(false)
   const [verRegistro, setVerRegistro] = useState(false)
+  const [todasFalas, setTodasFalas] = useState(false)
   const [motoresVS, setMotoresVS] = useState<MotorVoiceStudio[] | null>(null)
   const iniciou = useRef(false)
 
@@ -875,8 +876,11 @@ export default function Voz() {
           {dados.tarefas.length > 0 && (
             <Cartao className="p-5">
               <TituloSecao icone={FileAudio} titulo="3. Falas geradas" descricao="Ouça, mostre na pasta ou use como narração de um lote." />
-              <div className="space-y-3">{dados.tarefas.map((t) => <CartaoTarefa key={t.id} t={t} lotes={lotes ?? []} refazer={refazer}
+              <div className="space-y-3">{dados.tarefas.slice(0, todasFalas ? undefined : 5).map((t) => <CartaoTarefa key={t.id} t={t} lotes={lotes ?? []} refazer={refazer}
                 aoExcluir={() => { setDados((d) => d && { ...d, tarefas: d.tarefas.filter((x) => x.id !== t.id) }); recarregar() }} />)}</div>
+              {dados.tarefas.length > 5 && !todasFalas && (
+                <Botao tam="sm" variante="fantasma" className="mt-3" onClick={() => setTodasFalas(true)}>Ver mais {dados.tarefas.length - 5}</Botao>
+              )}
             </Cartao>
           )}
         </div>

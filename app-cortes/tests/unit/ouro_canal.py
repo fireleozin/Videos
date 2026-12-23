@@ -83,7 +83,8 @@ def capturar(cfg_arquivo: dict, regras: str = REGRAS_FICTICIAS) -> dict:
     prompts = {}
 
     def falso(cfg, sistema, pedido, schema, max_tokens=16000):
-        prompts.setdefault("ultimo", []).append(sistema)
+        if "ATENÇÃO: a resposta anterior" not in pedido:      # 1.8.1: a 2ª tentativa repete o mesmo prompt
+            prompts.setdefault("ultimo", []).append(sistema)
         return {"cortes": [], "avaliacoes": [], "cenas": [], "titulos": [], "descricao": "",
                 "momento_thumbnail": {"inicio": 0, "fim": 1}}
     original = selecionar.chamar_claude
