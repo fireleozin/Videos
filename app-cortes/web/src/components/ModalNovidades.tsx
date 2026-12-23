@@ -86,6 +86,8 @@ export const NOVIDADES: Novidade[] = [
     texto: 'Celular e GoPro misturados entram na ordem em que o dia aconteceu, com um clique na lista de vídeos.' },
   { versao: '1.7.7', icone: RefreshCw, titulo: 'Uma janela só depois de atualizar',
     texto: 'A janela antiga fecha sozinha quando a nova aparece.' },
+  { versao: '1.7.7', icone: Mic, titulo: 'Gravar a voz no app', onde: '/voz',
+    texto: 'O “Gravar agora” do Clonar voz recusava toda gravação como se tivesse 0 segundos. Agora aceita.' },
   // 1.7.6 — Ajuda ao lado do sino e tela de atualização
   { versao: '1.7.6', icone: LifeBuoy, titulo: '“Ajuda” ao lado do sino',
     texto: 'Em qualquer tela: conte o que aconteceu, cole um print e o app monta o arquivo para você mandar por WhatsApp ou e-mail.' },

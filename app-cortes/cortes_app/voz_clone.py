@@ -398,7 +398,12 @@ def duracao(caminho: str | Path) -> float:
     try:
         return float(r.stdout.decode().strip())
     except ValueError:
-        return 0.0
+        pass
+    # 1.7.7: a gravação feita no app (WebM do navegador) não traz a duração escrita: "N/A" virava 0,0 s e toda gravação era recusada.
+    # Aí conta o som de verdade: PCM mono 8 kHz de 16 bits = 16000 bytes por segundo
+    r = midia.rodar([midia.FFMPEG, "-v", "error", "-nostdin", "-i", str(caminho), "-vn", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"],
+                    timeout=120)
+    return round(len(r.stdout) / 16000, 2)
 
 
 def criar_perfil(nome: str, arquivo_tmp: Path, consentimento: bool, inicio: float = 0.0) -> dict:
