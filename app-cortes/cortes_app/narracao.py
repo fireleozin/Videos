@@ -3,6 +3,7 @@
 Dois jeitos de ter o áudio num lote de "Edição completa":
 - **Áudio do próprio vídeo** (o de sempre):
   - "conversa": só as falas, sem pausas. É exatamente o comportamento da 1.4.0 (este módulo não mexe em nada);
+  - "juntar" (1.7.7): todos os vídeos inteiros, na ordem da lista, com o som deles; nada é cortado nem enfeitado;
   - "vlog": as falas e, entre elas, cenas curtas sem fala (2-4 s) com imagem boa (ver com_broll).
 - **Narração por cima** (um áudio separado, ex.: .m4a do celular gravado assistindo o vídeo). A narração é a linha
   do tempo mestre:
@@ -45,10 +46,11 @@ from pathlib import Path
 
 from . import config, midia, transcrever
 
-TIPOS_PROPRIO = ("conversa", "vlog")
+TIPOS_PROPRIO = ("conversa", "vlog", "juntar")
 TIPOS_NARRACAO = ("montado", "bruto", "hibrido")
 TIPOS = TIPOS_PROPRIO + TIPOS_NARRACAO
 NOMES = {"conversa": "Conversa", "vlog": "Vlog (fala + cenas curtas)",
+         "juntar": "Só juntar os vídeos",
          "montado": "Vídeo já montado (só narração e legenda)", "bruto": "Gravação bruta + narração",
          "hibrido": "Misto (fala na câmera + narração nos vãos)"}
 VEL_MIN, VEL_MAX = 0.85, 1.25          # duração na saída / duração no original (1,25 = 20% mais lento): com gente
@@ -865,6 +867,15 @@ def plano_hibrido(V: float, bons: list, pal_video: list, frs: list, ancoras: lis
 
 
 # ---------------------------------------------------------------- vlog (N2): cenas sem fala entre as falas
+def aplicar_juntar(item: dict, videos: list) -> None:
+    """1.7.7 "Só juntar os vídeos": cada vídeo inteiro, na ordem da lista. Sem tirar pausa e sem legenda (a legenda pode ser ligada na
+    revisão); os enfeites automáticos ficam de fora no render (renderizar._so_juntar). Vídeo de menos de 0,2 s (arquivo vazio) não entra."""
+    item["trechos"] = [{"video": v["id"], "inicio": 0.0, "fim": round(_num(v.get("duracao")), 3), "capitulo": ""}
+                       for v in videos if _num(v.get("duracao")) >= 0.2]
+    item["tirar_pausas"] = False
+    item["legendas"] = False
+
+
 def com_broll(trechos: list, videos: list, musica_ou_narracao: bool = False, log=None) -> list:
     """Trechos de fala do roteiro + cenas curtas sem fala (2-4 s; até 6 s com música/narração por cima) nos vãos
     entre falas do mesmo vídeo, com imagem boa. No máximo 35% do vídeo final sem fala e nunca duas cenas sem fala
@@ -1176,6 +1187,10 @@ def preparar_edicao(lote: str, dados: dict, videos: list, cfg: dict, item: dict,
     est["bipe_palavrao"] = bool(cfg.get("bipe_palavrao", True))
     if tipo in ("montado", "bruto"):       # a narração entra um pouco depois do começo da cena (opção do canal)
         est["desloc"] = round(float(cfg.get("atraso_narracao_s", 0.3) or 0.0), 2)
+    if tipo == "juntar":
+        aplicar_juntar(item, videos)
+        gravar_estado(lote, est)
+        return item
     if tipo == "vlog" and est["placas"]:
         item["placas_auto"] = True        # o render normal (editor_render) borra as placas achadas
         if status:
@@ -1935,6 +1950,7 @@ def ajustar(lote: str, mudancas: dict, cfg: dict) -> dict:
         if item is not None:
             if "trechos_fala" not in item:
                 item["trechos_fala"] = [dict(t) for t in item.get("trechos") or []]
+            era_juntar = item.get("tipo_video") == "juntar"
             item["tipo_video"] = est["tipo"]
             if est["tipo"] in TIPOS_PROPRIO:
                 fala = [dict(t) for t in item["trechos_fala"]]
@@ -1944,6 +1960,10 @@ def ajustar(lote: str, mudancas: dict, cfg: dict) -> dict:
                 if est["tipo"] == "vlog":
                     item["placas_auto"] = bool(est.get("placas", True))
                 item["tirar_pausas"] = bool(cfg.get("tirar_pausas", True))
+                if era_juntar:
+                    item["legendas"] = bool(cfg.get("legendas_edicao", True))
+                if est["tipo"] == "juntar":
+                    aplicar_juntar(item, dados.get("videos") or [])
                 item.pop("narracao", None)
                 item.pop("duracao_narracao", None)
                 item["duracao"] = round(sum(_num(t["fim"]) - _num(t["inicio"]) for t in item["trechos"]), 1)

@@ -1414,8 +1414,13 @@ def _cenas_sem_fala(videos: list, cfg: dict) -> list:
 def _analisar_edicao(lote: str, dados: dict, videos: list, cfg: dict, regras: str) -> None:
     from . import heuristica
     status(lote, "escolhendo", 0.7, "Montando o roteiro de edição…")
-    ed = _escolher_com_reserva(lote, dados, lambda: selecionar.escolher_edicao(videos, cfg, regras),
-                               lambda: heuristica.escolher_edicao(videos, cfg))
+    from . import narracao
+    juntar = narracao.tipo_do_lote(dados) == "juntar"
+    if juntar:                    # 1.7.7: não há o que escolher (e não gasta IA); o roteiro da fala fica só para trocar o tipo depois
+        ed = heuristica.escolher_edicao(videos, cfg)
+    else:
+        ed = _escolher_com_reserva(lote, dados, lambda: selecionar.escolher_edicao(videos, cfg, regras),
+                                   lambda: heuristica.escolher_edicao(videos, cfg))
     cenas = []
     for c in ed["cenas"]:
         aj = selecionar.ajustar_as_palavras([c], videos)
@@ -1433,7 +1438,7 @@ def _analisar_edicao(lote: str, dados: dict, videos: list, cfg: dict, regras: st
             "legendas": bool(cfg.get("legendas_edicao", True)), "tirar_pausas": bool(cfg.get("tirar_pausas", True)),
             "desfocar": bool(cfg.get("desfocar_padrao")), "titulo_gancho": "", "aprovado": True,
             "qualidade": op.get("qualidade", "1080p")}
-    from . import narracao      # 1.4.1: tipo do vídeo (vlog/narração). "Conversa": devolve o item sem mexer
+    # 1.4.1: tipo do vídeo (vlog/narração). "Conversa": devolve o item sem mexer
     item = narracao.preparar_edicao(lote, dados, videos, cfg, item, status=lambda e, p, m: status(lote, e, p, m),
                                     log=lambda m: log(lote, m))
     if cfg.get("bipe_palavrao") and not item.get("narracao"):     # 1.4.1: palavrão com bipe também na edição
@@ -1459,9 +1464,13 @@ def _analisar_edicao(lote: str, dados: dict, videos: list, cfg: dict, regras: st
         status(lote, "revisao", 1.0, f"Narração encaixada nas cenas (~{item['duracao_estimada'] / 60:.1f} min). "
                                      "Confira o encaixe e aprove.")
         return
+    if juntar:
+        status(lote, "revisao", 1.0, f"{len(item['trechos'])} vídeos juntos, inteiros e na ordem (~{item['duracao_estimada'] / 60:.1f} min). "
+                                     "Confira a ordem e aprove.")
+        return
     if so_imagem:
         status(lote, "revisao", 1.0, f"Não achei fala nestes vídeos: montei {len(cenas)} cenas só com as imagens, na ordem "
-                                     f"(~{item['duracao_estimada'] / 60:.1f} min). Para contar a história, use “Narração por cima”.")
+                                     f"(~{item['duracao_estimada'] / 60:.1f} min). Para contar a história, use “Narração por cima”; para usar cada vídeo inteiro, troque o tipo para “Só juntar os vídeos”.")
         return
     status(lote, "revisao", 1.0, f"Roteiro com {len(cenas)} cenas (~{item['duracao_estimada'] / 60:.1f} min "
                                  f"depois de tirar as pausas). Revise e aprove.")

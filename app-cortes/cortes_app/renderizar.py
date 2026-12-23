@@ -1359,6 +1359,12 @@ def _mascarar_palavrao(palavra: str, cfg: dict) -> str:
     return legendas.censurar(str(palavra), {**(config.PADRAO.get("censura") or {}), **PALAVROES_EXTRA, **censura})
 
 
+def _so_juntar(corte: dict) -> bool:
+    """1.7.7: edição do tipo "Só juntar os vídeos": sai como foi filmado (sem zoom, pop-up, transição, som de efeito nem corte de imagem
+    escura). Placa, rosto, dado pessoal e palavrão seguem as opções do canal."""
+    return corte.get("tipo_video") == "juntar"
+
+
 def _plano_v2(corte: dict) -> bool:
     """Corte de plano versão 2 (1.4.0): a seleção já decidiu o que esconder (campo "ocultar"); a detecção antiga de
     dado pessoal (privacidade.trechos_sensiveis) fica só para os lotes antigos. Sem isso, o "Tirar bipe" da tela não
@@ -2168,7 +2174,11 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     por_bloco = TRECHOS_POR_BLOCO_SEGURO if seguro else TRECHOS_POR_BLOCO
     t_comeco = time.monotonic()
     editor_render.novo_render()      # avisos do editor desta tentativa (vão para o relatório do vídeo)
-    if _plano_v2(corte):             # corte à mão / trechos mexidos: o bipe de palavrão do canal vale igual
+    juntar = _so_juntar(corte)
+    if juntar:
+        cfg = dict(cfg, transicao_capitulos=False, jcut_edicao=False, sfx_edicao=False, sfx_cortes=False, chicote_cortes=False,
+                   musica_ritmo=False)
+    if _plano_v2(corte) or juntar:   # corte à mão / trechos mexidos: o bipe de palavrão do canal vale igual
         editor_render.garantir_palavroes(corte, transcricoes, cfg)
     etapas = {}                      # tempo de cada etapa (s): vai para o relatório do render
     # _oi: índice do trecho no plano (os selos da seleção se posicionam por ele)
@@ -2213,6 +2223,9 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     tirar = corte.get("tirar_pausas", cfg.get("tirar_pausas", True))
     zoom = bool(ap["memes"].get("zoom", True)) and tirar
     memes = ap["memes"]
+    if juntar:
+        memes = dict(memes, zoom_enfase=False, punch_in=False, popup_dinheiro=False, popup_numeros=False, comentarios=False,
+                     comentarios_auto=False, auto=False, emojis=False)
     usar_enfase = bool(memes.get("zoom_enfase", True))
     amp_enfase, espaco_enfase = (0.08, 20.0) if edicao else (0.10, 5.0)
     # punch-in pela voz (cortes): 1,12 com fonte de alta resolução; 1,10 se a fonte for 1080p
@@ -2475,6 +2488,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             except Exception:
                 lumas = []
         congelar = []
+        if juntar:
+            lumas = []                # vídeo inteiro: cena escura (noite, túnel) também fica
         pretos = rostos.escuros(lumas, d)
         escuros_ = rostos.escuros(lumas, d, minimo=0.3, criterio=lambda m, *_: m < rostos.ESCURO_MEDIA)
         vad = (pausas.fala_vad(src) if inf.tem_audio else []) if (pretos or escuros_) else []
@@ -2855,7 +2870,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     # ---------- sobreposições: emojis e selo do canal ----------
     atual = "[cv]"
     emojis_usados = []
-    if ap["memes"].get("emojis") and not corte.get("sem_emojis"):
+    if memes.get("emojis") and not corte.get("sem_emojis"):
         # emoji e pop-up de dinheiro ao mesmo tempo poluem a tela: o pop-up (informação) ganha
         fim_util = total - 0.3 if (cfg.get("usar_tela_final", True) and formato == "vertical" and not previa) else total
         lista = [(tm, nome) for tm, nome in _emojis_no_tempo(corte, info_trechos, inicios)

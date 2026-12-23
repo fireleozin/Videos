@@ -119,7 +119,7 @@ export function PainelNarracao({ loteId, aoMudarPlano, aoEstado }: { loteId: str
   if (erro || !est || est.edicao === false) return null
   const tipo = est.tipo
   const comNarracao = TIPOS_NARRACAO.includes(tipo)
-  const tiposPossiveis: TipoVideo[] = est.tem_narracao ? ['montado', 'bruto', 'hibrido', 'conversa', 'vlog'] : ['conversa', 'vlog']
+  const tiposPossiveis: TipoVideo[] = est.tem_narracao ? ['montado', 'bruto', 'hibrido', 'conversa', 'vlog', 'juntar'] : ['conversa', 'vlog', 'juntar']
   const r = est.resumo
   const lim = est.limites
   const sug = est.sugestao

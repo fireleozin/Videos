@@ -1,7 +1,7 @@
 // Estúdio, Edição completa (1.4.1): de onde vem o áudio (do próprio vídeo ou narração gravada à parte) e o tipo
 // do vídeo. O app sugere o tipo (com o motivo numa linha), mas quem confirma é a pessoa: nada é aplicado escondido.
 import { useEffect, useRef, useState } from 'react'
-import { Clapperboard, Film, FolderOpen, Layers, Loader2, Mic, MessagesSquare, Sparkles, Video as IconeVideo, X } from 'lucide-react'
+import { Clapperboard, Film, FolderOpen, Layers, ListVideo, Loader2, Mic, MessagesSquare, Sparkles, Video as IconeVideo, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { apiNarracao, NOMES_TIPO, TEXTO_TIPO, TIPOS_NARRACAO } from '../api/narracao'
@@ -33,7 +33,7 @@ export const ESCOLHA_PADRAO: EscolhaAudio = { fonte: 'video', tipo: 'conversa', 
 export function opcoesDaEscolha(e: EscolhaAudio): Record<string, unknown> {
   const sug = e.sugestao ? { sugestao_tipo: { tipo: e.sugestao.tipo, motivo: e.sugestao.motivo } } : {}
   const dest = e.destino && e.destino !== 'youtube' ? { destino: e.destino } : {}
-  if (e.fonte === 'video') return e.tipo === 'vlog' ? { tipo_video: 'vlog', desfocar_placas: e.placas, ...sug, ...dest } : dest
+  if (e.fonte === 'video') return e.tipo !== 'conversa' ? { tipo_video: e.tipo, desfocar_placas: e.placas, ...sug, ...dest } : dest
   return { tipo_video: e.tipo, narracao: e.narracao?.caminho, desfocar_placas: e.placas, ...sug, ...dest }
 }
 
@@ -47,7 +47,7 @@ export function resumoEscolha(e: EscolhaAudio): string {
   return (e.fonte === 'video' ? NOMES_TIPO[e.tipo] : `${NOMES_TIPO[e.tipo]} · ${e.narracao?.nome ?? 'sem narração'}`) + d
 }
 
-const ICONES: Record<TipoVideo, LucideIcon> = { conversa: MessagesSquare, vlog: Film, montado: Clapperboard, bruto: Layers, hibrido: IconeVideo }
+const ICONES: Record<TipoVideo, LucideIcon> = { conversa: MessagesSquare, vlog: Film, juntar: ListVideo, montado: Clapperboard, bruto: Layers, hibrido: IconeVideo }
 
 function CartaoTipo({ tipo, ativo, sugerido, onClick }: { tipo: TipoVideo; ativo: boolean; sugerido: boolean; onClick: () => void }) {
   const Icone = ICONES[tipo]
@@ -123,7 +123,7 @@ export function EscolhaAudioEdicao({ caminhos, valor, mudar }: { caminhos: strin
     } catch (e) { toast.erro(e) }
   }
 
-  const tipos: TipoVideo[] = valor.fonte === 'video' ? ['conversa', 'vlog'] : TIPOS_NARRACAO
+  const tipos: TipoVideo[] = valor.fonte === 'video' ? ['conversa', 'vlog', 'juntar'] : TIPOS_NARRACAO
   const sug = valor.sugestao
   const sugDoGrupo = sug && tipos.includes(sug.tipo)
 
