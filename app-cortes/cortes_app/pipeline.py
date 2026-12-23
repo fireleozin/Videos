@@ -1387,6 +1387,30 @@ def _foi_trava(e: BaseException) -> bool:
     return False
 
 
+CENA_SEM_FALA_S = 6.0       # clipe sem fala: entra inteiro até aqui; do mais comprido, o melhor pedaço deste tamanho
+
+
+def _cenas_sem_fala(videos: list, cfg: dict) -> list:
+    """1.7.7: ninguém fala em nenhum vídeo. O roteiro é feito pela fala, e clipes curtos assim davam um plano vazio, que só quebrava na
+    hora de gerar. Entram todos, na ordem, pela imagem; se passar do tamanho pedido, cada um encurta por igual (nunca menos de 1,5 s)."""
+    from . import cenas as _cenas
+    teto = float(cfg.get("duracao_edicao_max", 15) or 15) * 60
+    durs = [(v, float(v["transcricao"].get("duracao") or v.get("duracao") or 0)) for v in videos]
+    durs = [(v, d) for v, d in durs if 1.0 <= d < float("inf")]
+    cada = max(min(CENA_SEM_FALA_S, teto / max(len(durs), 1)), 1.5)
+    out = []
+    for v, d in durs:
+        a, b = 0.0, d
+        if d > cada + 0.05:
+            a, b = (d - cada) / 2, (d + cada) / 2
+            try:
+                a, b = _cenas.melhor_janela(_cenas.amostras(v["caminho"]), 0.0, d, min(cada, 2.0), cada) or (a, b)
+            except Exception:  # noqa: BLE001  (sem leitura da imagem: o meio do vídeo)
+                pass
+        out.append({"video": v["id"], "inicio": round(float(a), 2), "fim": round(float(b), 2), "capitulo": "", "sem_fala": True})
+    return out
+
+
 def _analisar_edicao(lote: str, dados: dict, videos: list, cfg: dict, regras: str) -> None:
     from . import heuristica
     status(lote, "escolhendo", 0.7, "Montando o roteiro de edição…")
@@ -1396,6 +1420,12 @@ def _analisar_edicao(lote: str, dados: dict, videos: list, cfg: dict, regras: st
     for c in ed["cenas"]:
         aj = selecionar.ajustar_as_palavras([c], videos)
         cenas += [dict(t, capitulo=c.get("capitulo", "")) for t in aj]
+    so_imagem = not cenas
+    if so_imagem:
+        cenas = _cenas_sem_fala(videos, cfg)
+        log(lote, f"Nenhuma fala nos {len(videos)} vídeos: roteiro com as imagens, na ordem ({len(cenas)} cenas)")
+        if not cenas:
+            raise RuntimeError("Não achei nada para montar nestes vídeos: eles estão vazios ou têm menos de 1 segundo. Confira os arquivos.")
     op = dados.get("opcoes") or {}
     item = {"id": "E1", "titulos": ed["titulos"], "titulo": (ed["titulos"] or ["Vídeo"])[0],
             "descricao": ed["descricao"], "momento_thumbnail": ed.get("momento_thumbnail"),
@@ -1428,6 +1458,10 @@ def _analisar_edicao(lote: str, dados: dict, videos: list, cfg: dict, regras: st
     if item.get("narracao"):     # 1.4.1: narração por cima (nada de pausas tiradas)
         status(lote, "revisao", 1.0, f"Narração encaixada nas cenas (~{item['duracao_estimada'] / 60:.1f} min). "
                                      "Confira o encaixe e aprove.")
+        return
+    if so_imagem:
+        status(lote, "revisao", 1.0, f"Não achei fala nestes vídeos: montei {len(cenas)} cenas só com as imagens, na ordem "
+                                     f"(~{item['duracao_estimada'] / 60:.1f} min). Para contar a história, use “Narração por cima”.")
         return
     status(lote, "revisao", 1.0, f"Roteiro com {len(cenas)} cenas (~{item['duracao_estimada'] / 60:.1f} min "
                                  f"depois de tirar as pausas). Revise e aprove.")
