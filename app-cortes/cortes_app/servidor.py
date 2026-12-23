@@ -781,7 +781,9 @@ _SERVIDOR = {"previa_url", "previa_estado", "previa_versao", "previa_arquivo", "
              "destino", "versao_curta", "arquivo_curto", "duracao_curta", "formato_curto", "descartado_curta",
              "erro_curta",
              # 1.6.3: a prévia travou/deu erro (escritos pelo motor; a tela salvando o plano não pode apagar o aviso)
-             "previa_travou", "previa_falha"}
+             "previa_travou", "previa_falha",
+             # 1.7.7: o tipo do vídeo tem rota própria (PUT /narracao)
+             "tipo_video", "trechos_fala", "narracao", "duracao_narracao"}
 
 
 def _aplicar_liberados(c: dict) -> None:
@@ -821,6 +823,11 @@ def _salvar_plano_travado(lote: str, novo: dict):
     for c in itens_novos:
         # sugestão que a tela trouxe para os cortes (id novo, "veio_de": "S3"): leva o registro do motor junto
         velho = por_id.get(c.get("id")) or por_id.get(c.get("veio_de")) or {}
+        # 1.7.7: a tela ainda não viu a troca de tipo (ex.: "Só juntar os vídeos"): as cenas dela são as de antes e não desfazem a troca
+        if velho and c.get("tipo_video") != velho.get("tipo_video"):
+            for k in ("trechos", "tirar_pausas", "legendas"):
+                if k in velho:
+                    c[k] = velho[k]
         for k in list(c.keys()):
             if k in _SERVIDOR:
                 c.pop(k)

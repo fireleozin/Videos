@@ -78,9 +78,37 @@ def test_lote_que_deu_erro_vira_juntar_na_revisao_e_volta(lote, tmp_path):
     e = _plano(lid)
     assert [round(t["fim"]) for t in e["trechos"]] == [3, 8] and e["duracao_estimada"] == 11.0
     assert abs(midia.info(str(_gerar(e, videos, cfg, tmp_path))).duracao - 11.0) < 0.3
-    narracao.ajustar(lid, {"tipo": "vlog"}, cfg)
+    with pytest.raises(ValueError, match="Não achei fala"):       # ninguém fala: montar pela fala daria o roteiro vazio de novo
+        narracao.ajustar(lid, {"tipo": "vlog"}, cfg)
+    assert _plano(lid)["tipo_video"] == "juntar"
+
+
+@pytest.mark.parametrize("sobra", [0.1, 1.0, 2.9])
+def test_ultimo_video_vai_ate_o_fim_mesmo_com_fala(lote, tmp_path, sobra):
+    f = 4.0 - sobra
+    lid, dados, videos, cfg = lote(["red", "green"], [3.0, 4.0], {"tipo_video": "juntar"}, {1: [[f - 0.6, f, "tchau"]]})
+    pipeline._analisar_edicao(lid, dados, videos, cfg, "")
+    assert abs(midia.info(str(_gerar(_plano(lid), videos, cfg, tmp_path))).duracao - 7.0) < 0.1
+    narracao.ajustar(lid, {"tipo": "conversa"}, cfg)              # com fala, dá para voltar
     e = _plano(lid)
-    assert e["legendas"] is True and e["tirar_pausas"] is True and e["tipo_video"] == "vlog"
+    assert e["legendas"] is True and e["tirar_pausas"] is True and e["trechos"]
+
+
+def test_tela_atrasada_nao_desfaz_a_troca_de_tipo(lote, app_isolado):
+    """Achado do crítico: a tela salva o plano inteiro; com as cenas de antes, apagava a troca."""
+    from cortes_app import servidor
+    lid, dados, videos, cfg = lote(["red", "green"], [3.0, 4.0], {})
+    velho = {"modo": "edicao", "edicao": {"id": "E1", "titulos": ["x"], "titulo": "x", "descricao": "", "trechos": [], "formato": "horizontal",
+                                          "modo": "auto", "legendas": True, "tirar_pausas": True, "aprovado": True}}
+    pipeline.gravar(lid, "plano.json", velho)
+    narracao.ajustar(lid, {"tipo": "juntar"}, cfg)
+    velho["edicao"]["titulo"] = "Meu dia"
+    servidor._salvar_plano_travado(lid, json.loads(json.dumps(velho)))
+    e = _plano(lid)
+    assert e["titulo"] == "Meu dia" and len(e["trechos"]) == 2 and e["tirar_pausas"] is False and e["tipo_video"] == "juntar"
+    e["trechos"].reverse()                                        # a tela em dia muda a ordem normalmente
+    servidor._salvar_plano_travado(lid, {"modo": "edicao", "edicao": json.loads(json.dumps(e))})
+    assert [t["video"] for t in _plano(lid)["trechos"]] == ["V2", "V1"]
 
 
 def test_palavrao_continua_com_bipe(lote, monkeypatch):

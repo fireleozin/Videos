@@ -726,6 +726,8 @@ export interface Edicao {
   placas_auto?: boolean
   modo: Enquadramento
   trechos: Trecho[]
+  /** tipo do vídeo (rota própria: PUT /narracao); ausente = conversa */
+  tipo_video?: string
   duracao: number
   duracao_estimada: number
   previa_url: string | null

@@ -1954,6 +1954,8 @@ def ajustar(lote: str, mudancas: dict, cfg: dict) -> dict:
             item["tipo_video"] = est["tipo"]
             if est["tipo"] in TIPOS_PROPRIO:
                 fala = [dict(t) for t in item["trechos_fala"]]
+                if tipo in ("conversa", "vlog") and not fala:
+                    raise ValueError("Não achei fala nestes vídeos, então não dá para montar pela fala. Use “Só juntar os vídeos”.")
                 dados = pipeline.ler(lote, "lote.json") or {}
                 item["trechos"] = com_broll(fala, dados.get("videos") or [], bool(cfg.get("musica_edicao"))) \
                     if est["tipo"] == "vlog" else fala

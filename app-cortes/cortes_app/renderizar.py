@@ -2177,7 +2177,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     juntar = _so_juntar(corte)
     if juntar:
         cfg = dict(cfg, transicao_capitulos=False, jcut_edicao=False, sfx_edicao=False, sfx_cortes=False, chicote_cortes=False,
-                   musica_ritmo=False)
+                   musica_ritmo=False, limpar_audio=False)     # som como foi gravado: só o volume é acertado
     if _plano_v2(corte) or juntar:   # corte à mão / trechos mexidos: o bipe de palavrão do canal vale igual
         editor_render.garantir_palavroes(corte, transcricoes, cfg)
     etapas = {}                      # tempo de cada etapa (s): vai para o relatório do render
@@ -2374,7 +2374,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         # relativa ao ruído do carro), sem cortar a risada no meio, sem pegar a próxima fala nem passar do arquivo.
         # Vale nos dois sentidos: alonga ou encurta o fim planejado
         fim_respiro = None
-        if i == len(trechos) - 1 and palavras_vid:
+        if i == len(trechos) - 1 and palavras_vid and not juntar:      # "Só juntar": o último vídeo também vai até o fim
             try:
                 if inf.tem_audio and vid not in energias:
                     energias[vid] = pausas.energia(src)
@@ -2390,7 +2390,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         # a última imagem fica parada mais um pouco, em silêncio, até ~0,5 s depois da palavra (a próxima fala
         # nunca entra: o som do trecho acaba antes dela)
         respiro_extra = 0.0
-        if i == len(trechos) - 1 and palavras_vid:
+        if i == len(trechos) - 1 and palavras_vid and not juntar:      # "Só juntar": o último vídeo também vai até o fim
             ws_fim = [w for w in palavras_vid if a <= float(w[0]) < b]
             if ws_fim:
                 folga_fim = b - pausas._fim_real(ws_fim[-1])

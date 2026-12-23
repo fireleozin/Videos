@@ -13,6 +13,7 @@ def test_roteiro_vazio_diz_o_que_fazer(app_isolado, monkeypatch):
     (config.LOTES / lid / "plano.json").write_text(json.dumps({"modo": "edicao", "edicao": {"id": "E1", "trechos": []}}), encoding="utf-8")
     with pytest.raises(RuntimeError, match="Só juntar os vídeos"):
         pipeline.renderizar(lid)
+    assert pipeline.ler(lid, "plano.json")["edicao"]["erro_render"]      # a tela de erro mostra "Ajustar e gerar de novo"
 
 
 def test_tipo_aceito_sem_narracao():

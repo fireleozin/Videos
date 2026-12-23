@@ -9,6 +9,8 @@ export type EstadoSalvar = 'salvo' | 'pendente' | 'salvando' | 'erro'
 // Campos que o servidor calcula e que sempre vêm dele (prévia e durações).
 function mesclarItem<T extends Corte | Edicao>(local: T, srv: T | undefined): T {
   if (!srv) return local
+  // 1.7.7: o tipo do vídeo mudou no servidor ("Só juntar os vídeos"): as cenas mudaram com ele e valem as de lá
+  if ((local as Edicao).tipo_video !== (srv as Edicao).tipo_video) return srv
   // A prévia pedida agora fica "gerando" até o servidor responder com um estado novo.
   const estado = local.previa_estado === 'gerando' && !srv.previa_estado ? 'gerando' : srv.previa_estado
   const novo = { ...local, previa_url: srv.previa_url, previa_estado: estado, duracao: srv.duracao, duracao_estimada: srv.duracao_estimada }

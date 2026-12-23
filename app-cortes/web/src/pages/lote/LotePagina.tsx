@@ -274,7 +274,7 @@ export default function LotePagina() {
         className="flex w-full items-center gap-2 rounded-xl border border-linha bg-painel px-4 py-3 text-left text-[14px] font-medium hover:border-linha2">
         <ChevronDown className={cx('h-4 w-4 text-texto2 transition-transform', ajustar && 'rotate-180')} />
         Ajustar e gerar de novo
-        <span className="font-normal text-texto3">· mude ganchos, tempos ou enquadramento</span>
+        <span className="font-normal text-texto3">· {lote.modo === 'edicao' ? 'mude o tipo do vídeo, a ordem ou os tempos' : 'mude ganchos, tempos ou enquadramento'}</span>
       </button>
       {ajustar && <div className="mt-4">{revisao}</div>}
     </div>

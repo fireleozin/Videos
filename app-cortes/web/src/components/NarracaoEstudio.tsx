@@ -125,7 +125,7 @@ export function EscolhaAudioEdicao({ caminhos, valor, mudar }: { caminhos: strin
 
   const tipos: TipoVideo[] = valor.fonte === 'video' ? ['conversa', 'vlog', 'juntar'] : TIPOS_NARRACAO
   const sug = valor.sugestao
-  const sugDoGrupo = sug && tipos.includes(sug.tipo)
+  const sugDoGrupo = sug && tipos.includes(sug.tipo) && valor.tipo !== 'juntar'      // já disse que é só juntar: nada a sugerir
 
   return (
     <div>

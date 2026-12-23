@@ -1429,7 +1429,7 @@ def _analisar_edicao(lote: str, dados: dict, videos: list, cfg: dict, regras: st
     if so_imagem:
         cenas = _cenas_sem_fala(videos, cfg)
         log(lote, f"Nenhuma fala nos {len(videos)} vídeos: roteiro com as imagens, na ordem ({len(cenas)} cenas)")
-        if not cenas:
+        if not cenas and not juntar:
             raise RuntimeError("Não achei nada para montar nestes vídeos: eles estão vazios ou têm menos de 1 segundo. Confira os arquivos.")
     op = dados.get("opcoes") or {}
     item = {"id": "E1", "titulos": ed["titulos"], "titulo": (ed["titulos"] or ["Vídeo"])[0],
@@ -1789,8 +1789,12 @@ def renderizar(lote: str, ids: list | None = None) -> None:
     prontos.mkdir(exist_ok=True)
     edicao = plano.get("modo") == "edicao"
     if edicao and not (plano.get("edicao") or {}).get("trechos"):      # 1.7.7: roteiro vazio (lotes de antes): diz o que fazer
-        raise RuntimeError("O roteiro deste vídeo está vazio: o app não achou fala nos vídeos. Abra “Ajustar e gerar de novo” e, em “Áudio "
-                           "e tipo do vídeo”, escolha “Só juntar os vídeos”.")
+        motivo = "O roteiro está vazio: o app não achou fala nos vídeos. Em “Ajustar e gerar de novo”, escolha “Só juntar os vídeos”."
+        with config.trava(pasta(lote) / "plano.json"):      # com o motivo no item, a tela de erro mostra o "Ajustar e gerar de novo"
+            atual = ler(lote, "plano.json") or plano
+            atual["edicao"]["erro_render"] = motivo
+            gravar(lote, "plano.json", atual)
+        raise RuntimeError(motivo)
     if not edicao:
         registrar_decisoes(lote, plano, "gerar", dados)
     # 1.6.1: "+curta" = só a versão curta ("Gerar versão curta" do Publicar); a longa pronta é reaproveitada

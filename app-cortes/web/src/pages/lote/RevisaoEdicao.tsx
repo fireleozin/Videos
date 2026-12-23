@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Captions, Check, ChevronDown, ChevronUp, Clapperboard, Loader2, Moon, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { AlertTriangle, Captions, Check, ChevronDown, ChevronUp, Clapperboard, Clock, Loader2, Moon, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { api, urlMiniatura } from '../../api/client'
 import type { Edicao, Enquadramento, Lote, PlanoEdicao, Transcricao, Trecho } from '../../api/types'
-import { Botao, BotaoIcone, Cartao, Interruptor, Segmentado, Selecao } from '../../components/ui'
+import { Aviso, Botao, BotaoIcone, Cartao, Interruptor, Segmentado, Selecao } from '../../components/ui'
 import { Miniatura, Video } from '../../components/Midia'
 import { useToast } from '../../components/Toast'
 import { useDados } from '../../lib/hooks'
@@ -12,7 +12,7 @@ import { IndicadorSalvo } from './IndicadorSalvo'
 import { LinhaDoTempo } from './LinhaDoTempo'
 import { PainelNarracao } from './PainelNarracao'
 import type { EstadoNarracao } from '../../api/narracao'
-import { TIPOS_NARRACAO } from '../../api/narracao'
+import { apiNarracao, TIPOS_NARRACAO } from '../../api/narracao'
 import { PedidoDoLote } from './Revisao141'
 import { useApp, useOpcoesCanal } from '../../lib/contexto'
 import { LONGO_LIGAR_PLACAS, LONGO_SEM_DESFOQUE_A_MAO, padraoPlacas, placasDoCorte } from '../../lib/placas'
@@ -82,6 +82,22 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarSeguro, 
   // placas como o motor vai tratar: na narração vale o estado dela; no resto, o vídeo, o lote e o canal (nesta ordem)
   const placasCanal = useOpcoesCanal(lote.canal)?.desfocar_placas
   const placas = comNarracao && narr?.placas !== undefined ? narr.placas : placasDoCorte(e, padraoPlacas(lote.opcoes, placasCanal))
+  /** 1.7.7: "Só juntar os vídeos" (a lista vira a ordem dos vídeos) e roteiro vazio (ninguém fala em nenhum vídeo) */
+  const juntar = e.tipo_video === 'juntar'
+  const vazio = !e.trechos.length && !comNarracao
+  const [vezPainel, setVezPainel] = useState(0)
+  const [juntando, setJuntando] = useState(false)
+  async function soJuntar() {
+    setJuntando(true)
+    try {
+      if (!(await edit.salvar())) return
+      await apiNarracao.ajustar(lote.id, { tipo: 'juntar' })
+      setVezPainel((n) => n + 1)
+      recarregar()
+    } catch (err) { toast.erro(err) } finally { setJuntando(false) }
+  }
+  const videoDe = (id: string) => lote.videos.find((v) => v.id === id)
+  const comHora = lote.videos.filter((v) => v.gravado_em).length
   const semCenas = !!(e as Edicao & { narracao?: boolean }).narracao || narr?.tipo === 'montado'
 
   // Transcrição de cada vídeo usado (uma vez), para mostrar a primeira fala de cada cena.
@@ -237,7 +253,7 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarSeguro, 
                 <Botao tam="sm" variante="secundario" icone={Captions} onClick={() => setLegenda(true)}>Corrigir a legenda</Botao>
               </div>
             )}
-            <Interruptor ligado={e.tirar_pausas} mudar={(v) => mudar((x) => { x.tirar_pausas = v })} rotulo="Tirar pausas" descricao="Cortes secos nos silêncios; risadas e reações ficam." />
+            {!juntar && <Interruptor ligado={e.tirar_pausas} mudar={(v) => mudar((x) => { x.tirar_pausas = v })} rotulo="Tirar pausas" descricao="Cortes secos nos silêncios; risadas e reações ficam." />}
             <Interruptor ligado={e.desfocar} mudar={(v) => mudar((x) => { x.desfocar = v })} rotulo="Desfocar outras pessoas" descricao="Desfoca o rosto de quem não é você no vídeo todo." />
             {/* 1.7.4: no vídeo longo não há editor de desfoque: diz o que vai acontecer com as placas e o que conferir */}
             <div className="py-3">
@@ -269,7 +285,13 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarSeguro, 
       )}
 
       {/* 1.4.1: tipo do vídeo e narração por cima (com narração, as cenas saem do encaixe e não da lista) */}
-      <PainelNarracao loteId={lote.id} aoMudarPlano={recarregar} aoEstado={setNarr} />
+      {vazio && (
+        <Aviso tipo="alerta" className="mt-6" titulo="Não achei fala nestes vídeos"
+          acao={<Botao tam="sm" variante="primario" carregando={juntando} onClick={soJuntar}>Só juntar os vídeos</Botao>}>
+          Este roteiro é montado pela fala, então ficou vazio. O app pode juntar os {lote.videos.length} vídeos inteiros, um depois do outro.
+        </Aviso>
+      )}
+      <PainelNarracao key={vezPainel} loteId={lote.id} antes={edit.salvar} aoMudarPlano={recarregar} aoEstado={setNarr} />
 
       {/* capítulos e cenas */}
       {semCenas && (
@@ -279,11 +301,13 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarSeguro, 
             : 'Com narração por cima, as cenas seguem o encaixe das falas (acima), e não uma lista.'}
         </p>
       )}
-      {!semCenas && (
+      {!semCenas && !vazio && (
       <Cartao className="mt-6 p-5">
         <div className="mb-4 flex items-baseline justify-between">
-          <h3 className="text-[15px] font-semibold">Capítulos e cenas</h3>
-          <span className="text-[13px] text-texto2">{e.trechos.length} cenas · os campos são tempos do vídeo original; embaixo, onde a cena cai no vídeo final</span>
+          <h3 className="text-[15px] font-semibold">{juntar ? 'Vídeos e ordem' : 'Capítulos e cenas'}</h3>
+          {juntar && comHora > 1 && <Botao tam="sm" variante="fantasma" icone={Clock}
+            onClick={() => mudar((x) => { x.trechos.sort((a, b) => (videoDe(a.video)?.gravado_em ?? '9').localeCompare(videoDe(b.video)?.gravado_em ?? '9')) })}>Ordenar pela hora da gravação</Botao>}
+          <span className="text-[13px] text-texto2">{e.trechos.length} {juntar ? 'vídeos' : 'cenas'} · os campos são tempos do vídeo original; embaixo, onde a cena cai no vídeo final</span>
         </div>
         <div className="space-y-4">
           {caps.map((cap, ci) => (
@@ -300,7 +324,7 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarSeguro, 
               <div className="divide-y divide-linha/70">
                 {cap.itens.map(({ t, i }, k) => (
                   <div key={i} className="flex items-center gap-3 px-3.5 py-2">
-                    <span className="num w-[52px] shrink-0 pl-2 text-[12px] text-texto3">Cena {k + 1}</span>
+                    <span className="num w-[52px] shrink-0 pl-2 text-[12px] text-texto3">{juntar ? `${k + 1}º` : `Cena ${k + 1}`}</span>
                     <button type="button" title="Ver esta cena no player" onClick={() => { setAba('original'); setVideoId(t.video); setTimeout(() => buscar(t.inicio), 80) }}
                       className="group/c relative h-[40px] w-[71px] shrink-0 overflow-hidden rounded-md border border-linha bg-black">
                       <Miniatura src={urlMiniatura(lote.id, t.video, t.inicio + 1) ?? lote.videos.find((v) => v.id === t.video)?.miniatura_url} className="h-full w-full" />
@@ -310,7 +334,9 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarSeguro, 
                       <span className="block truncate text-[13px] text-texto" title={primeiraFala(t)}>
                         {(t as Trecho & { sem_fala?: boolean }).sem_fala ? <span className="text-texto2">Cena sem fala (imagem entre as falas)</span> : primeiraFala(t) ? `“${primeiraFala(t)}”` : falas[t.video] ? <span className="text-texto3">Sem fala no começo</span> : <span className="text-texto3">…</span>}
                       </span>
-                      {lote.videos.length > 1 && <span className="block text-[12px] text-texto3">Vídeo {numVideo(t.video)}</span>}
+                      {lote.videos.length > 1 && <span className="block truncate text-[12px] text-texto3">{juntar
+                        ? `${videoDe(t.video)?.nome ?? ''}${videoDe(t.video)?.gravado_em ? ` · gravado às ${videoDe(t.video)!.gravado_em!.slice(11, 16)}` : ''}`
+                        : `Vídeo ${numVideo(t.video)}`}</span>}
                     </span>
                     <span className="flex shrink-0 flex-col items-end">
                       <span className="flex items-center gap-1.5" role="group" aria-label={`Tempos da cena ${k + 1} no vídeo original`}>
@@ -324,7 +350,7 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarSeguro, 
                       </span>
                     </span>
                     {/* 1.7.7: "Só juntar os vídeos" muda a ordem aqui também */}
-                    {narr?.tipo === 'juntar' && <span className="flex shrink-0">
+                    {juntar && <span className="flex shrink-0">
                       <BotaoIcone icone={ChevronUp} rotulo={`Cena ${k + 1}: mais cedo`} disabled={i === 0} onClick={() => mudar((x) => { x.trechos.splice(i - 1, 0, ...x.trechos.splice(i, 1)) })} />
                       <BotaoIcone icone={ChevronDown} rotulo={`Cena ${k + 1}: mais tarde`} disabled={i === e.trechos.length - 1} onClick={() => mudar((x) => { x.trechos.splice(i + 1, 0, ...x.trechos.splice(i, 1)) })} />
                     </span>}
@@ -348,7 +374,7 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarSeguro, 
           aoSeguro={aoGerarSeguro ? async () => { if (await edit.salvar()) aoGerarSeguro() } : undefined} />
         <div className="flex items-center justify-between gap-6">
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 whitespace-nowrap text-[14px]">
-            {!semCenas && <><span className="font-medium">{e.trechos.length} cenas em {caps.length} capítulos</span>
+            {!semCenas && <><span className="font-medium">{juntar ? `${e.trechos.length} vídeos juntos` : `${e.trechos.length} cenas em ${caps.length} capítulos`}</span>
             <span className="text-texto3">·</span></>}
             {comNarracao && <><span className="font-medium">Narração por cima</span><span className="text-texto3">·</span></>}
             {curta?.destino === 'curto' && vcBarra ? (
@@ -361,8 +387,8 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarSeguro, 
               <span className="text-texto3">+</span>
               <span className="num text-texto2" title="Versão curta para Reels, TikTok e Shorts">curta {mmss(vcBarra.total_curto)}{horizontal && !comNarracao ? ' 9:16' : ''}</span></>}
           </div>
-          {aoGerarANoite && <Botao variante="fantasma" tam="lg" icone={Moon} disabled={!!lote.originais_apagados} carregando={gerando} title="Gera sozinho de madrugada, com o app aberto" onClick={aoGerarANoite}>Gerar à noite</Botao>}
-          <Botao variante="primario" tam="lg" icone={Clapperboard} disabled={!!lote.originais_apagados} carregando={gerando} title={lote.originais_apagados ? 'Os vídeos originais deste lote já foram apagados para liberar espaço.' : undefined} onClick={async () => { if (await edit.salvar()) aoRenderizar() }}>{rotuloRender ?? 'Gerar o vídeo'}</Botao>
+          {aoGerarANoite && <Botao variante="fantasma" tam="lg" icone={Moon} disabled={!!lote.originais_apagados || vazio} carregando={gerando} title="Gera sozinho de madrugada, com o app aberto" onClick={aoGerarANoite}>Gerar à noite</Botao>}
+          <Botao variante="primario" tam="lg" icone={Clapperboard} disabled={!!lote.originais_apagados || vazio} carregando={gerando} title={lote.originais_apagados ? 'Os vídeos originais deste lote já foram apagados para liberar espaço.' : undefined} onClick={async () => { if (await edit.salvar()) aoRenderizar() }}>{rotuloRender ?? 'Gerar o vídeo'}</Botao>
         </div>
       </div>
     </div>
