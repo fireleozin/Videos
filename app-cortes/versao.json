@@ -1,10 +1,12 @@
 {
-  "versao": "1.7.6",
-  "commit": "2f1fc8793a03f320e5f46ffdaccddb86b9aeca5f",
-  "data": "2026-12-22",
+  "versao": "1.7.7",
+  "commit": "69954bd38d0fbccc783dcbcfb8fcbeacf7263072",
+  "data": "2026-12-23",
   "novidades": [
-    "Destaq com \"Ajuda\" ao lado do sino, em todas as telas: conte o que aconteceu, cole um print e o app monta o arquivo para você mandar.",
-    "Da próxima atualização em diante, uma tela mostra em que etapa ela está e há quanto tempo, e o app volta sozinho.",
-    "O ícone do Destaq agora aparece perto do relógio (na setinha do Windows), com Abrir e Sair: ele tinha um defeito e nunca aparecia. E o botão \"Fechar\" ficou vermelho."
+    "Destaq com \"Só juntar os vídeos\" na Edição completa: todos os vídeos inteiros, um depois do outro, com o som deles. Nada é cortado.",
+    "Edição completa com vídeos em que ninguém fala não dá mais erro ao gerar. Um lote que parou nesse erro pode ser aproveitado: abra \"Ajustar e gerar de novo\" e escolha \"Só juntar os vídeos\".",
+    "Botão \"Ordenar pela hora da gravação\": celular e GoPro misturados entram na ordem em que o dia aconteceu.",
+    "Depois de atualizar, fica uma janela só: a antiga fecha sozinha quando a nova aparece.",
+    "Clonar voz: \"Gravar agora\" voltou a funcionar. O app lia a gravação como 0 segundos e recusava."
   ]
 }
