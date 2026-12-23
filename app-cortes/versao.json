@@ -1,10 +1,10 @@
 {
-  "versao": "1.7.5",
-  "commit": "7930ab69efa2f3dc2686ac4d7cb0d9c973a65bf3",
+  "versao": "1.7.6",
+  "commit": "2f1fc8793a03f320e5f46ffdaccddb86b9aeca5f",
   "data": "2026-12-22",
   "novidades": [
-    "Destaq mais simples de revisar: a tela abre direto nos cortes. Música, busca na fala, pedido e corte à mão ficam no botão \"Opções do lote\".",
-    "Menu mais curto: Memes, Música, Efeitos prontos, Clonar voz e Referências ficam em \"Extras\". Nada foi removido.",
-    "A descrição do post aparece resumida em cada corte; clique nela para mudar."
+    "Destaq com \"Ajuda\" ao lado do sino, em todas as telas: conte o que aconteceu, cole um print e o app monta o arquivo para você mandar.",
+    "Da próxima atualização em diante, uma tela mostra em que etapa ela está e há quanto tempo, e o app volta sozinho.",
+    "O ícone do Destaq agora aparece perto do relógio (na setinha do Windows), com Abrir e Sair: ele tinha um defeito e nunca aparecia. E o botão \"Fechar\" ficou vermelho."
   ]
 }
