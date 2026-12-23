@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useContaMudanca } from '../lib/sairSemSalvar'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { AlertTriangle, Check, CheckCircle2, EyeOff, Undo2, Clock, ExternalLink, Hash, History, Loader2, Plus, Send, X, BadgeCheck } from 'lucide-react'
 import { api } from '../api/client'
@@ -89,6 +90,7 @@ export default function Publicar() {
   const hashtags = tags.join(' ')
   const tudo = [titulo, descricao, hashtags].filter(Boolean).join('\n\n')
   const mudou = atual && (titulo !== atual.titulo || descricao !== atual.descricao || hashtags !== separar(atual.hashtags?.trim() || config?.hashtags || '').join(' '))
+  useContaMudanca(!!mudou)
 
   async function salvarTextos() {
     if (!atual || !mudou) return

@@ -82,6 +82,8 @@ export const NOVIDADES: Novidade[] = [
   // 1.7.6 — Ajuda ao lado do sino e tela de atualização
   { versao: '1.7.6', icone: LifeBuoy, titulo: '“Ajuda” ao lado do sino',
     texto: 'Em qualquer tela: conte o que aconteceu, cole um print e o app monta o arquivo para você mandar por WhatsApp ou e-mail.' },
+  { versao: '1.7.6', icone: Pin, titulo: 'Destaq perto do relógio',
+    texto: 'O ícone fica na setinha do Windows enquanto o app está aberto, com Abrir e Sair no botão direito. E o “Fechar” do menu ficou vermelho.' },
   { versao: '1.7.6', icone: RefreshCw, titulo: 'Atualização com andamento',
     texto: 'Da próxima atualização em diante, uma tela mostra a etapa e há quanto tempo, e o app volta sozinho.' },
   // 1.7.5 — a revisão começa pelos cortes e o menu ficou curto

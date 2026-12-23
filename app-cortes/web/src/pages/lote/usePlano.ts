@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { saidaLivre } from '../../lib/sairSemSalvar'
 import { api } from '../../api/client'
 import type { Corte, Edicao, Plano } from '../../api/types'
 import { useToast } from '../../components/Toast'
@@ -96,7 +97,7 @@ export function usePlano(loteId: string, servidor: Plano | null | undefined, ver
   // salva o que faltar ao sair da página
   useEffect(() => () => { if (pendente.current && ref.current) api.salvarPlano(loteId, ref.current).catch(() => {}) }, [loteId])
   useEffect(() => {
-    const f = (e: BeforeUnloadEvent) => { if (pendente.current) { salvar(); e.preventDefault() } }
+    const f = (e: BeforeUnloadEvent) => { if (pendente.current) { salvar(); if (!saidaLivre()) e.preventDefault() } }
     window.addEventListener('beforeunload', f)
     return () => window.removeEventListener('beforeunload', f)
   }, [salvar])

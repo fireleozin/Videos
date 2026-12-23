@@ -9,6 +9,7 @@ Atalho da Área de Trabalho / Menu Iniciar:  <RAIZ>\\venv\\Scripts\\pythonw.exe 
 - Fechar a janela fecha o app (a página manda um sinal a cada 20 s). Se houver vídeo sendo processado, o app
   avisa e só fecha quando terminar.
 """
+import itertools
 import os
 import sys
 import threading
@@ -579,7 +580,7 @@ def main() -> None:
 
     from . import bandeja
     # 1.7.6: logo depois de ligar o PC (ou com a barra de tarefas reiniciando) o Windows recusa o ícone: tenta de novo
-    for espera in (3, 10, 30, 60, None):
+    for espera in itertools.chain((3, 10, 30), itertools.repeat(60)):
         try:
             bandeja.rodar(abrir=lambda: servidor.abrir_janela(url), sair=sair, ao_criar=criou,
                           atualizacoes=lambda: servidor.abrir_janela(url + "/configuracoes#atualizacoes"),
@@ -589,10 +590,8 @@ def main() -> None:
             servidor.BANDEJA["situacao"] = f"não apareceu: {type(e).__name__}: {e}"
             print(f"sem ícone na bandeja ({type(e).__name__}: {e})", flush=True)
             icone = None
-            if encerrando.wait(espera or 0) or not fio.is_alive() or espera is None:
+            if encerrando.wait(espera) or not fio.is_alive():
                 break
-    while icone is None and fio.is_alive() and not encerrando.is_set():       # sem bandeja: espera o servidor terminar
-        time.sleep(1)
     for t in fios_fim:                 # o "sair" já começou a fechar: espera ele (que termina com os._exit)
         t.join()
     finalizar()

@@ -124,6 +124,7 @@ export function TelaAtualizando() {
             <p className="num mt-4 text-[13px] text-texto3">Há {tempo(segundos)} · costuma levar de 1 a 5 minutos</p>
             <p className="mt-4 rounded-xl border border-linha bg-painel px-4 py-3 text-[13px] leading-5 text-texto2">
               O app volta sozinho. <span className="font-medium text-texto">Não clique no atalho e não desligue o PC</span> até ele abrir. Seus lotes e vídeos continuam guardados.
+              {pedido.esperando && ' Se foi você que fechou o app agora, pode abrir pelo atalho.'}
             </p>
             {segundos > DEMORANDO_S && (
               <p className="mt-3 flex items-start gap-2 rounded-xl border border-atencao/30 bg-atencao/[0.07] px-4 py-3 text-left text-[13px] leading-5 text-texto2">

@@ -356,3 +356,10 @@ def test_ajuda_ao_lado_do_sino_e_tela_de_atualizacao():
     assert "mostrarAtualizando({ versao, atual })" in _fonte("components/Atualizacao.tsx")
     tela = _fonte("components/TelaAtualizando.tsx")
     assert "fetch('/api/saude'" in tela and "'estudio-de-cortes'" in tela and "window.location.reload()" in tela and "Não clique no atalho" in tela
+
+
+def test_mudanca_sem_salvar_e_contada_antes_de_atualizar():
+    """O app se recarrega sozinho no fim da atualização: cada tela com texto por salvar tem de entrar na conta do aviso."""
+    for tela in ("pages/Configuracoes.tsx", "pages/Referencias.tsx", "pages/Publicar.tsx", "pages/lote/editor/LegendaCorte.tsx"):
+        assert "useContaMudanca(!!mudou)" in _fonte(tela), tela
+    assert "saidaLivre()" in _fonte("pages/lote/usePlano.ts") and "temMudancaSemSalvar()" in _fonte("components/Atualizacao.tsx")

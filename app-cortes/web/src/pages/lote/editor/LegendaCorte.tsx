@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useContaMudanca } from '../../../lib/sairSemSalvar'
 import { AlertTriangle, Check, Eye, Pencil, RefreshCw, RotateCcw, Search, Volume2, X } from 'lucide-react'
 import type { ItemOcultar, Trecho } from '../../../api/types'
 import { apiLegenda } from '../../../api/legendaApi'
@@ -234,6 +235,7 @@ function EditarFrase({ l, loteId, osDois, nomeCanal, fechar, salvar, voltar }: {
     caixa.current?.scrollIntoView({ block: 'nearest' })
   }, [])
   const mudou = !igual(texto, l.texto ?? l.original) || versao !== (l.versao ?? 'ambas')
+  useContaMudanca(!!mudou)
   // fechou o editor (Pronto, X, outra aba) com a frase mudada e sem salvar: salva sozinho (como o resto do editor)
   const terminou = useRef(false)
   const atual = useRef({ mudou, texto, versao, jeito: jeito && podeJeito })

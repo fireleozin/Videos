@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { useContaMudanca } from '../lib/sairSemSalvar'
 import type { ReactNode } from 'react'
 import { ArrowDown, Bot, Check, ChevronDown, Download, ExternalLink, HardDrive, KeyRound, ListChecks, Loader2, LogIn, MapPin, MonitorCog, RotateCcw, Save, Search, ShieldAlert, ShieldCheck, Terminal, Trash2, Tv, Undo2, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -378,6 +379,7 @@ function Regras({ canalFixo }: { canalFixo?: string }) {
   useEffect(() => { setTexto(null) }, [canal])
   useEffect(() => { if (dados && texto === null) setTexto(dados.texto) }, [dados, texto])
   const mudou = texto !== null && texto !== dados?.texto
+  useContaMudanca(!!mudou)
   const seletor = !canalFixo && canais.dados && canais.dados.canais.length > 0 && (
     <div className="mb-3 flex items-center gap-3">
       <label htmlFor="regras-canal" className="text-[13px] text-texto2">Regras do canal</label>
