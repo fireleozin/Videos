@@ -521,6 +521,9 @@ def main() -> None:
         if not trava_fim.acquire(blocking=False):
             return
         try:
+            if not servidor.depois_de_fechar:          # atualizando: a janela fica, mostrando o andamento
+                from cortes_app import janela
+                janela.fechar_todas()
             srv.should_exit = True
             fio.join(timeout=15)
             print("Destaq fechado.", flush=True)

@@ -9,6 +9,7 @@ import type { LucideIcon } from 'lucide-react'
 import { useApp } from '../lib/contexto'
 import { useAtalho, useFora } from '../lib/hooks'
 import { cx, faltam, gb, semIdsInternos } from '../lib/formato'
+import { liberarSaida, temMudancaSemSalvar } from '../lib/sairSemSalvar'
 import { MOCK, api } from '../api/client'
 import { useToast } from './Toast'
 import { useLiberarEspaco } from './Limpeza'
@@ -343,10 +344,12 @@ function BotaoFechar() {
         const ocupado = !!atividade?.trabalhos.length
         if (!(await confirmar({
           titulo: 'Fechar o Destaq?',
-          texto: ocupado ? 'Ainda tem coisa sendo processada. Ela para agora e continua (ou recomeça) quando você abrir o app de novo.' : 'Para abrir de novo, use o atalho Destaq.',
-          confirmar: 'Fechar o app', perigo: ocupado,
+          texto: ocupado ? 'Ainda tem coisa sendo processada. Ela para agora e continua (ou recomeça) quando você abrir o app de novo.'
+            : temMudancaSemSalvar() ? 'Você tem mudanças não salvas nesta tela: elas se perdem.' : 'Para abrir de novo, use o atalho Destaq.',
+          confirmar: 'Fechar o app', perigo: ocupado || temMudancaSemSalvar(),
         }))) return
         avisarQueFechou()
+        liberarSaida()          // já confirmou: a janela fecha sem perguntar de novo
         try { await api.sair() } catch { /* já fechando */ }
         setFechado(true)
         setTimeout(() => { try { window.close() } catch { /* janela do navegador */ } }, 600)

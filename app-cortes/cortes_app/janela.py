@@ -120,3 +120,16 @@ def trocar_janela(url: str, espera: float = 40.0) -> int:
                 _pedir_para_fechar(h)
             return len(velhas)
     return 0
+
+
+def fechar_todas() -> int:
+    """1.8.0: "Fechar" (no menu ou perto do relógio) fecha também a janela. A página nem sempre pode se fechar sozinha (o navegador só deixa
+    antes de a pessoa trocar de tela), e ficava aberta dizendo "O app está fechado"."""
+    try:
+        abertas = janelas_do_app()
+        for h in abertas:
+            _pedir_para_fechar(h)
+        return len(abertas)
+    except Exception as e:  # noqa: BLE001  (sem isso, a janela fica com o aviso, como antes)
+        print(f"fechar a janela: {e}", flush=True)
+        return 0

@@ -49,3 +49,12 @@ def test_reconhece_o_titulo_com_andamento_e_nao_o_de_fora():
     r = janela.TITULO_DO_APP.fullmatch
     assert all(r(x) for x in ("Destaq", "(45%) Destaq", "● Revisar (2) · Destaq", "127.0.0.1"))
     assert not any(r(x) for x in ("Destaq - YouTube", "YouTube Studio", "TikTok", ""))
+
+
+def test_fechar_o_app_fecha_todas_as_janelas_e_nunca_trava(monkeypatch):
+    foi = []
+    monkeypatch.setattr(janela, "janelas_do_app", lambda: [1, 2])
+    monkeypatch.setattr(janela, "_pedir_para_fechar", foi.append)
+    assert janela.fechar_todas() == 2 and foi == [1, 2]
+    monkeypatch.setattr(janela, "janelas_do_app", lambda: 1 / 0)
+    assert janela.fechar_todas() == 0

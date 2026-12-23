@@ -53,6 +53,11 @@ def test_so_a_janela_antiga_fecha(tmp_path, monkeypatch):
         assert len(janela.janelas_do_app()) == 1                      # ficou a nova
         monkeypatch.setattr(janela, "TITULO_DO_APP", re.compile("YouTube Studio"))
         assert janela.janelas_do_app() == fora                        # a de fora não fechou
+        monkeypatch.setattr(janela, "TITULO_DO_APP", do_app)
+        assert janela.fechar_todas() == 1                             # "Fechar o app": a janela sai junto
+        assert _esperar(lambda: not janela.janelas_do_app(), 20), "a janela ficou aberta depois de Fechar"
+        monkeypatch.setattr(janela, "TITULO_DO_APP", re.compile("YouTube Studio"))
+        assert janela.janelas_do_app() == fora
     finally:
         for pid in janela._navegadores_do_app():
             subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
