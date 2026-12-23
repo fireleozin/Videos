@@ -19,7 +19,7 @@ import { ChipAtualizacao } from './Atualizacao'
 import { ModalNovidades } from './ModalNovidades'
 import { BoasVindas } from './BoasVindas'
 import { AjudaTopo } from './Diagnostico'
-import { TelaAtualizando } from './TelaAtualizando'
+import { TelaAtualizando, avisarQueFechou } from './TelaAtualizando'
 import { PerguntaRetomarFila } from './FilaNoite'
 import { LogoDestaq, SLOGAN } from './LogoDestaq'
 
@@ -337,7 +337,7 @@ function BotaoFechar() {
   if (MOCK || semConexao) return null
   if (fechado) return <span className="px-2 text-texto3">Fechado</span>
   return (
-    <button type="button" className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-painel2 px-2 font-medium text-erro transition-colors hover:bg-erro/15" title="Fechar o Destaq (não desliga o PC)" aria-label="Fechar o Destaq (não desliga o PC)"
+    <button type="button" className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-painel2 px-2 font-medium text-erro hover:ring-1 hover:ring-inset hover:ring-erro/50" title="Fechar o Destaq (não desliga o PC)" aria-label="Fechar o Destaq (não desliga o PC)"
       onClick={async () => {
         const ocupado = !!atividade?.trabalhos.length
         if (!(await confirmar({
@@ -345,6 +345,7 @@ function BotaoFechar() {
           texto: ocupado ? 'Ainda tem coisa sendo processada. Ela para agora e continua (ou recomeça) quando você abrir o app de novo.' : 'Para abrir de novo, use o atalho Destaq.',
           confirmar: 'Fechar o app', perigo: ocupado,
         }))) return
+        avisarQueFechou()
         try { await api.sair() } catch { /* já fechando */ }
         setFechado(true)
         setTimeout(() => { try { window.close() } catch { /* janela do navegador */ } }, 600)

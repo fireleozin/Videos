@@ -531,8 +531,8 @@ def main() -> None:
         encerrando.set()
         srv.should_exit = True
         t = threading.Thread(target=finalizar, name="finalizar", daemon=True)   # sai mesmo se a bandeja travar
+        t.start()                                                      # antes de entrar na lista: quem espera usa join
         fios_fim.append(t)
-        t.start()
         if icone is not None:
             try:
                 icone.stop()
@@ -573,29 +573,18 @@ def main() -> None:
 
     threading.Thread(target=vigiar, name="vigia", daemon=True).start()
 
-    def apareceu(ic) -> None:
-        ic.visible = True
-        servidor.BANDEJA["situacao"] = "aparece perto do relógio"
-
-    def abrir_bandeja() -> None:
+    def criou(ic) -> None:
         nonlocal icone
-        import pystray
-        from PIL import Image
-        imagem = Image.open(Path(__file__).with_name("recursos") / "destaq.png")
-        menu = pystray.Menu(
-            pystray.MenuItem("Abrir o Destaq", lambda *_: servidor.abrir_janela(url), default=True),
-            pystray.MenuItem("Verificar atualizações", lambda *_: servidor.abrir_janela(url + "/configuracoes#atualizacoes")),
-            pystray.Menu.SEPARATOR,
-            pystray.MenuItem("Sair", sair),
-        )
-        icone = pystray.Icon("EstudioDeCortes", imagem, "Destaq", menu)   # o 1º nome é interno
-        icone.run(setup=apareceu)                                      # bloqueia até "Sair"
+        icone = ic
 
+    from . import bandeja
     # 1.7.6: logo depois de ligar o PC (ou com a barra de tarefas reiniciando) o Windows recusa o ícone: tenta de novo
     for espera in (3, 10, 30, 60, None):
         try:
-            abrir_bandeja()
-            break
+            bandeja.rodar(abrir=lambda: servidor.abrir_janela(url), sair=sair, ao_criar=criou,
+                          atualizacoes=lambda: servidor.abrir_janela(url + "/configuracoes#atualizacoes"),
+                          ao_aparecer=lambda: servidor.BANDEJA.update(situacao="aparece perto do relógio"))
+            break                                                      # só volta depois do "Sair"
         except Exception as e:
             servidor.BANDEJA["situacao"] = f"não apareceu: {type(e).__name__}: {e}"
             print(f"sem ícone na bandeja ({type(e).__name__}: {e})", flush=True)

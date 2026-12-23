@@ -5,6 +5,6 @@
   "novidades": [
     "Destaq com \"Ajuda\" ao lado do sino, em todas as telas: conte o que aconteceu, cole um print e o app monta o arquivo para você mandar.",
     "Da próxima atualização em diante, uma tela mostra em que etapa ela está e há quanto tempo, e o app volta sozinho.",
-    "O botão \"Fechar\" ficou vermelho, e o ícone do Destaq perto do relógio (na setinha do Windows) tenta de novo quando o Windows não o mostra."
+    "O ícone do Destaq agora aparece perto do relógio (na setinha do Windows), com Abrir e Sair: ele tinha um defeito e nunca aparecia. E o botão \"Fechar\" ficou vermelho."
   ]
 }

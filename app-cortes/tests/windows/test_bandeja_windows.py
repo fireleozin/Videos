@@ -1,33 +1,29 @@
-"""No Windows de verdade: o ícone do Destaq entra perto do relógio e sai quando o app fecha."""
+"""No Windows de verdade: o ícone do Destaq (o mesmo código do app) entra perto do relógio e sai quando o app fecha."""
 import sys
 import threading
-from pathlib import Path
 
 import pytest
 
-pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="só no Windows")
+pytestmark = [pytest.mark.windows, pytest.mark.skipif(sys.platform != "win32", reason="só no Windows")]
 
 
-def test_icone_aparece_e_sai():
-    import pystray
-    from PIL import Image
-    from cortes_app import inicio
-    imagem = Image.open(Path(inicio.__file__).with_name("recursos") / "destaq.png")
-    veio, erro = threading.Event(), []
-    icone = pystray.Icon("DestaqTeste", imagem, "Destaq", pystray.Menu(pystray.MenuItem("Sair", lambda *_: icone.stop())))
+def test_icone_do_app_aparece_e_sai():
+    from cortes_app import bandeja
+    guarda, veio, erro = [], threading.Event(), []
 
-    def apareceu(ic):
+    def rodar():
         try:
-            ic.visible = True
+            bandeja.rodar(lambda: 0, lambda: 0, lambda *_a, perguntar=True: 0, guarda.append, veio.set)
         except Exception as e:  # noqa: BLE001
             erro.append(e)
-        veio.set()
-    fio = threading.Thread(target=lambda: icone.run(setup=apareceu), daemon=True)
+            veio.set()
+    fio = threading.Thread(target=rodar, daemon=True)
     fio.start()
-    assert veio.wait(20), "o ícone não respondeu"
-    if erro:
-        pytest.skip(f"esta máquina não tem barra de tarefas: {erro[0]}")
-    assert icone.visible
-    icone.stop()
+    assert veio.wait(30), "o ícone não respondeu"
+    if erro and isinstance(erro[0], OSError) and "recusou" in str(erro[0]):
+        pytest.skip("esta máquina não tem barra de tarefas (o menu e a janela do ícone abriram)")
+    assert not erro, erro
+    assert guarda[0].visible
+    guarda[0].stop()
     fio.join(20)
     assert not fio.is_alive()

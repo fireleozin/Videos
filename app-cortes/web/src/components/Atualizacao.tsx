@@ -1,3 +1,4 @@
+import { temMudancaSemSalvar } from '../lib/sairSemSalvar'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowUpCircle, Download } from 'lucide-react'
@@ -42,7 +43,7 @@ export function useInstalarAtualizacao() {
     const nome = avisoNomeNovo(atual, versao)
     const ok = await confirmar({
       titulo: `Atualizar para a versão ${versao}?`,
-      texto: `O app fecha, baixa a versão nova, instala e abre de novo sozinho (leva de 1 a 5 minutos). Seus lotes, vídeos, regras e configurações continuam como estão. Se algo der errado, ele volta para a versão atual.${nome ? ` ${nome}` : ''}`,
+      texto: `O app fecha, baixa a versão nova, instala e abre de novo sozinho (leva de 1 a 5 minutos). Seus lotes, vídeos, regras e configurações continuam como estão. ${temMudancaSemSalvar() ? 'Você tem mudanças que ainda não salvou: elas se perdem, salve antes. ' : ''}Se algo der errado, ele volta para a versão atual.${nome ? ` ${nome}` : ''}`,
       confirmar: 'Atualizar agora',
     })
     if (!ok) return false
@@ -64,6 +65,7 @@ export function useInstalarAtualizacao() {
         try {
           await apiPC.atualizarQuandoTerminar()
           toast.ok('Combinado: o app atualiza sozinho quando terminar o que está rodando.')
+          mostrarAtualizando({ versao, atual, esperando: true })
           return true
         } catch (e2) {
           toast.erro(e2)

@@ -1,8 +1,17 @@
-"""1.7.6: o ícone perto do relógio tenta de novo quando o Windows recusa, e o diagnóstico conta o que houve."""
-import re
-from pathlib import Path
+"""1.7.6: o ícone perto do relógio. Até a 1.7.5 ele nunca apareceu: o pystray recusa ação de menu com mais de 2 parâmetros."""
+import sys
+import threading
+import types
 
-from cortes_app import diagnostico, inicio, servidor
+import pytest
+
+from cortes_app import bandeja, diagnostico, servidor
+
+
+@pytest.fixture
+def pystray(monkeypatch):
+    monkeypatch.setenv("PYSTRAY_BACKEND", "dummy")
+    return pytest.importorskip("pystray")
 
 
 def test_diagnostico_diz_se_o_icone_apareceu(app_isolado, monkeypatch):
@@ -10,6 +19,62 @@ def test_diagnostico_diz_se_o_icone_apareceu(app_isolado, monkeypatch):
     assert "Ícone perto do relógio: não apareceu: OSError: recusado" in diagnostico.montar()["texto"]
 
 
-def test_tenta_de_novo_antes_de_desistir():
-    f = Path(inicio.__file__).read_text(encoding="utf-8")
-    assert "icone.run(setup=apareceu)" in f and re.search(r"for espera in \(3, 10, 30, 60, None\):", f) and "nonlocal icone" in f
+def test_menu_de_verdade_abre_e_cada_item_chama_o_seu(pystray):
+    feitos = []
+
+    def sair(_icone=None, _item=None, perguntar=True):         # a mesma assinatura do inicio.py, que derrubava o ícone
+        feitos.append(("sair", _icone, perguntar))
+    menu = bandeja.montar_menu(lambda: feitos.append("abrir"), lambda: feitos.append("atualizacoes"), sair)
+    itens = [i for i in menu if i is not pystray.Menu.SEPARATOR and getattr(i, "text", "")  != "- - - -"]
+    assert [i.text for i in itens] == ["Abrir o Destaq", "Verificar atualizações", "Sair"] and itens[0].default
+    for i in itens:
+        i(None)
+    assert feitos == ["abrir", "atualizacoes", ("sair", None, True)]
+
+
+def _falso(monkeypatch, aceita: bool):
+    """pystray de mentira com a parte do Windows: Shell_NotifyIcon responde se aceitou; quem usa a biblioteca não vê a resposta."""
+    win32 = types.SimpleNamespace(NIM_ADD=0, Shell_NotifyIcon=lambda codigo, dados: int(aceita))
+
+    class Icon:
+        def __init__(self, *a):
+            self.fim = threading.Event()
+
+        def __setattr__(self, k, v):
+            object.__setattr__(self, k, v)
+            if k == "visible":
+                win32.Shell_NotifyIcon(win32.NIM_ADD, None)
+
+        def run(self, setup):
+            threading.Thread(target=setup, args=(self,), daemon=True).start()
+            assert self.fim.wait(10)
+
+        def stop(self):
+            self.fim.set()
+
+    class Menu:
+        SEPARATOR = object()
+
+        def __init__(self, *a): pass
+    mod = types.SimpleNamespace(Icon=Icon, Menu=Menu, MenuItem=lambda *a, **k: a, _win32=types.SimpleNamespace(win32=win32))
+    monkeypatch.setitem(sys.modules, "pystray", mod)
+
+
+def test_windows_recusou_vira_erro_para_tentar_de_novo(monkeypatch):
+    _falso(monkeypatch, aceita=False)
+    vistos = []
+    for _ in range(2):                                          # a segunda tentativa não embrulha a função duas vezes
+        with pytest.raises(OSError, match="recusou"):
+            bandeja.rodar(lambda: 0, lambda: 0, lambda: 0, lambda ic: 0, lambda: vistos.append(1))
+    assert vistos == []
+
+
+def test_windows_aceitou(monkeypatch):
+    _falso(monkeypatch, aceita=True)
+    guarda, vistos = [], []
+
+    def apareceu():
+        vistos.append(1)
+        guarda[0].stop()                                        # a pessoa clicou em Sair
+    bandeja.rodar(lambda: 0, lambda: 0, lambda: 0, guarda.append, apareceu)
+    assert vistos == [1]
