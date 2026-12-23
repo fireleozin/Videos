@@ -38,8 +38,48 @@ def test_mp3_so_o_som_e_nada_mais_na_pasta(app_isolado, tmp_path, site):
     arqs = pipeline.baixar_link(f"{site}/musica.mp4", destino, "mp3")
     codec, dur = _codec(arqs[0])
     assert arqs[0].endswith(".mp3") and codec == "mp3" and abs(float(dur) - 4) < 0.2
-    assert pipeline.baixar_link(f"{site}/musica.mp4", destino, "mp3") == arqs      # de novo: troca, não dá erro
-    assert [str(p) for p in destino.iterdir()] == arqs                             # nem o vídeo nem a pasta de passagem
+    antes = open(arqs[0], "rb").read()
+    de_novo = pipeline.baixar_link(f"{site}/musica.mp4", destino, "mp3")            # de novo: nunca troca o que já estava lá
+    assert de_novo[0].endswith(" (2).mp3") and open(arqs[0], "rb").read() == antes
+    assert sorted(str(p) for p in destino.iterdir()) == sorted(arqs + de_novo)      # nem o vídeo nem a pasta de passagem
+
+
+def test_link_com_varios_itens_traz_todos(app_isolado, tmp_path, monkeypatch):
+    def falso(link, destino, qualidade, progresso=None):
+        for k in (1, 2, 10):
+            (destino / f"Lista_{k}.mp3").write_bytes(b"x")
+    monkeypatch.setattr(pipeline, "_baixar_ytdlp", falso)
+    arqs = pipeline.baixar_link("https://exemplo.com/lista", tmp_path / "d", "mp3")
+    assert [a.rsplit("_", 1)[1] for a in map(str, arqs)] == ["1.mp3", "2.mp3", "10.mp3"]
+
+
+def test_mp4_nao_pega_o_arquivo_de_passagem_do_mp3(app_isolado, tmp_path, monkeypatch):
+    def falso(link, destino, qualidade, progresso=None):
+        (destino / ".parcial_0a1b2c3d").mkdir()
+        (destino / ".parcial_0a1b2c3d" / "outro.mp4").write_bytes(b"x")
+        (destino / "filme.mp4").write_bytes(b"x")
+    monkeypatch.setattr(pipeline, "_baixar_ytdlp", falso)
+    assert [a.rsplit("/", 1)[-1] for a in pipeline.baixar_link("https://exemplo.com/v", tmp_path / "d")] == ["filme.mp4"]
+
+
+def test_limpeza_guarda_o_mp3_que_um_lote_usa_como_narracao(app_isolado):
+    import json
+    import os
+    from cortes_app import config, limpeza
+    mp3 = []
+    for k in ("usado", "solto"):
+        p = config.DADOS / "downloads" / k / "n.mp3"
+        p.parent.mkdir(parents=True)
+        p.write_bytes(b"x" * 100)
+        os.utime(p, (1e9, 1e9))
+        os.utime(p.parent, (1e9, 1e9))
+        mp3.append(p)
+    lid = "2026-12-01_100000"
+    (config.LOTES / lid).mkdir(parents=True)
+    (config.LOTES / lid / "lote.json").write_text(json.dumps({"id": lid, "modo": "edicao", "opcoes": {"narracao": str(mp3[0])}}), encoding="utf-8")
+    pipeline.status(lid, "revisao", 1.0, "Revise")
+    limpeza.executar(cfg=dict(config.carregar(), limpeza_ativa=True))
+    assert mp3[0].exists() and not mp3[1].exists()
 
 
 def test_video_sem_som_avisa(app_isolado, tmp_path, site):

@@ -1624,6 +1624,17 @@ def miniatura_download(did: str):
     return FileResponse(jpg)
 
 
+@app.get("/api/downloads/{did}/audio")
+def ouvir_download(did: str):
+    """1.7.8: o áudio baixado, para ouvir no app (a barra avança e volta: o FileResponse atende pedaços)."""
+    d = next((x for x in _downloads_lista() if x["id"] == did), None)
+    arq = Path((d or {}).get("arquivo") or "")
+    if not d or not d.get("audio") or not arq.is_file():
+        erro(404, "Áudio não encontrado.")
+    from .musica_api import TIPOS
+    return FileResponse(arq, media_type=TIPOS.get(arq.suffix.lower(), "application/octet-stream"))
+
+
 @app.delete("/api/downloads/{did}")
 def apagar_download(did: str):
     with _dl_trava:

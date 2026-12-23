@@ -89,6 +89,9 @@ def executar(simular: bool = False, cfg: dict | None = None, incluir_cartao: boo
                  [Path(v["caminho"]) for v in dados.get("videos", []) if v.get("caminho")]
         if not vencido:
             usados_ativos.update(str(p.resolve()) for p in origem if p.exists())
+            narr = (dados.get("opcoes") or {}).get("narracao")       # 1.7.8: o MP3 baixado que este lote usa como narração
+            if isinstance(narr, str) and narr and Path(narr).exists():
+                usados_ativos.add(str(Path(narr).resolve()))
         infos.append((lote, lj.parent, dados, ativo, vencido, origem))
 
     # 2ª passada: apaga

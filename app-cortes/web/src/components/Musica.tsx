@@ -2,48 +2,115 @@
 // selo de risco e a escolha da música do lote e de cada corte.
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, ChevronRight, FileAudio, Music2, Pause, Play } from 'lucide-react'
+import { AlertTriangle, ChevronRight, FileAudio, Music2, Pause, Play, RotateCcw, RotateCw, Volume2, X } from 'lucide-react'
 import type { EscolhaMusicaCorte, EscolhaMusicaLote } from '../api/types'
 import { apiMusica, bibliotecaCompartilhada, rotuloBpm } from '../api/musica'
 import type { BibliotecaMusica, Faixa } from '../api/musica'
-import { Botao, Deslizante, Interruptor, Segmentado, Selecao, Selo } from './ui'
+import { Botao, BotaoIcone, Deslizante, Interruptor, Segmentado, Selecao, Selo } from './ui'
 import { cx } from '../lib/formato'
 import { useToast } from './Toast'
 
 // ------------------------------------------------------------------ tocador único (uma música por vez)
 let audio: HTMLAudioElement | null = null
+/** o que está carregado no tocador (tocando ou em pausa); null = nada */
+let faixa: { url: string; titulo: string } | null = null
 let tocando: string | null = null
+let falhou = false
+let parada: ReturnType<typeof setTimeout> | undefined
 const ouvintes = new Set<() => void>()
 const avisar = () => ouvintes.forEach((f) => f())
+const assinar = (f: () => void) => { ouvintes.add(f); return () => { ouvintes.delete(f) } }
 
 function elemento(): HTMLAudioElement {
   if (!audio) {
-    audio = new Audio()
-    audio.preload = 'none'
-    audio.addEventListener('ended', () => { tocando = null; avisar() })
-    audio.addEventListener('error', () => { tocando = null; avisar() })
+    const a = audio = new Audio()
+    a.preload = 'none'
+    // a verdade é a do elemento: a tecla de mídia do teclado e o fim da faixa também mudam os botões
+    a.addEventListener('play', () => { tocando = faixa?.url ?? null; avisar() })
+    for (const ev of ['pause', 'ended'] as const) a.addEventListener(ev, () => { tocando = null; avisar() })
+    a.addEventListener('error', () => { if (!faixa) return; tocando = null; falhou = true; avisar() })
   }
   return audio
 }
 
-/** Toca a URL (ou para, se for a que já está tocando). `ate`: para sozinho depois de tantos segundos. */
-export function alternarAudio(url: string, ate?: number) {
+/** Toca a URL, pausa se for a que está tocando ou continua de onde parou. `ate`: para sozinho depois de tantos segundos. */
+export function alternarAudio(url: string, ate?: number, titulo = '') {
   const a = elemento()
-  if (tocando === url) { a.pause(); tocando = null; avisar(); return }
-  a.src = url
-  a.currentTime = 0
-  tocando = url
-  avisar()
-  void a.play().catch(() => { tocando = null; avisar() })
-  if (ate) {
-    const alvo = url
-    setTimeout(() => { if (tocando === alvo) { a.pause(); tocando = null; avisar() } }, ate * 1000)
+  clearTimeout(parada)
+  if (tocando === url) { a.pause(); return }
+  if (faixa?.url !== url || falhou) {
+    faixa = { url, titulo }
+    falhou = false
+    a.src = url
   }
+  void a.play().catch(() => { tocando = null; avisar() })
+  if (ate) parada = setTimeout(() => { if (tocando === url) a.pause() }, ate * 1000)
 }
-export function pararAudio() { if (audio) audio.pause(); tocando = null; avisar() }
+/** Para e esvazia o tocador (a barra some). */
+export function pararAudio() {
+  clearTimeout(parada)
+  faixa = null
+  tocando = null
+  falhou = false
+  if (audio) { audio.pause(); audio.removeAttribute('src'); audio.load() }
+  avisar()
+}
+
+const relogio = (s: number) => {
+  const t = Math.max(0, Math.floor(s)), h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60
+  return `${h ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(t % 60).padStart(2, '0')}`
+}
+
+/** 1.7.8: barra do tocador, presa embaixo da tela: tocar/pausar, voltar e avançar 10 s, arrastar para qualquer ponto e volume. */
+export function BarraTocador() {
+  const atual = useSyncExternalStore(assinar, () => faixa)
+  const erro = useSyncExternalStore(assinar, () => falhou)
+  const [tempo, setTempo] = useState(0)
+  const [duracao, setDuracao] = useState(0)
+  const [volume, setVolume] = useState(() => elemento().volume)
+  useEffect(() => {
+    const a = elemento()
+    const ler = () => { setTempo(a.currentTime); setDuracao(Number.isFinite(a.duration) ? a.duration : 0) }
+    const evs = ['timeupdate', 'durationchange', 'seeked', 'emptied', 'loadedmetadata']
+    ler()
+    evs.forEach((e) => a.addEventListener(e, ler))
+    return () => evs.forEach((e) => a.removeEventListener(e, ler))
+  }, [])
+  if (!atual) return null
+  const ir = (s: number) => { const a = elemento(); a.currentTime = Math.min(Math.max(s, 0), duracao || 0); setTempo(a.currentTime) }
+  const trilho = (pct: number) => ({ backgroundImage: `linear-gradient(90deg,rgb(var(--primario)) ${pct}%,rgb(var(--painel3)) ${pct}%)`, backgroundSize: '100% 6px' })
+  const barra = 'h-8 cursor-pointer appearance-none rounded-full bg-transparent bg-center bg-no-repeat accent-primario disabled:cursor-default disabled:opacity-50'
+  return (
+    <div role="region" aria-label="Tocador" className="sticky bottom-4 z-20 mt-6 rounded-2xl border border-linha2 bg-painel px-4 py-2.5 shadow-flutua">
+      <div className="flex items-center gap-3">
+        <BotaoIcone icone={RotateCcw} rotulo="Voltar 10 segundos" disabled={!duracao} onClick={() => ir(tempo - 10)} />
+        <BotaoTocar url={atual.url} rotulo={atual.titulo || 'o áudio'} />
+        <BotaoIcone icone={RotateCw} rotulo="Avançar 10 segundos" disabled={!duracao} onClick={() => ir(tempo + 10)} />
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-[13px] font-medium text-texto" title={atual.titulo}>{atual.titulo || 'Áudio'}</div>
+          {erro ? <p role="alert" className="text-[12px] leading-5 text-erro">Não deu para tocar este arquivo aqui. Use “Mostrar na pasta” e abra pelo Windows.</p> : (
+            <div className="-mt-1 flex items-center gap-2.5">
+              <span className="num w-11 text-right text-[12px] text-texto2">{relogio(tempo)}</span>
+              <input type="range" min={0} max={duracao || 1} step={0.1} value={Math.min(tempo, duracao || 1)} disabled={!duracao} aria-label="Posição do áudio"
+                aria-valuetext={`${relogio(tempo)} de ${relogio(duracao)}`} onChange={(e) => ir(Number(e.target.value))}
+                className={cx(barra, 'min-w-0 flex-1')} style={trilho(duracao ? (tempo / duracao) * 100 : 0)} />
+              <span className="num w-11 text-[12px] text-texto3">{duracao ? relogio(duracao) : '–:––'}</span>
+            </div>
+          )}
+        </div>
+        <label className="flex items-center gap-2" title="Volume">
+          <Volume2 className="h-4 w-4 text-texto3" aria-hidden />
+          <input type="range" min={0} max={1} step={0.05} value={volume} aria-label="Volume"
+            onChange={(e) => { const v = Number(e.target.value); elemento().volume = v; setVolume(v) }} className={cx(barra, 'w-20')} style={trilho(volume * 100)} />
+        </label>
+        <BotaoIcone icone={X} rotulo="Fechar o tocador" onClick={pararAudio} />
+      </div>
+    </div>
+  )
+}
 
 export function useTocando(): string | null {
-  return useSyncExternalStore((f) => { ouvintes.add(f); return () => { ouvintes.delete(f) } }, () => tocando)
+  return useSyncExternalStore(assinar, () => tocando)
 }
 
 /** Para a música ao sair da tela. */
@@ -56,9 +123,9 @@ export function BotaoTocar({ url, rotulo, carregando, onClick, className }:
   const atual = useTocando()
   const ativo = !!url && atual === url
   return (
-    <button type="button" aria-label={ativo ? `Parar ${rotulo}` : `Ouvir ${rotulo}`} title={ativo ? 'Parar' : 'Ouvir'}
+    <button type="button" aria-label={ativo ? `Pausar ${rotulo}` : `Ouvir ${rotulo}`} title={ativo ? 'Pausar' : 'Ouvir'}
       disabled={!url && !onClick}
-      onClick={(e) => { e.stopPropagation(); if (onClick) onClick(); else if (url) alternarAudio(url) }}
+      onClick={(e) => { e.stopPropagation(); if (onClick) onClick(); else if (url) alternarAudio(url, undefined, rotulo) }}
       className={cx('inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition-[background-color,border-color,transform] duration-150 active:scale-[.95] disabled:opacity-40',
         ativo ? 'border-primario bg-primario text-primario-texto' : 'border-linha2 bg-painel2 text-texto hover:border-texto3', className)}>
       {carregando ? <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden />

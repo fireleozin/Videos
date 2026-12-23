@@ -5,6 +5,7 @@ import { api } from '../api/client'
 import type { Download, NovoDownload } from '../api/types'
 import { useTrilha } from '../components/Layout'
 import { Miniatura } from '../components/Midia'
+import { BarraTocador, BotaoTocar, usePararAoSair } from '../components/Musica'
 import { useToast } from '../components/Toast'
 import { Aviso, Barra, Botao, BotaoIcone, Cartao, Esqueleto, Pagina, Segmentado, Selecao, TituloSecao, Vazio } from '../components/ui'
 import { useApp } from '../lib/contexto'
@@ -29,6 +30,7 @@ export function paraOEstudio(d: Download): { arquivos: string[]; pasta?: string 
 
 export default function Baixar() {
   useTrilha([{ rotulo: 'Criar' }, { rotulo: 'Baixar mídia' }])
+  usePararAoSair()
   const nav = useNavigate()
   const toast = useToast()
   const { atualizarAtividade } = useApp()
@@ -136,11 +138,11 @@ export default function Baixar() {
 
         <div className="mt-5">
           <div className="rotulo">O que baixar</div>
-          <Segmentado valor={mp3 ? 'mp3' : 'mp4'} mudar={setFormato} opcoes={[
+          {plataforma !== 'drive' && <Segmentado valor={mp3 ? 'mp3' : 'mp4'} mudar={setFormato} opcoes={[
             { valor: 'mp4', rotulo: 'Vídeo (MP4)', icone: Film },
             { valor: 'mp3', rotulo: 'Só o áudio (MP3)', icone: AudioLines },
-          ]} />
-          {plataforma === 'drive' && <p className="mt-1.5 text-[12px] text-texto3">Do Google Drive o arquivo vem como está lá, seja vídeo ou áudio.</p>}
+          ]} />}
+          {plataforma === 'drive' && <p className="text-[13px] text-texto2">Do Google Drive o arquivo vem como está lá, seja vídeo ou áudio.</p>}
         </div>
 
         <div className="mt-5 flex flex-wrap items-center gap-3 rounded-lg border border-linha bg-painel2/50 px-4 py-3">
@@ -178,7 +180,7 @@ export default function Baixar() {
         </fieldset>}
 
         <div className="mt-5 flex flex-wrap items-end justify-between gap-4">
-          {mp3 ? <p className="text-[13px] text-texto2">MP3 de 192 kbps, bom para música e narração.</p> : <div>
+          {mp3 ? <p className="text-[13px] text-texto2">MP3 de 192 kbps. Dá para ouvir aqui mesmo depois de baixar.</p> : <div>
             <label className="rotulo" htmlFor="qual">Qualidade</label>
             <Selecao id="qual" value={qualidade} onChange={(e) => setQualidade(e.target.value as NovoDownload['qualidade'])} className="w-[240px]">
               <option value="1080p">Até 1080p (recomendado)</option>
@@ -204,7 +206,8 @@ export default function Baixar() {
               return (
                 <div key={d.id} className="flex items-center gap-4 px-4 py-3">
                   <div className="relative h-[54px] w-24 shrink-0 overflow-hidden rounded-lg bg-painel2">
-                    <Miniatura src={d.miniatura_url} className="h-full w-full" />
+                    {d.formato === 'mp3' ? <span className="flex h-full items-center justify-center"><AudioLines className="h-6 w-6 text-texto3" aria-label="Só o áudio (MP3)" /></span>
+                      : <Miniatura src={d.miniatura_url} className="h-full w-full" />}
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
@@ -216,7 +219,7 @@ export default function Baixar() {
                       <span className="num w-10 text-right text-[12px] text-texto2">{d.estado === 'na_fila' ? '' : `${Math.round(d.progresso * 100)}%`}</span>
                     </div>
                     <div className="mt-1 text-[12px] text-texto3">
-                      {d.estado === 'na_fila' ? 'Na fila' : [
+                      {d.estado === 'na_fila' ? 'Na fila' : d.formato === 'mp3' && d.progresso >= 0.99 ? 'Convertendo para MP3…' : [
                         d.bytes_total ? `${gb(d.bytes_baixados ?? 0)} de ${gb(d.bytes_total)}` : null,
                         d.arquivos_total ? `${d.arquivos_prontos ?? 0} de ${d.arquivos_total} arquivos` : null,
                         d.velocidade, d.eta && `falta ${d.eta}`,
@@ -243,15 +246,16 @@ export default function Baixar() {
               const erro = d.estado === 'erro'
               const nArq = d.arquivos?.length ?? (d.arquivo ? 1 : 0)
               const tam = d.tamanho ?? (nArq > 1 ? d.bytes_total : undefined)
-              const resumo = [nArq > 1 ? `${nArq} vídeos` : null, tam ? gb(tam) : null, nArq <= 1 && d.duracao != null ? mmss(d.duracao) : null]
+              const resumo = [nArq > 1 ? `${nArq} ${d.audio ? 'áudios' : 'vídeos'}` : null, tam ? gb(tam) : null, nArq <= 1 && d.duracao != null ? mmss(d.duracao) : null]
                 .filter(Boolean).join(' · ')
               return (
                 <Cartao key={d.id} className={cx('group overflow-hidden', erro && 'border-erro/30')}>
                   <div className="relative aspect-video bg-painel2">
-                    {d.audio ? <span className="flex h-full items-center justify-center"><AudioLines className="h-9 w-9 text-texto3" aria-label="Áudio" /></span>
+                    {d.audio ? <span className="flex h-full items-center justify-center gap-3"><AudioLines className="h-8 w-8 text-texto3" aria-hidden />
+                        {!erro && <BotaoTocar url={`/api/downloads/${d.id}/audio`} rotulo={d.titulo} className="h-11 w-11" />}</span>
                       : <Miniatura src={d.miniatura_url} className="h-full w-full" />}
                     {!erro && nArq > 1 ? (
-                      <span className="num absolute bottom-2 right-2 flex items-center gap-1 rounded bg-black/75 px-1.5 text-[12px] leading-[18px] text-white"><Layers className="h-3 w-3" />{nArq} vídeos</span>
+                      <span className="num absolute bottom-2 right-2 flex items-center gap-1 rounded bg-black/75 px-1.5 text-[12px] leading-[18px] text-white"><Layers className="h-3 w-3" />{nArq} {d.audio ? 'áudios' : 'vídeos'}</span>
                     ) : d.duracao != null && <span className="num absolute bottom-2 right-2 rounded bg-black/75 px-1.5 text-[12px] leading-[18px] text-white">{mmss(d.duracao)}</span>}
                     <BotaoIcone icone={Trash2} rotulo="Tirar da lista" onClick={() => tirar(d)} className="absolute right-2 top-2 bg-black/60 text-white opacity-0 hover:bg-black/80 focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100" />
                   </div>
@@ -292,6 +296,7 @@ export default function Baixar() {
           </div>
         )}
       </section>
+      <BarraTocador />
     </Pagina>
   )
 }

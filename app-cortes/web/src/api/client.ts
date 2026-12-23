@@ -251,9 +251,9 @@ export const api = {
   limpeza: (incluirCartao = false) => pedir<PreviaLimpeza>('GET', `/api/limpeza${incluirCartao ? '?incluir_cartao=true' : ''}`),
   limpar: (incluirCartao = false) => pedir<ResultadoLimpeza>('POST', `/api/limpeza${incluirCartao ? '?incluir_cartao=true' : ''}`),
 
-  /** Abre a pasta no Explorador de Arquivos do Windows (no PC onde o app roda). */
   /** 1.7.8: abre o Explorador com o arquivo baixado já selecionado */
   mostrarDownload: (id: string) => pedir<{ ok: boolean; caminho?: string }>('POST', '/api/abrir_pasta', { alvo: 'download', id }),
+  /** Abre a pasta no Explorador de Arquivos do Windows (no PC onde o app roda). */
   abrirPasta: (alvo: 'prontos' | 'downloads' | 'dados' | 'arquivo', lote?: string, caminho?: string) =>
     pedir<{ ok: boolean; caminho: string }>('POST', '/api/abrir_pasta', { alvo, ...(lote ? { lote } : {}), ...(caminho ? { caminho } : {}) }),
 

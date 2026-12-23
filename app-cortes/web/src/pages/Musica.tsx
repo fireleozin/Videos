@@ -4,7 +4,7 @@ import { Download, ExternalLink, FolderOpen, Library, Music2, Search, ShieldChec
 import { apiMusica, esquecerBiblioteca, mmssMusica, rotuloBpm } from '../api/musica'
 import type { Faixa, ResultadoBusca } from '../api/musica'
 import { Abas, Aviso, Barra, Botao, BotaoIcone, Cartao, ErroCarregar, Esqueleto, Pagina, Selecao, Selo, Vazio, useConfirmar } from '../components/ui'
-import { AvisoRiscoMusica, BotaoTocar, SeloRisco, alternarAudio, usePararAoSair, useTocando } from '../components/Musica'
+import { AvisoRiscoMusica, BarraTocador, BotaoTocar, SeloRisco, alternarAudio, usePararAoSair, useTocando } from '../components/Musica'
 import { useToast } from '../components/Toast'
 import { useCanais } from '../lib/contexto'
 import { useTrilha } from '../components/Layout'
@@ -60,12 +60,12 @@ function Resultado({ r, podeBaixar, aoBaixar, aoVer, baixando }: { r: ResultadoB
   const [url, setUrl] = useState<string | null>(null)
   const [carregando, setCarregando] = useState(false)
   async function ouvir() {
-    if (url) { alternarAudio(url, 20); return }
+    if (url) { alternarAudio(url, 20, `20 s de ${r.titulo}`); return }
     setCarregando(true)
     try {
       const p = await apiMusica.previa(r)
       setUrl(p.url)
-      alternarAudio(p.url, p.segundos)
+      alternarAudio(p.url, p.segundos, `20 s de ${r.titulo}`)
     } catch (e) {
       toast.erro(e)
     } finally {
@@ -298,6 +298,7 @@ export default function Musica() {
           </Cartao>
         </aside>
       </div>
+      <BarraTocador />
     </Pagina>
   )
 }

@@ -399,7 +399,7 @@ def criar_lote(links: list, arquivos: list, nome: str = "", modo: str = "cortes"
     for a in arquivos:
         p = Path(a)
         if p.is_dir():
-            usados += ordem_natural(x for x in p.rglob("*") if x.suffix.lower() in EXT_VIDEO and ".parcial" not in x.name)
+            usados += ordem_natural(x for x in p.rglob("*") if x.suffix.lower() in EXT_VIDEO and ".parcial" not in x.name and not _de_passagem(x))
         elif p.exists():   # arquivos escolhidos um a um entram na ordem dada (a do Estúdio)
             usados.append(str(p))
     if not (nome or "").strip():   # nome amigável: "Sáb 13/12 · 4 vídeos"
@@ -594,13 +594,18 @@ def _baixar_pasta_drive(link: str, destino: Path, progresso=None, cancelar=None,
     return ordem_natural(caminhos)
 
 
+def _de_passagem(p: Path) -> bool:
+    """Dentro da pasta de passagem de um MP3 que está baixando agora na mesma pasta: não é arquivo pronto."""
+    return any(x.startswith(".parcial_") for x in p.parts)
+
+
 def baixar_link(link: str, destino: Path, qualidade: str = "1080p", progresso=None, cancelar=None) -> list:
     """Baixa um link (Google Drive ou qualquer site que o yt-dlp aceite). Devolve os caminhos dos vídeos.
     qualidade "mp3" (1.7.8): só o som, em MP3 (não vale para o Drive, que entrega o arquivo como está lá)."""
     link = link.strip()
     destino.mkdir(parents=True, exist_ok=True)
     if qualidade == "mp3":
-        return [_baixar_mp3(link, destino, progresso)]
+        return _baixar_mp3(link, destino, progresso)
     if ("drive.google.com" in link or "docs.google.com" in link) and "/folders/" in link:
         return _baixar_pasta_drive(link, destino, progresso, cancelar)
     from . import drive          # 1.4.1: arquivo único do Drive (vídeo ou áudio), com as checagens de segurança
@@ -620,7 +625,7 @@ def baixar_link(link: str, destino: Path, qualidade: str = "1080p", progresso=No
     else:
         _baixar_ytdlp(link, destino, qualidade, progresso)
     novos = [p for p in set(destino.rglob("*")) - antes
-             if p.suffix.lower() in EXT_VIDEO and ".part" not in p.name]
+             if p.suffix.lower() in EXT_VIDEO and ".part" not in p.name and not _de_passagem(p)]
     if not novos:
         raise RuntimeError(f"Nenhum vídeo novo veio de {link}. O link é público (qualquer pessoa com o link)? "
                            "Se os vídeos já estavam nessa pasta, use a pasta direto no Estúdio.")
@@ -687,13 +692,16 @@ def _rodar_ytdlp(args: list, progresso=None, timeout: float | None = None, cance
     return codigo, ultimas
 
 
-def _baixar_mp3(link: str, destino: Path, progresso=None) -> str:
+def _baixar_mp3(link: str, destino: Path, progresso=None) -> list:
     """Só o som do link, em MP3 192 kbps. Baixa numa pasta de passagem só deste download: dois ao mesmo tempo na mesma pasta não se
-    misturam, e baixar de novo troca o MP3 em vez de dizer que não veio nada."""
+    misturam. Nunca troca um MP3 que já está na pasta da pessoa: o novo vira "nome (2).mp3". Link com vários itens traz todos."""
     import shutil as _sh
     import uuid
     if "drive.google.com" in link or "docs.google.com" in link:
         raise RuntimeError("Do Google Drive o arquivo vem como está lá. Escolha “Vídeo (MP4)”.")
+    for velha in destino.glob(".parcial_*"):         # sobra de um download interrompido (app fechado no meio) há mais de um dia
+        if re.fullmatch(r"\.parcial_[0-9a-f]{8}", velha.name) and velha.is_dir() and time.time() - velha.stat().st_mtime > 86400:
+            _sh.rmtree(velha, ignore_errors=True)
     passagem = destino / f".parcial_{uuid.uuid4().hex[:8]}"
     passagem.mkdir(parents=True)
     try:
@@ -701,9 +709,14 @@ def _baixar_mp3(link: str, destino: Path, progresso=None) -> str:
         prontos = sorted(passagem.glob("*.mp3"))
         if not prontos:
             raise RuntimeError("Este vídeo não tem som para salvar em MP3.")
-        final = destino / prontos[0].name
-        os.replace(prontos[0], final)
-        return str(final)
+        finais = []
+        for p in prontos:
+            final, n = destino / p.name, 2
+            while final.exists():
+                final, n = destino / f"{p.stem} ({n}).mp3", n + 1
+            os.rename(p, final)
+            finais.append(final)
+        return ordem_natural(finais)
     finally:
         _sh.rmtree(passagem, ignore_errors=True)
 

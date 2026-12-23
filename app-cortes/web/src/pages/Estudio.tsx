@@ -227,7 +227,7 @@ function JanelaDownloads({ fechar, adicionar, jaNoEstudio }: {
   const { dados, erro, carregando, recarregar } = useDados(api.downloads)
   const { dados: lotes } = useDados(() => api.lotes().catch(() => []))
   const prontos = useMemo(() => (dados ?? [])
-    .filter((d) => d.estado === 'pronto' && (d.arquivos?.length || d.arquivo))
+    .filter((d) => d.estado === 'pronto' && !d.audio && (d.arquivos?.length || d.arquivo))
     .sort((a, b) => b.criado - a.criado), [dados])
   const [marcados, setMarcados] = useState<Set<string> | null>(null)
   const arquivosDe = (d: Download) => paraOEstudio(d).arquivos
