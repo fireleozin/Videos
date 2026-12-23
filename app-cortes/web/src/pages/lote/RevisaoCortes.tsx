@@ -161,7 +161,8 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
   const longoMin = canalLote?.lote?.duracao_longa_min ?? config?.duracao_longa_min ?? 62
   // 1.8.2: a pessoa pediu cortes curtos neste lote: não cobra os de mais de 1 min (o motor também não: pipeline.cfg_do_lote)
   const alvoPedido = lote.opcoes?.duracao_alvo_s
-  const exigidos = alvoPedido && alvoPedido < 66 ? 0 : canalLote?.lote?.longos ?? config?.cortes_longos ?? 2
+  const metaPostar = lote.opcoes?.quantidade ?? canalLote?.lote?.cortes ?? config?.cortes_por_lote ?? 5
+  const exigidos = Math.min(metaPostar, alvoPedido && alvoPedido < 66 ? 0 : canalLote?.lote?.longos ?? config?.cortes_longos ?? 2)
 
   const tl = useDados(() => api.linhaDoTempo(lote.id, videoId), [lote.id, videoId])
   const video = lote.videos.find((v) => v.id === videoId)
@@ -175,7 +176,6 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
   }, [plano.cortes, ordem])
 
   const aprovados = plano.cortes.filter((c) => c.aprovado)
-  const metaPostar = lote.opcoes?.quantidade ?? canalLote?.lote?.cortes ?? config?.cortes_por_lote ?? 5
   const paraPostar = lista.filter((c) => !c.reserva || c.aprovado)
   const reservas = lista.filter((c) => c.reserva && !c.aprovado)
   const rotuloDe = (c: Corte) => `${rotuloCorte(c, numero[c.id])} · ${c.titulo_gancho.length > 34 ? c.titulo_gancho.slice(0, 33) + '…' : c.titulo_gancho}`

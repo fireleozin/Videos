@@ -59,7 +59,7 @@ def _placa(texto="FTV1D23", claro=(235, 235, 235), letra=(20, 20, 20), carro=(50
 def test_letra_clara_em_tela_escura_e_tela(texto, tinta):
     im, d = _quadro((12, 13, 20))
     _texto(d, (600, 400, 220, 74), texto, tinta)
-    assert pt.cara(_pronto(im), (300, 200, 110, 37)) == "tela"
+    assert pt.cara(_pronto(im), (300, 200, 110, 37)) in ("tela", "tela7")
 
 
 def test_etiqueta_de_preco_do_mapa():

@@ -906,6 +906,7 @@ def separar_reservas(cortes: list, cfg: dict) -> list:
     """Os n melhores (garantindo os longos) ficam para postar; o resto vira reserva (fora, sem horário). Um par
     "Parte 1/2" nunca é separado: as duas partes vão juntas para postar ou juntas para a reserva."""
     n, n_longos = int(cfg.get("cortes_por_lote", 5)), int(cfg.get("cortes_longos", 2))
+    n_longos = min(n_longos, n)
     ativos = [c for c in cortes if c.get("aprovado", True)]
     alvo = float(cfg.get("duracao_alvo") or 0)
 

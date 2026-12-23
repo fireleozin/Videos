@@ -93,11 +93,15 @@ def test_na_fila_vai_quem_esta_perto_da_duracao_pedida():
     assert [c["id"] for c in cortes if not c["reserva"]] == ["C1", "C4"]          # sem pedido: vale a nota, como sempre
 
 
-def test_placa_de_letra_clara_que_anda_continua_borrada():
-    """Crítico da 1.8.2: placa preta/verde/azul (letra clara) lida como tela saía nítida. Tela de celular não atravessa o quadro."""
+def test_placa_de_letra_clara_continua_borrada_parada_ou_andando():
+    """Crítico da 1.8.2: placa preta/verde/azul (letra clara) lida como tela saía nítida. A placa tem 7 letras; o texto do celular, não."""
     from cortes_app import placas
 
-    def trilha(passo, cresce=0.0):
-        return [{"t": i * 0.17, "x": 0.3 + passo * i, "y": 0.5, "w": 0.1 * (1 + cresce * i), "h": 0.03, "nota": 0.65, "cara": "tela"} for i in range(20)]
-    assert placas._firmeza(trilha(0.02), 0.7, True) == "firme" and placas._firmeza(trilha(0.02), 0.9, False) == "fraca"
-    assert placas._firmeza(trilha(0.0005), 0.7, True) is None and placas._firmeza(trilha(0.0, 0.05), 0.7, True) is None
+    def trilha(passo, cara, n=20):
+        return [{"t": i * 0.17, "x": 0.3 + passo * i, "y": 0.5, "w": 0.1, "h": 0.03, "nota": 0.65, "cara": cara} for i in range(n)]
+    assert placas._firmeza(trilha(0.0, "tela7"), 0.7, True) == "firme" and placas._firmeza(trilha(0.0, "tela7"), 0.9, False) == "firme"
+    assert placas._firmeza(trilha(0.0, "tela7", 4), 0.7, True) == "fraca"
+    assert placas._firmeza(trilha(0.02, "tela"), 0.7, True) == "fraca"                 # celular na mão
+    assert placas._firmeza(trilha(0.0005, "tela"), 0.7, True) is None                  # celular no suporte
+    assert placas._firmeza(trilha(0.0, "tela7")[:8] + trilha(0.0, "tela"), 0.7, True) is None
+    assert placas._firmeza(trilha(0.0, "tela7")[:10] + trilha(0.0, "etiqueta")[:10], 0.7, True) is None

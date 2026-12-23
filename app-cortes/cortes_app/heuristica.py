@@ -1516,7 +1516,7 @@ def escolher(videos: list, cfg: dict, sugestoes: list | None = None, ocupados: l
     dur_alvo = float(cfg.get("duracao_alvo") or 0)       # 1.8.2: "Duração de cada corte" escolhida no Estúdio
 
     def do_lote(dur):
-        return teto_folgado(dur, max(40.0, dur_alvo * 1.3) if dur_alvo else 55.0)
+        return teto_folgado(dur, max(45.0, dur_alvo) if dur_alvo else 55.0)
     if ocupados:
         folga["teto"] = do_lote
         cands = [c for c in cands if not any(x["video"] == t["video"] and x["inicio"] < t["fim"] + 5 and t["inicio"] < x["fim"] + 5

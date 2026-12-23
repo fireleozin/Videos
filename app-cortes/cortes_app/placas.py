@@ -755,8 +755,15 @@ def _firmeza(tr: list, forte: float, ia: bool) -> str | None:
     maior = max(d["nota"] for d in tr)
     n = {c: caras.count(c) for c in ("placa", "tela", "etiqueta", "brilho")}
     if not ia or maior < NOTA_TELA:
-        if n["tela"] > n["placa"] and _anda(tr):
-            return "firme" if ia and len(tr) >= N_FIRME[0] and not n["etiqueta"] else "fraca"
+        sete = caras.count("tela7")
+        n["tela"] += sete
+        if n["tela"] > n["placa"] and not n["etiqueta"]:
+            # placa de letra clara: 7 letras na maioria das leituras (carro parado ou o da frente quase não sai do lugar). Sem as 7, o texto que
+            # atravessa o quadro (celular na mão) fica com o borrão justo: na dúvida, borra
+            if 2 * sete >= n["tela"]:
+                return "firme" if len(tr) >= N_FIRME[0 if ia else 1] else "fraca"
+            if _anda(tr):
+                return "fraca"
         if n["tela"] > n["placa"] or n["etiqueta"] > n["placa"] or (n["etiqueta"] and 3 * n["etiqueta"] >= len(caras)):
             return None
         if ia and not n["placa"] and 2 * sum(d["w"] > placas_tela.GRANDE_LARG for d in tr) >= len(tr):

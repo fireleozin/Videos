@@ -75,6 +75,7 @@ def _analise(img: np.ndarray, caixa: tuple, folga: tuple):
 
 FOLGAS_CV = ((0.04, 0.08), (0.2, 0.3))     # a caixa do detector simples às vezes corta as letras: lê também com folga
 NITIDA = 6.5                               # ver etiqueta
+LETRAS_DA_PLACA = 7                        # ABC1D23, ABC 1234: "R$ 27,40", "UBER X" e "12:47" não têm 7
 GRANDE_LARG = 0.45                         # caixa mais larga que isso (fração do quadro): leitura mais exigente
 
 
@@ -84,13 +85,13 @@ def cara(img: np.ndarray, caixa: tuple, justa: bool = False) -> str:
     if etiqueta(img, caixa, (0.45, 0.9) if justa else (0.25, 0.35)):
         return "etiqueta"
     ls = [leitura(img, caixa, f) for f in (FOLGAS_CV if justa else FOLGAS_CV[:1])]
-    return next((c for c in ("placa", "tela", "brilho") if c in ls), "")
+    return next((c for c in ("placa", "tela7", "tela", "brilho") if c in ls), "")
 
 
 def leitura(img: np.ndarray, caixa: tuple, folga: tuple = (0.04, 0.08)) -> str:
     """O que dá para dizer da caixa (x, y, w, h em px de `img`, BGR):
     "placa"  4+ letras escuras em fundo claro;
-    "tela"   4+ letras claras em fundo escuro (e nada de letra escura);
+    "tela"   4+ letras claras em fundo escuro (e nada de letra escura); "tela7" = exatamente 7, como na placa preta, verde ou azul;
     "brilho" traços muito claros num fundo bem escuro, sem nenhuma letra escura (tela tremida, painel de longe);
     ""       não dá para dizer."""
     a = _analise(img, caixa, folga)
@@ -105,7 +106,7 @@ def leitura(img: np.ndarray, caixa: tuple, folga: tuple = (0.04, 0.08)) -> str:
     if not len(fundo) or float(np.median(fundo[:, 2] - np.maximum(fundo[:, 0], fundo[:, 1]))) > 35:
         return ""                     # fundo vermelho (letra clara): placa comercial antiga
     if claras >= 4 and claras >= escuras + 3 and float(np.median(fundo)) <= 0.45 * hi + 10:
-        return "tela"
+        return "tela7" if claras == LETRAS_DA_PLACA else "tela"
     if escuras == 0 and float(np.median(fundo)) <= 45 and hi >= 140 and float((otsu > 0).mean()) <= 0.62:
         return "brilho"
     return ""
