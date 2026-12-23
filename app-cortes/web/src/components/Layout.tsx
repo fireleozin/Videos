@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
-  AlertTriangle, ChevronRight, Clapperboard, Download, Film, FolderOpen, Laugh, Layers, Loader2, Palette, PlugZap, Plus, Power, RotateCcw, Send, Settings,
+  AlertTriangle, ChevronRight, Clapperboard, Download, Film, FolderOpen, Laugh, Layers, Library, Loader2, Palette, PlugZap, Plus, Power, RotateCcw, Send, Settings,
   Sun, Target, Music2, Sparkles, Mic,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -199,6 +199,7 @@ function BarraLateral() {
           <Item para="/lotes" icone={Layers} rotulo="Meus lotes" contador={atividade?.aguardando_revisao} alerta
             titulo={atividade?.aguardando_revisao ? `${atividade.aguardando_revisao} esperando sua revisão` : undefined} />
           <Item para="/cortes" icone={Film} rotulo="Meus cortes" contador={atividade?.n_cortes} />
+          <Item para="/biblioteca" icone={Library} rotulo="Biblioteca" />
         </Secao>
         <Secao titulo="Compartilhar">
           <Item para="/publicar" icone={Send} rotulo="Publicar" />

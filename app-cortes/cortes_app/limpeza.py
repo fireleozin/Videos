@@ -63,6 +63,11 @@ def executar(simular: bool = False, cfg: dict | None = None, incluir_cartao: boo
     dias = float(cfg.get("limpeza_dias", 3))
     limite = time.time() - dias * 86400
     total, itens = 0, []
+    from . import acervo
+    try:
+        guardados = acervo.guardados()
+    except (OSError, ValueError):        # lista ilegível agora: não apaga nenhum download (a próxima rodada tenta de novo)
+        guardados = None
     usados_ativos = set()          # arquivos de uploads/downloads ainda usados por lotes não vencidos
 
     lotes = sorted(config.LOTES.glob("*/lote.json")) if config.LOTES.exists() else []
@@ -113,6 +118,8 @@ def executar(simular: bool = False, cfg: dict | None = None, incluir_cartao: boo
                     continue
                 liberado += _apagar(item, simular)
         for p in origem:
+            if guardados is None or any(_dentro(p, config.DADOS / "downloads" / g[9:]) for g in guardados):
+                continue
             if _dentro(p, config.DADOS / "uploads") or _dentro(p, config.DADOS / "downloads"):
                 if str(p.resolve()) not in usados_ativos:
                     liberado += _apagar(p, simular)
@@ -128,8 +135,10 @@ def executar(simular: bool = False, cfg: dict | None = None, incluir_cartao: boo
 
     # downloads da aba "Baixar mídia" sem uso, velhos
     dl_dir = config.DADOS / "downloads"
-    if dl_dir.exists():
+    if dl_dir.exists() and guardados is not None:
         for d in dl_dir.iterdir():
+            if f"download:{d.name}" in guardados:       # 1.8.0: "Guardar" na aba Biblioteca
+                continue
             if d.name == "Voz clonada":        # 1.7.9: falas geradas pela pessoa (voz_clone.pasta_saida): não são download, nunca somem sozinhas
                 continue
             if d.is_dir() and d.stat().st_mtime < limite:

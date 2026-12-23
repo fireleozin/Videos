@@ -63,6 +63,7 @@ from .previsao_api import router as _prev_router; app.include_router(_prev_route
 from . import fila  # noqa: E402
 from .pc_api import router as _pc_router; app.include_router(_pc_router)  # noqa: E402,E702  1.6.2: placa, PC, início
 from .voz_api import router as _voz_router; app.include_router(_voz_router)  # noqa: E402,E702  clonar voz (1.6)
+from .acervo_api import router as _acervo_router; app.include_router(_acervo_router)  # noqa: E402,E702  aba Biblioteca (1.8.0)
 from . import narracao  # noqa: E402
 from types import SimpleNamespace  # noqa: E402
 
