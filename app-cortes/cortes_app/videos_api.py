@@ -25,7 +25,7 @@ def _erro(status: int, msg: str):
 
 def _eh_video(p: Path) -> bool:
     # ".parcial" = cópia/junção pela metade; "._" = lixo do macOS em cartões e pendrives
-    return p.suffix.lower() in pipeline.EXT_VIDEO and ".parcial" not in p.name and not p.name.startswith("._")
+    return p.suffix.lower() in pipeline.EXT_VIDEO and ".parcial" not in p.name and not p.name.startswith("._") and not pipeline._de_passagem(p)
 
 
 def _caminho_valido(caminho: str) -> Path:
@@ -80,6 +80,16 @@ def _duracao(p: Path, st: os.stat_result):
     return _medidas(p, st)[0]
 
 
+_gravados: dict = {}                      # a mesma chave das durações -> hora da gravação (None: o arquivo não diz)
+
+
+def _gravado_em(p: Path, st: os.stat_result) -> str | None:
+    chave = (str(p), st.st_size, int(st.st_mtime))
+    if chave not in _gravados:
+        _gravados[chave] = pipeline.hora_gravacao(str(p))
+    return _gravados[chave]
+
+
 @router.get("/pasta_videos")
 def pasta_videos(caminho: str = ""):
     p = _caminho_valido(caminho)
@@ -101,6 +111,7 @@ def pasta_videos(caminho: str = ""):
             return None
         dur, vertical = _medidas(x, st)
         return {"caminho": str(x), "nome": x.name, "tamanho": st.st_size, "duracao": dur, "vertical": vertical,
+                "gravado_em": _gravado_em(x, st),          # 1.7.7: "Ordenar pela hora da gravação"
                 "miniatura_url": f"/api/miniatura_video?caminho={quote(str(x), safe='')}&v={int(st.st_mtime)}"}
 
     with cf.ThreadPoolExecutor(8) as ex:          # ffprobe em paralelo: 25 vídeos em ~1 s

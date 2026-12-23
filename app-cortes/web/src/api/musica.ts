@@ -75,6 +75,8 @@ export const apiMusica = {
     chamar<{ id: string }>('POST', '/api/musica/baixar', { ...r, canal }),
   apagar: (id: string) => chamar<{ ok: boolean }>('DELETE', `/api/musica/${encodeURIComponent(id)}`),
   abrirPasta: (qual: 'livres' | 'youtube' | 'audios') => chamar<{ ok: boolean; caminho: string }>('POST', '/api/musica/abrir_pasta', { qual }),
+  /** 1.7.8: abre o Explorador com o arquivo da música selecionado */
+  mostrarNaPasta: (id: string) => chamar<{ ok: boolean; caminho: string }>('POST', '/api/musica/abrir_pasta', { id }),
   /** MP3 de um corte pronto (item_id) ou de um vídeo original do lote (video) */
   extrairAudio: (d: { lote: string; item_id?: string; video?: string }) => chamar<AudioExtraido>('POST', '/api/musica/extrair_audio', d),
 }

@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { ArrowRight, AudioWaveform, Captions, Clapperboard, FileAudio, Link2, Mic, Music2, EyeOff, Images, Layers, PartyPopper, ShieldCheck, Split, SpellCheck2, Target, Type, Wand2, Smartphone } from 'lucide-react'
 import { Camera, Film, ImagePlus, Scissors, Sparkles } from 'lucide-react'
 import { CalendarClock, CircleDollarSign, HardDriveDownload, LifeBuoy, MessageSquarePlus, MessageSquareText, Package, Palette, QrCode } from 'lucide-react'
-import { Gauge, KeyRound, ListOrdered, Moon, Pin, Power, RefreshCw, Search, SlidersHorizontal, Tv } from 'lucide-react'
+import { AudioLines, Clock, Sun, FolderOpen, Gauge, KeyRound, ListOrdered, Moon, Phone, Pin, Power, RefreshCw, Search, SlidersHorizontal, Tv } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { api } from '../api/client'
 import { useApp, useCanais } from '../lib/contexto'
@@ -13,7 +13,7 @@ import { cx } from '../lib/formato'
 import { IconeAntigo, IconeDestaq, LogoDestaq, SLOGAN } from './LogoDestaq'
 
 /** Versões com novidades, em ordem. A janela abre sozinha quando o app passa para uma versão mais nova que a última vista. */
-export const VERSOES_NOVIDADES = ['1.4.0', '1.4.1', '1.5.0', '1.6.0', '1.6.1', '1.6.2', '1.6.3', '1.7.0', '1.7.1', '1.7.2', '1.7.3', '1.7.4'] as const
+export const VERSOES_NOVIDADES = ['1.4.0', '1.4.1', '1.5.0', '1.6.0', '1.6.1', '1.6.2', '1.6.3', '1.7.0', '1.7.1', '1.7.2', '1.7.3', '1.7.4', '1.7.5', '1.7.6', '1.7.7', '1.7.8', '1.7.9', '1.8.0', '1.8.1'] as const
 type VersaoNovidade = (typeof VERSOES_NOVIDADES)[number]
 /** A versão mais nova com novidades. */
 export const VERSAO_NOVIDADES: VersaoNovidade = VERSOES_NOVIDADES[VERSOES_NOVIDADES.length - 1]
@@ -79,19 +79,73 @@ const DESTAQUES: Novidade[] = [
 const VERSAO_NOME_NOVO: VersaoNovidade = '1.7.0'
 
 export const NOVIDADES: Novidade[] = [
+  // 1.8.1 — claro ou escuro
+  { versao: '1.8.1', icone: Sun, titulo: 'Modo claro e modo escuro',
+    texto: 'O sol (ou a lua) ao lado do sino troca o app inteiro num clique. Em Configurações dá para deixar igual ao Windows.' },
+  { versao: '1.8.1', icone: Film, titulo: 'Escolher só alguns vídeos', onde: '/estudio',
+    texto: 'No Estúdio, “Escolher vídeos” abre uma janela que mostra os arquivos: pegue um só para testar, ou vários de uma vez.' },
+  // 1.8.0 — Biblioteca
+  { versao: '1.8.0', icone: HardDriveDownload, titulo: 'Biblioteca: tudo num lugar só', onde: '/biblioteca',
+    texto: 'Vídeos e áudios baixados, músicas, memes, efeitos e vozes, do maior para o menor. Ouça, veja, mostre na pasta ou apague.' },
+  { versao: '1.8.0', icone: Pin, titulo: 'Guardar', onde: '/biblioteca',
+    texto: 'Cada item avisa se um lote usa e em quantos dias some. Clique no alfinete e a limpeza automática nunca apaga.' },
+  { versao: '1.8.0', icone: Power, titulo: 'Fechar fecha de verdade',
+    texto: 'O botão “Fechar” e o “Sair” perto do relógio agora fecham a janela junto com o app.' },
+  // 1.7.9 — qualidades de verdade
+  { versao: '1.7.9', icone: SlidersHorizontal, titulo: 'As qualidades que o vídeo tem', onde: '/baixar',
+    texto: 'Cole o link e veja as qualidades daquele vídeo, com o tamanho aproximado. O 4K agora vem em 4K, e o vídeo em pé vem na qualidade pedida.' },
+  { versao: '1.7.9', icone: AudioLines, titulo: 'Áudio em MP3, M4A ou WAV', onde: '/baixar',
+    texto: 'MP3 toca em tudo, M4A é leve e WAV é para editar som.' },
+  // 1.7.8 — baixar em MP3
+  { versao: '1.7.8', icone: AudioLines, titulo: 'Baixar vídeo ou só o áudio', onde: '/baixar',
+    texto: 'Em Baixar mídia, cole o link e escolha “Vídeo (MP4)” ou “Só o áudio (MP3)”.' },
+  { versao: '1.7.8', icone: FolderOpen, titulo: 'Mostrar na pasta', onde: '/baixar',
+    texto: 'Cada download e cada música tem um botão que abre a pasta com o arquivo já selecionado.' },
+  { versao: '1.7.8', icone: AudioWaveform, titulo: 'Ouvir no app', onde: '/musica',
+    texto: 'Um player em Música e em Baixar mídia: arraste para qualquer ponto, volte ou avance 10 segundos.' },
+  { versao: '1.7.8', icone: Music2, titulo: 'Ver na biblioteca', onde: '/musica',
+    texto: 'Na busca de músicas, o que você já baixou tem um botão que leva direto a ele em “Minhas músicas”.' },
+  // 1.7.7 — só juntar os vídeos e uma janela só depois de atualizar
+  { versao: '1.7.7', icone: Layers, titulo: 'Só juntar os vídeos', onde: '/estudio',
+    texto: 'Na Edição completa, em “Áudio do próprio vídeo”: todos os vídeos inteiros, um depois do outro, com o som deles. Nada é cortado.' },
+  { versao: '1.7.7', icone: Clock, titulo: 'Ordenar pela hora da gravação', onde: '/estudio',
+    texto: 'Celular e GoPro misturados entram na ordem em que o dia aconteceu, com um clique na lista de vídeos.' },
+  { versao: '1.7.7', icone: RefreshCw, titulo: 'Uma janela só depois de atualizar',
+    texto: 'A janela antiga fecha sozinha quando a nova aparece.' },
+  { versao: '1.7.7', icone: Mic, titulo: 'Gravar a voz no app', onde: '/voz',
+    texto: 'O “Gravar agora” do Clonar voz recusava toda gravação como se tivesse 0 segundos. Agora aceita.' },
+  // 1.7.6 — Ajuda ao lado do sino e tela de atualização
+  { versao: '1.7.6', icone: LifeBuoy, titulo: '“Ajuda” ao lado do sino',
+    texto: 'Em qualquer tela: conte o que aconteceu, cole um print e o app monta o arquivo para você mandar por WhatsApp ou e-mail.' },
+  { versao: '1.7.6', icone: Pin, titulo: 'Destaq perto do relógio',
+    texto: 'O ícone fica na setinha do Windows enquanto o app está aberto, com Abrir e Sair no botão direito. E o “Fechar” do menu ficou vermelho.' },
+  { versao: '1.7.6', icone: RefreshCw, titulo: 'Atualização com andamento',
+    texto: 'Da próxima atualização em diante, uma tela mostra a etapa e há quanto tempo, e o app volta sozinho.' },
+  // 1.7.5 — a revisão começa pelos cortes e o menu ficou curto
+  { versao: '1.7.5', icone: Scissors, titulo: 'A revisão abre direto nos cortes', onde: 'revisao',
+    texto: 'Música, busca na fala, pedido, selo e corte à mão ficam no botão “Opções do lote”, em cima dos cortes.' },
+  { versao: '1.7.5', icone: Layers, titulo: 'Menu mais curto', onde: '/',
+    texto: 'Memes, Música, Efeitos prontos, Clonar voz e Referências ficam em “Extras”, no fim do menu. Nada foi removido.' },
   // 1.7.4 — canal novo começa simples (decisão da dona, 21/12); vídeo longo sem IA com título da própria fala
   { versao: '1.7.4', icone: ShieldCheck, titulo: 'Canal novo começa simples', onde: '/configuracoes?aba=canal#privacidade',
     texto: 'Só o nome de outras pessoas já sai com bipe. Placas, bipe no palavrão e rostos: ligue o que quiser em Privacidade.',
-    textoDanilo: 'No canal do Danilo nada muda.' },
+    textoDanilo: 'O canal do Danilo continua com as opções dele.' },
   { versao: '1.7.4', icone: Clapperboard, titulo: 'Vídeo longo sem IA com título da sua fala', onde: '/estudio',
-    texto: 'Na Edição completa sem IA, os 3 títulos e a descrição agora saem do que foi dito no vídeo (ex.: “Como fazer um bolo de cenoura”). Dá para trocar na revisão.',
+    texto: 'Os 3 títulos e a descrição saem do que foi dito no vídeo (ex.: “Como fazer um bolo de cenoura”).',
     textoDanilo: 'No canal do Danilo continuam os de sempre.' },
-  { versao: '1.7.4', icone: EyeOff, titulo: 'Placa de perto, rosto e telefone', onde: '/configuracoes?aba=canal#privacidade',
-    texto: 'O app agora acha também a placa grande, bem perto da câmera. A área marcada como rosto sai com um borrão mais suave, que continua irreconhecível, e o celular dito com o 9 separado (“11 9 8765…”) ganha bipe.',
-    textoPcAntigo: 'O app procura as placas de novo na primeira geração de cada lote, então ela pode demorar um pouco mais. E o selo do canal sem foto mostra a inicial em coral, não mais em roxo.' },
+  { versao: '1.7.4', icone: ShieldCheck, titulo: 'Placa bem perto da câmera', onde: '/configuracoes?aba=canal#privacidade',
+    texto: 'Para quem baixou o detector de placas melhor: a placa grande também sai borrada. Sem ele, confira na prévia antes de postar.',
+    textoDanilo: 'Vale também no canal do Danilo.',
+    textoPcAntigo: 'A primeira geração de cada lote pode demorar um pouco mais.' },
+  { versao: '1.7.4', icone: EyeOff, titulo: 'Borrão do rosto mais suave',
+    texto: 'A área marcada como rosto continua irreconhecível.',
+    textoDanilo: 'Vale também no canal do Danilo.' },
+  { versao: '1.7.4', icone: Phone, titulo: 'Telefone dito aos poucos',
+    texto: 'O celular falado com o 9 separado (“11 9 8765…”) também ganha bipe.',
+    textoDanilo: 'Vale também no canal do Danilo.' },
   // 1.7.3 — placa borrada desde o primeiro quadro, Desafio do canal (antes "Meta do ano") e o Podcast sem roxo
   { versao: '1.7.3', icone: ShieldCheck, titulo: 'Placa borrada desde o primeiro quadro', onde: '/configuracoes?aba=canal#privacidade',
-    texto: 'O app volta no vídeo para achar o primeiro quadro em que a placa aparece e borra dali em diante, nos cortes, na edição completa e na narração. Placa grande, perto da câmera, também fica ilegível.',
+    texto: 'O app volta no vídeo para achar o primeiro quadro em que a placa aparece e borra dali em diante, nos cortes, na edição completa e na narração.',
     textoPcAntigo: 'A primeira geração de cada lote depois de atualizar pode demorar um pouco mais (o app refaz a busca de placas).' },
   { versao: '1.7.3', icone: Target, titulo: 'Desafio do canal (antes “Meta do ano”)', onde: '/configuracoes?aba=canal#serie',
     texto: 'Cada canal pode ter o seu: dias seguidos (DIA 12/100), episódio (EP 5), meta com número (R$, seguidores, kg…) ou texto fixo. Com prazo, no fim o app guarda o resultado e pergunta se começa um novo ciclo.',
@@ -136,7 +190,7 @@ export const NOVIDADES: Novidade[] = [
   { versao: '1.6.2', icone: Captions, titulo: 'Aba “Legenda” no editor', onde: 'revisao',
     texto: 'No editor do corte, a aba Legenda mostra as frases acompanhando o vídeo. Troque o texto de uma frase ou palavra só daquele vídeo e gere de novo; dá para salvar também no jeito de falar do canal.' },
   { versao: '1.6.2', icone: Search, titulo: 'Buscar na fala', onde: 'revisao',
-    texto: 'No topo da revisão, escreva uma palavra ou frase (“Mercedes”, “faturei”) e veja onde ela foi dita. Dá para ouvir o trecho e criar um corte com ele em “Meus trechos”.' },
+    texto: 'Na revisão, em “Opções do lote”, escreva uma palavra ou frase (“Mercedes”, “faturei”) e veja onde ela foi dita. Dá para ouvir o trecho e criar um corte com ele em “Meus trechos”.' },
   { versao: '1.6.2', icone: ListOrdered, titulo: 'Capítulos do YouTube', onde: 'revisao',
     texto: 'O vídeo longo ganha capítulos sozinho (vem ligado), no fim da descrição. Na revisão, renomeie, tire ou desligue.' },
   { versao: '1.6.2', icone: Moon, titulo: 'Analisar e gerar à noite', onde: '/estudio',
@@ -240,7 +294,7 @@ export const NOVIDADES: Novidade[] = [
   { versao: '1.4.1', icone: Palette, titulo: 'Estilo dos vídeos por canal', onde: '/aparencia',
     texto: 'Cada canal pode ter o próprio estilo. Quem não mudar continua com o estilo de antes.' },
   { versao: '1.4.1', icone: LifeBuoy, titulo: 'Ajuda: diagnóstico e problemas',
-    texto: 'No rodapé do menu: “Copiar diagnóstico” e “Relatar problema” juntam a versão, a placa de vídeo, o disco e os últimos erros, sem chaves nem nomes. A previsão de tempo agora aprende com este PC.' },
+    texto: 'No botão “Ajuda”, ao lado do sino: “Copiar diagnóstico” e “Relatar problema” juntam a versão, a placa de vídeo, o disco e os últimos erros, sem chaves nem nomes. A previsão de tempo agora aprende com este PC.' },
 ]
 
 /** Novidades: abre sozinha uma vez quando o app passa para uma versão nova (para quem já usava o app) e mostra só o
@@ -259,7 +313,9 @@ export function ModalNovidades() {
   const temDanilo = !!canais.dados?.canais.some((c) => c.id === 'danilo')
   // atualizou de antes desta novidade (instalação nova desta versão não tem o que refazer nem estilo antigo)
   const pcAntigo = (n: Novidade) => !instalada || compararVersao(instalada, n.versao) < 0
-  const texto = (n: Novidade) => [n.texto, n.textoDanilo && temDanilo ? n.textoDanilo : '', n.textoPcAntigo && pcAntigo(n) ? n.textoPcAntigo : ''].filter(Boolean).join(' ')
+  // 1.7.4: um assunto por linha (antes tudo emendava num parágrafo só)
+  const texto = (n: Novidade) => [n.texto, n.textoDanilo && temDanilo ? n.textoDanilo : '', n.textoPcAntigo && pcAntigo(n) ? n.textoPcAntigo : '']
+    .filter(Boolean).map((t) => <span key={t} className="block">{t}</span>)
 
   useEffect(() => {
     const f = () => { setDesde(ultimaVista()); setTudo(false); setAberto(true) }
@@ -366,8 +422,8 @@ export function ModalNovidades() {
         <>
           <h3 className={cx('mb-2.5 text-[14px] font-semibold text-texto', destaques.length || nomeNovo ? 'mt-5' : '-mt-1')}>{destaques.length ? 'Tudo o que mudou' : 'Novidades'}</h3>
           <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {resto.map((n) => (
-              <li key={n.titulo} className="flex flex-col rounded-xl border border-linha bg-painel2/50 p-3.5">
+            {resto.map((n, i) => (
+              <li key={n.titulo} className={cx('flex flex-col rounded-xl border border-linha bg-painel2/50 p-3.5', resto.length % 2 === 1 && i === resto.length - 1 && 'sm:col-span-2')}>
                 <span className="flex items-center gap-2 text-[14px] font-semibold text-texto"><n.icone className="h-4 w-4 shrink-0 text-primario-claro" aria-hidden />{n.titulo}
                   {tudo && <span className="num ml-auto shrink-0 text-[11px] font-normal text-texto3">{n.versao}</span>}</span>
                 <span className="mt-1 flex-1 text-[13px] leading-5 text-texto2">{texto(n)}</span>

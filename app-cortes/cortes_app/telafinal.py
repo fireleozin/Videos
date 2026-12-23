@@ -7,6 +7,7 @@ from . import canais, config
 
 W, H = 1080, 1920
 CORAL = (255, 90, 54)          # #ff5a36, a cor da marca do app (LogoDestaq.tsx)
+GRAFITE = (21, 21, 23)         # #151517, o fundo do ícone do app
 
 
 def _fonte(tam: int, italico: bool = False):
@@ -45,9 +46,9 @@ def _avatar(r: int):
     return a
 
 
-def _botoes(img, d, y_base: int, destaque=(255, 60, 120)):
+def _botoes(img, d, y_base: int, destaque=(255, 60, 120), escuro=(26, 5, 51)):
     for i, (rotulo, fundo, cor_txt) in enumerate([("CURTE", destaque, (255, 255, 255)),
-                                                   ("SEGUE", (255, 255, 255), (26, 5, 51))]):
+                                                   ("SEGUE", (255, 255, 255), escuro)]):
         y0 = y_base + i * 170
         sombra = Image.new("RGBA", img.size, (0, 0, 0, 0))
         ImageDraw.Draw(sombra).rounded_rectangle([262, y0 + 14, 818, y0 + 154], radius=70, fill=(0, 0, 0, 120))
@@ -67,9 +68,9 @@ def _botoes(img, d, y_base: int, destaque=(255, 60, 120)):
 
 
 def _nome_no_circulo(d, nome: str, cx: int, cy: int, r: int) -> None:
-    """1.7.4: o nome do canal agora vem preenchido, e um nome comprido saía cortado ("RECEITAS DA") e encostado na borda.
-    Aqui ele quebra em até 4 linhas, na maior letra em que todas cabem dentro do círculo."""
-    for tam in range(64, 13, -2):
+    """1.7.4: o nome do canal agora vem preenchido, e um nome comprido saía cortado ("RECEITAS DA") ou por cima da borda
+    ("MARINA"). Aqui ele quebra em até 4 linhas, na maior letra em que todas cabem dentro do círculo."""
+    for tam in range(100, 13, -2):
         f, linhas = _fonte(tam, True), []
         for w in nome.split():
             junto = f"{linhas[-1]} {w}" if linhas else w
@@ -79,7 +80,7 @@ def _nome_no_circulo(d, nome: str, cx: int, cy: int, r: int) -> None:
                 linhas.append(w)
         passo, topo = tam * 1.12, cy - len(linhas) * tam * 0.56
         longe = [max(abs(topo + i * passo - cy), abs(topo + (i + 1) * passo - cy)) for i in range(len(linhas))]
-        if len(linhas) <= 4 and all(y < r - 20 and d.textlength(t, font=f) / 2 <= ((r - 20) ** 2 - y * y) ** 0.5
+        if len(linhas) <= 4 and all(y < r - 26 and d.textlength(t, font=f) / 2 <= ((r - 26) ** 2 - y * y) ** 0.5
                                     for t, y in zip(linhas, longe)):
             break
     for i, t in enumerate(linhas):
@@ -87,7 +88,9 @@ def _nome_no_circulo(d, nome: str, cx: int, cy: int, r: int) -> None:
 
 
 def gerar_sobreposicao(cfg: dict, saida: Path) -> Path:
-    """Elementos da tela final em PNG transparente: avatar, chamada, botões e @."""
+    """Elementos da tela final em PNG transparente: avatar, chamada, botões e @. Fora do canal de motorista, nas cores da
+    marca (grafite e coral)."""
+    motorista = canais.eh_motorista(cfg, cfg.get("canal"))
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     cx, cy, r = W // 2, 600, 190
@@ -95,9 +98,9 @@ def gerar_sobreposicao(cfg: dict, saida: Path) -> Path:
     if av is not None:
         img.alpha_composite(av, (cx - r, cy - r))
     else:
-        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(25, 10, 50, 255))
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(25, 10, 50, 255) if motorista else GRAFITE + (255,))
         nome = (cfg.get("nome_canal") or "").upper()
-        if len(nome) > 12 and not canais.eh_motorista(cfg, cfg.get("canal")):
+        if not motorista:
             _nome_no_circulo(d, nome, cx, cy, r)
         else:
             nome = nome[:12]
@@ -105,9 +108,10 @@ def gerar_sobreposicao(cfg: dict, saida: Path) -> Path:
             larg = d.textlength(nome, font=f)
             d.text((cx - larg / 2, cy - (60 if len(nome) <= 6 else 36)), nome, font=f, fill=(255, 255, 255))
     d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=(255, 255, 255), width=9)
-    _texto_centro(d, 840, "GOSTOU DO CORTE?", _fonte(88, True), (255, 255, 255), 8)
-    _botoes(img, d, 990)
-    _texto_centro(d, 1360, cfg.get("arroba") or "", _fonte(68), (255, 255, 255), 6)
+    contorno = (20, 6, 40) if motorista else GRAFITE
+    _texto_centro(d, 840, "GOSTOU DO CORTE?", _fonte(88, True), (255, 255, 255), 8, contorno)
+    _botoes(img, d, 990, *(() if motorista else (CORAL, GRAFITE)))
+    _texto_centro(d, 1360, cfg.get("arroba") or "", _fonte(68), (255, 255, 255), 6, contorno)
     saida.parent.mkdir(parents=True, exist_ok=True)
     img.save(saida)
     return saida

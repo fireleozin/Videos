@@ -28,9 +28,12 @@ ALT_FRAC = 0.12               # altura máxima (fração do quadro): acima disso
 # 1080p deitado, ~160-200 em pé). A placa que já começa GRANDE na tela (parado atrás de um carro, o próprio carro em close)
 # nunca era achada e saía nítida. A mesma busca roda também na imagem reduzida; ali só vale nota alta (placa de verdade
 # dá 0,93-1,00): é o que segura o texto de celular, letreiro e afins
-ESCALAS_GRANDE = (1 / 2, 1 / 3, 1 / 5, 1 / 8)
+# DESLIGADA na 1.7.4: em filmagem de verdade ela tomou para-brisa, celular e lataria por placa e borrou até 67% da tela (5 de 14
+# vídeos). O detector melhor (placas_ia) continua achando a placa grande. Só religar provando em vídeo real, com letras soltas
+ESCALAS_GRANDE = ()
 GRANDE_FRAC = (0.85, 0.30)    # largura e altura máximas da placa nessas escalas
 NOTA_GRANDE = 0.90
+MOLDURA_CHEIA = 70            # % do lado que tem de estar escuro: a outra linha de um letreiro cobre só metade (as letras), a moldura cobre tudo
 NOTA_GRANDE_MAX = 0.96        # uma leitura sozinha não basta (montar_trilhas, `solo`): placa grande aparece em várias seguidas
 LETRAS = (5, 9)               # Mercosul e a antiga têm 7 caracteres; folga para hífen/sujeira
 NOTA_MIN = 0.45
@@ -177,7 +180,7 @@ def _tem_moldura(cinza: np.ndarray, caixa: tuple) -> bool:
              cinza[y0 + my:y1 - my, max(x0 - dx, 0):x0 + fx].T, cinza[y0 + my:y1 - my, x1 - fx:x1 + dx].T)
     for k, lado in enumerate(lados):
         encosta = (y0 <= 1, y1 >= H - 1, x0 <= 1, x1 >= W - 1)[k]          # a placa sai pela borda do quadro
-        if not encosta and (lado.size == 0 or float(np.median(lado, axis=1).min()) > limite):
+        if not encosta and (lado.size == 0 or float(np.percentile(lado, MOLDURA_CHEIA, axis=1).min()) > limite):
             return False
     return True
 

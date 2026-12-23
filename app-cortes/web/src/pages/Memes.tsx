@@ -429,7 +429,7 @@ function PainelDownload({ bib, baixarTodos, parar, pedindo }: { bib: BibliotecaM
 
 // ------------------------------------------------------------------ página
 export default function Memes() {
-  useTrilha([{ rotulo: 'Acervo' }, { rotulo: 'Memes' }])
+  useTrilha([{ rotulo: 'Extras' }, { rotulo: 'Memes' }])
   const toast = useToast()
   const confirmar = useConfirmar()
   const { dados, carregando, erro, setDados, recarregar } = useDados(api.memes, [],

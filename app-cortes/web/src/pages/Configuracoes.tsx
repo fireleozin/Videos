@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { useContaMudanca } from '../lib/sairSemSalvar'
 import type { ReactNode } from 'react'
 import { ArrowDown, Bot, Check, ChevronDown, Download, ExternalLink, HardDrive, KeyRound, ListChecks, Loader2, LogIn, MapPin, MonitorCog, RotateCcw, Save, Search, ShieldAlert, ShieldCheck, Terminal, Trash2, Tv, Undo2, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -379,6 +380,7 @@ function Regras({ canalFixo }: { canalFixo?: string }) {
   useEffect(() => { setTexto(null) }, [canal])
   useEffect(() => { if (dados && texto === null) setTexto(dados.texto) }, [dados, texto])
   const mudou = texto !== null && texto !== dados?.texto
+  useContaMudanca(!!mudou)
   const seletor = !canalFixo && canais.dados && canais.dados.canais.length > 0 && (
     <div className="mb-3 flex items-center gap-3">
       <label htmlFor="regras-canal" className="text-[13px] text-texto2">Regras do canal</label>
@@ -538,9 +540,10 @@ export default function Configuracoes() {
       if (!mudouConfig) return
       // os canais (e a série de cada um) têm rotas próprias: mandar a cópia antiga desfaria o que foi salvo nelas
       // 1.7.2: regras do lote, identidade e tema são do canal (rotas próprias): a cópia antiga da tela não volta
-      const { tem_chave, chave_final, chave_erro, chaves_protegidas, canais, cortes_por_lote, cortes_longos, duracao_longa_min, horarios, nome_canal, arroba, marca_dagua, usar_tela_final, temas, ...resto } = c
+      const { tem_chave, chave_final, chave_erro, chaves_protegidas, canais, cortes_por_lote, cortes_longos, duracao_longa_min, horarios, nome_canal, arroba, marca_dagua, usar_tela_final, temas, tema_interface, fundo_interface, ...resto } = c
       void tem_chave; void chave_final; void chave_erro; void chaves_protegidas; void canais; void cortes_por_lote; void cortes_longos; void duracao_longa_min; void horarios
       void nome_canal; void arroba; void marca_dagua; void usar_tela_final; void temas
+      void tema_interface; void fundo_interface      // gravam na hora (aqui e no botão ao lado do sino): a cópia desta tela pode ser velha
       const r = await api.salvarConfig(resto)
       const nova = r && typeof r === 'object' && 'tem_chave' in r ? r : c
       setSalva(structuredClone(nova))

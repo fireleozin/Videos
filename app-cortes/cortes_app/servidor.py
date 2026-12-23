@@ -38,8 +38,11 @@ from .janela import abrir_janela  # noqa: E402,F401
 
 VERSAO = atualizacao.instalada().get("versao") or "dev"
 ao_encerrar = None            # definido por inicio.py: fecha o app (usado pela atualização)
+fechar_janela = False         # 1.8.0: a pessoa clicou em Fechar/Sair: a janela fecha junto (inicio._fechar_janela_se_pedido)
 depois_de_fechar = None       # algo a fazer depois que o servidor fechou
 _ultimo_sinal = time.time()
+# 1.7.6: o ícone perto do relógio (a setinha do Windows) está lá? "" = ainda não tentou. Vai no diagnóstico
+BANDEJA = {"situacao": ""}
 WEB = config.BASE / "web" / "dist"
 PORTA = int(os.environ.get("CORTES_PORTA", "8765"))
 app = FastAPI(title="Destaq", docs_url=None, redoc_url=None)
@@ -61,6 +64,7 @@ from .previsao_api import router as _prev_router; app.include_router(_prev_route
 from . import fila  # noqa: E402
 from .pc_api import router as _pc_router; app.include_router(_pc_router)  # noqa: E402,E702  1.6.2: placa, PC, início
 from .voz_api import router as _voz_router; app.include_router(_voz_router)  # noqa: E402,E702  clonar voz (1.6)
+from .acervo_api import router as _acervo_router; app.include_router(_acervo_router)  # noqa: E402,E702  aba Biblioteca (1.8.0)
 from . import narracao  # noqa: E402
 from types import SimpleNamespace  # noqa: E402
 
@@ -781,7 +785,9 @@ _SERVIDOR = {"previa_url", "previa_estado", "previa_versao", "previa_arquivo", "
              "destino", "versao_curta", "arquivo_curto", "duracao_curta", "formato_curto", "descartado_curta",
              "erro_curta",
              # 1.6.3: a prévia travou/deu erro (escritos pelo motor; a tela salvando o plano não pode apagar o aviso)
-             "previa_travou", "previa_falha"}
+             "previa_travou", "previa_falha",
+             # 1.7.7: o tipo do vídeo tem rota própria (PUT /narracao)
+             "tipo_video", "trechos_fala", "narracao", "duracao_narracao"}
 
 
 def _aplicar_liberados(c: dict) -> None:
@@ -821,6 +827,11 @@ def _salvar_plano_travado(lote: str, novo: dict):
     for c in itens_novos:
         # sugestão que a tela trouxe para os cortes (id novo, "veio_de": "S3"): leva o registro do motor junto
         velho = por_id.get(c.get("id")) or por_id.get(c.get("veio_de")) or {}
+        # 1.7.7: a tela ainda não viu a troca de tipo (ex.: "Só juntar os vídeos"): as cenas dela são as de antes e não desfazem a troca
+        if velho and c.get("tipo_video") != velho.get("tipo_video"):
+            for k in ("trechos", "tirar_pausas", "legendas"):
+                if k in velho:
+                    c[k] = velho[k]
         for k in list(c.keys()):
             if k in _SERVIDOR:
                 c.pop(k)
@@ -1011,7 +1022,7 @@ def escolher_pasta(para: str = ""):
     config.salvar(cfg)
     if para in ("downloads", "exportar"):
         return {"caminho": pasta, "videos": 0}
-    arquivos = [x for x in Path(pasta).rglob("*") if x.suffix.lower() in pipeline.EXT_VIDEO]
+    arquivos = [x for x in Path(pasta).rglob("*") if x.suffix.lower() in pipeline.EXT_VIDEO and not pipeline._de_passagem(x)]
     segundos = 0.0
     for x in arquivos[:200]:          # duração total (para estimar o custo da IA)
         try:
@@ -1019,6 +1030,43 @@ def escolher_pasta(para: str = ""):
         except Exception:
             pass
     return {"caminho": pasta, "videos": len(arquivos), "minutos": round(segundos / 60, 1)}
+
+
+@app.post("/api/escolher_videos")
+def escolher_videos():
+    """1.8.1: a janela do Windows que MOSTRA os vídeos (a de pasta só mostra pastas), para pegar um ou vários. {caminhos: []} se cancelar."""
+    if not _trava_pasta.acquire(blocking=False):
+        erro(409, "A janela de escolher já está aberta (veja na barra de tarefas).")
+    try:
+        ultima = config.carregar().get("ultima_pasta_videos") or config.carregar().get("ultima_pasta") or ""
+        if not (ultima and Path(ultima).exists()):       # começa no disco do app (D:), nunca no C:
+            ultima = os.path.splitdrive(str(config.BASE.resolve()))[0] + os.sep if os.name == "nt" else ""
+        tipos = " ".join(f"*{e} *{e.upper()}" if os.name != "nt" else f"*{e}" for e in sorted(pipeline.EXT_VIDEO))
+        script = (
+            "import json,sys,tkinter\nfrom tkinter import filedialog\n"
+            "r=tkinter.Tk();r.geometry('1x1+200+200');r.attributes('-alpha',0.0);r.attributes('-topmost',True)\n"
+            "r.update();r.lift();r.focus_force()\n"
+            "p=filedialog.askopenfilenames(parent=r,title=sys.argv[1],initialdir=sys.argv[2] or None,filetypes=[('Vídeos',sys.argv[3])])\n"
+            "p=r.tk.splitlist(p) if p else ()\n"
+            "r.destroy();sys.stdout.write(json.dumps({'p':list(p)}))\n")
+        py = Path(sys.executable)
+        if py.name.lower() == "pythonw.exe" and py.with_name("python.exe").exists():
+            py = py.with_name("python.exe")            # pythonw não devolve a resposta (sem saída padrão)
+        r = subprocess.run([str(py), "-I", "-c", script, "Escolha um ou mais vídeos (Ctrl ou Shift marca vários)", ultima, tipos], capture_output=True,
+                           text=True, env=pipeline.env_navegador(), timeout=3600, encoding="utf-8")
+        escolhidos = json.loads((r.stdout or "").strip() or "{}").get("p", [])
+        if r.returncode != 0 and not escolhidos:
+            raise RuntimeError((r.stderr or "").strip()[-200:] or f"código {r.returncode}")
+    except Exception as e:  # noqa: BLE001
+        erro(500, f"Não consegui abrir a janela ({e}). Use “Outras origens” para arrastar os vídeos ou colar o caminho.")
+    finally:
+        _trava_pasta.release()
+    caminhos = [str(p) for p in map(Path, escolhidos) if p.suffix.lower() in pipeline.EXT_VIDEO and p.is_file()]
+    if caminhos:
+        cfg = config.carregar()
+        cfg["ultima_pasta_videos"] = str(Path(caminhos[0]).parent)
+        config.salvar(cfg)
+    return {"caminhos": pipeline.ordem_natural(caminhos)}
 
 
 @app.post("/api/lotes/{lote}/renderizar", status_code=202)
@@ -1428,6 +1476,13 @@ async def abrir_pasta(request: Request):
         from . import explorador
         explorador.mostrar(arq)            # só no Windows; vírgula no nome do vídeo: ver explorador.py
         return {"ok": True, "caminho": str(arq)}
+    if alvo == "download":    # 1.7.8: mostra o arquivo baixado no Explorador
+        x = next((x for x in _downloads_lista() if x["id"] == d.get("id")), None)
+        if not x or not x.get("arquivo") or not Path(x["arquivo"]).is_file():
+            erro(404, "O arquivo não está mais na pasta.")
+        from . import explorador
+        explorador.mostrar(Path(x["arquivo"]))
+        return {"ok": True, "caminho": x["arquivo"]}
     if alvo == "prontos":
         pasta = _lote_existe(d.get("lote", "")) / "prontos"
     elif alvo == "downloads":
@@ -1453,7 +1508,8 @@ def _plataforma(url: str) -> str:
                         ("twitch", "twitch"), ("kick.com", "kick"), ("drive.google", "drive"), ("docs.google", "drive")):
         if chave in u:
             return nome
-    return "outro"
+    host = "." + re.sub(r"^https?://", "", u).split("/")[0]
+    return "facebook" if host.endswith((".facebook.com", ".fb.watch", ".fb.com")) else "outro"
 
 
 def _dl_carregar():
@@ -1476,6 +1532,10 @@ def _downloads_lista() -> list:
         _dl_carregar()
         for d in _dl_estado.values():   # arquivo apagado pela limpeza (ou pela usuária)
             if d.get("estado") == "pronto" and d.get("arquivo") and not Path(d["arquivo"]).exists():
+                resta = next((a for a in [*(d.get("arquivos") or []), *(d.get("audios") or [])] if Path(a).exists()), None)
+                if resta:                # 1.8.0: vieram vários e só alguns saíram
+                    d["arquivo"] = resta
+                    continue
                 d.update(estado="erro", erro="O arquivo foi apagado para liberar espaço.", arquivo=None,
                          miniatura_url=None)
         return sorted(_dl_estado.values(), key=lambda d: -d["criado"])
@@ -1520,8 +1580,8 @@ def _dl_trabalhar(did: str, qualidade: str, depois: str, modo: str):
                      miniatura_url=f"/api/downloads/{did}/miniatura" if mini.exists() else None,
                      velocidade=None, eta=None)
         n = len(arqs)
-        pipeline.evento("download", "Download pronto", f"{n} vídeo{'s' if n != 1 else ''} · {d['titulo'][:60]}"
-                        if d["titulo"] != d["url"] else f"{n} vídeo{'s' if n != 1 else ''}", nivel="ok")
+        quantos = f"{n} {'áudio' if e_audio else 'vídeo'}{'s' if n != 1 else ''}"
+        pipeline.evento("download", "Download pronto", f"{quantos} · {d['titulo'][:60]}" if d["titulo"] != d["url"] else quantos, nivel="ok")
         if e_audio:
             with _dl_trava:
                 d["audio"] = True
@@ -1580,15 +1640,19 @@ async def novo_download(request: Request):
     url = (d.get("url") or "").strip()
     if not re.match(r"https?://", url):
         erro(400, "Cole um link começando com http:// ou https://")
+    som = d.get("formato") if d.get("formato") in pipeline.TIPOS_AUDIO else None      # 1.7.9: só o som (MP3, M4A ou WAV)
+    if som and _plataforma(url) == "drive":
+        erro(400, "Do Google Drive o arquivo vem como está lá. Escolha “Vídeo (MP4)”.")
     pasta = _pasta_downloads_valida((d.get("pasta") or "").strip())
     did = uuid.uuid4().hex[:10]
     with _dl_trava:
         _dl_carregar()
         _dl_estado[did] = {"id": did, "url": url, "pasta": pasta, "plataforma": _plataforma(url), "titulo": url, "progresso": 0.0,
                            "velocidade": None, "eta": None, "estado": "na_fila", "erro": None, "arquivo": None,
-                           "duracao": None, "miniatura_url": None, "criado": time.time(), "lote": None}
+                           "duracao": None, "miniatura_url": None, "criado": time.time(), "lote": None,
+                           "formato": som or "mp4"}
         _dl_salvar()
-    threading.Thread(target=_dl_trabalhar, args=(did, d.get("qualidade", "1080p"), d.get("depois", "nada"),
+    threading.Thread(target=_dl_trabalhar, args=(did, som or d.get("qualidade", "1080p"), "nada" if som else d.get("depois", "nada"),
                                                  d.get("modo", "cortes")), daemon=True).start()
     return {"id": did}
 
@@ -1604,6 +1668,27 @@ def miniatura_download(did: str):
     if not jpg.exists():
         erro(404, "Sem miniatura.")
     return FileResponse(jpg)
+
+
+@app.post("/api/downloads/consultar")
+def consultar_link(d: dict = Body(...)):
+    """1.7.9: o que o link tem (título, duração e qualidades com o tamanho aproximado), antes de baixar."""
+    from .links_seguros import link_valido
+    url = str(d.get("url") or "").strip()
+    if not link_valido(url):
+        erro(400, "Cole um link começando com http:// ou https://")
+    return pipeline.consultar_link(url)
+
+
+@app.get("/api/downloads/{did}/audio")
+def ouvir_download(did: str):
+    """1.7.8: o áudio baixado, para ouvir no app (a barra avança e volta: o FileResponse atende pedaços)."""
+    d = next((x for x in _downloads_lista() if x["id"] == did), None)
+    arq = Path((d or {}).get("arquivo") or "")
+    if not d or not d.get("audio") or not arq.is_file():
+        erro(404, "Áudio não encontrado.")
+    from .musica_api import TIPOS
+    return FileResponse(arq, media_type=TIPOS.get(arq.suffix.lower(), "application/octet-stream"))
 
 
 @app.delete("/api/downloads/{did}")
@@ -1792,7 +1877,7 @@ def salvar_hashtags(canal: str, d: dict = Body(...)):
 def _nome_ok(nome) -> str:
     nome = " ".join(str(nome or "").split())[:40]
     if not re.fullmatch(r"[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ' -]{1,39}", nome):
-        erro(400, "Nome inválido.")
+        erro(400, "Use só letras, sem número nem símbolo. Ex.: Marlene")
     return nome
 
 
@@ -2039,6 +2124,8 @@ def sair_do_app():
         pass
 
     def _fechar():
+        global fechar_janela
+        fechar_janela = True
         if ao_encerrar is not None:
             ao_encerrar()
         else:                      # aberto pelo .bat antigo (sem inicio.py): encerra o processo

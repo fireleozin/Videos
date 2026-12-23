@@ -1,4 +1,4 @@
-"""Textos sem IA: gancho (≤ 42 caracteres, sem reticências), ganchos alternativos, descrição do post, hashtags,
+"""Textos sem IA: gancho (≤ 42 caracteres; fora do canal de motorista, a fala cortada acaba em "…"), ganchos alternativos, descrição do post, hashtags,
 nomes de capítulo e emojis de reação — por moldes ("frames").
 
 Os moldes valem para QUALQUER canal (vlog em PT-BR: meta, resultado do dia, desabafo, pergunta ao público, lugar,
@@ -360,6 +360,8 @@ _PENDURA_NEUTRO = _FRACO_FIM | _PENDURA_CORTE | _FRACO_FIM_EXTRA | set(
     "essas este esta estes estas aquele aquela nesse nessa neste nesta desse dessa deste desta num numa ao à às aos pro pros "
     "pras nos nas pelos pelas uns umas algum alguma nenhum nenhuma qualquer me te lhe já só também ainda nunca sempre novo "
     "nova primeiro primeira último última próximo próxima melhor maior pior menor quanto quantos quantas cujo então ele ela "
+    "naquele naquela naqueles naquelas daquele daquela daqueles daquelas aqueles aquelas nesses nessas desses dessas vários "
+    "várias alguns algumas muitos muitas poucos poucas tantos tantas mesma certos certas "
     "eles elas você vocês nós meus tanto tanta uma gente depois antes dentro fora perto longe".split())
 _NUMERO = re.compile(r"^(?:r?\$?\d[\d.,]*|mil|milh[ãa]o|milh[õo]es|bilh[ãa]o|bilh[õo]es|"
                      + "|".join(sorted(k for k in {**UNID, **DEZ, **CEM} if k not in {"um", "uma"})) + r")$", re.I)
@@ -371,15 +373,43 @@ _VERBO_AUX = re.compile(
     r"deixam|leva|levam|fica|ficam|custa|custam|parece|usa|mostra|pega|bota|coloca|traz|trouxe|chama|chamam|era|eram|foi|"
     r"foram|é|s[ãa]o|t[áa]|t[ãa]o|t[ôo]|est[áa]|est[ãa]o|estou|estava|tava|sou|fui|seria|teria|daria|poderia|merece|merecia|"
     r"existe|ia|iam|vale|valem|vira|sobe|bebe|d[áa]|d[ãa]o|passa|paga|pagam|cabe|cai|sai|chega|come[çc]a|continua|rende|dura|"
-    r"demora|esquece|aguenta|promete|resolve|gosta|gostam)$", re.I)
+    r"demora|esquece|aguenta|promete|resolve|gosta|gostam|parecia|pareciam|pareceu|parecem|queriam|podiam|deviam|sabiam|faziam|"
+    r"diziam|dizia|vinha|vinham|conseguia|conseguiam|existia|fiz|fosse|ver|ser|ter|dar|ir|pôr|ler)$", re.I)
 _VERBO_CHEIO = re.compile(
     r"^(?!(?:rei|lei|frei|museu|pneu|europeu|judeu|mulher|colher|lugar|celular|popular|familiar|particular|jantar|a[çc][úu]car|"
-    r"azar|altar|escolar|poder|prazer|lazer|lindo|comando|bando|quando|aqui|ali)$)(?:deu|viu|veio|vi|li|comi|"
+    r"azar|altar|escolar|poder|prazer|lazer|lindo|comando|bando|quando|aqui|ali|p[êe]nalti|v[ôo]lei|biqu[íi]ni|l[íi]der|"
+    r"hamb[úu]rguer|rep[óo]rter|z[íi]per|interesse|estresse)$)(?:deu|viu|veio|vi|li|comi|\w{2,}[aei]ssem?|"
     r"\w{2,}(?:ei|ou|eu|iu|ando|endo|indo|ar|er|ir|ava|avam|aram|eram|iram)|\w{3,}[bcdfglmnprstvz]i)$", re.I)
+# presente: só é verbo se antes não vier o que pede um substantivo ("a gente conta" x "a conta")
+_PRESENTE = set("""abre fecha mora trabalha ganha gasta compra vende come dorme corre anda ama odeia joga treina estuda ensina aprende
+    escreve lê ouve vê entende sente pensa lembra conhece entra volta senta limpa lava cozinha mexe mistura bate corta frita assa serve
+    quebra estraga funciona mata morre nasce cresce muda acaba termina tira põe segura empurra puxa chora ri grita canta dança viaja
+    dirige pede responde pergunta conta cobra recebe atende ajuda acorda aparece cansa olha vem escuta imagina repara espera acredita
+    moro trabalho ganho gasto compro vendo durmo corro ando falo gosto amo odeio jogo treino estudo ensino aprendo escrevo leio ouço
+    vejo entendo sinto penso lembro esqueço conheço entro volto sento limpo lavo cozinho digo peço acordo uso pago levo fico saio
+    moram trabalham ganham gastam compram vendem comem dormem correm jogam entendem sentem pensam conhecem entram voltam pedem perguntam
+    cobram recebem aparecem abrem morrem crescem faço acredito chego consigo mostro coloco preparo junto queria insiste permite
+    significa importa preocupa organiza explica ensaia combina salva muda melhora piora evita troca monta planta colhe costura pinta
+    vire siga pegue coloque deixe faça use bata corte misture veja olhe tome passe espere abra feche compre peça borrifa""".split())
+# "eu organizo", "ele flutua", "me preocupa": depois de quem faz a ação vem o verbo
+_QUEM_FAZ = set("eu você vocês cê ele ela eles elas gente quem ninguém me te se não nunca".split())
+_COM_FLEXAO = re.compile(r"\w{3,}(?:a|e|o|am|em)$", re.I)
+_NAO_E_VERBO = set("hoje ontem agora quase ainda mesmo mesma sozinho sozinha junto todo toda tudo cedo tarde nada isso esse essa este "
+                   "aquele aquela como quando onde porque sobre para antes depois dentro fora perto longe claro".split()) | _PENDURA_NEUTRO
+_ANTES_DE_NOME = set("o a os as um uma de do da dos das no na nos nas em com por pelo pela meu minha seu sua nosso nossa esse essa este "
+                     "esta aquele aquela cada outro outra toda todo ao à sem primeiro primeira pra para mais muito muita".split())
+_SEM_FLEXAO = re.compile(r"(?:[aei]r|ndo)$", re.I)               # "abrir", "doendo": sozinho não fecha a frase
+_SUBORDINA = re.compile(r"^(?:que|quem|onde|quando|enquanto|se|como|porque)$", re.I)
+_ADVERBIO = re.compile(r"^(?:j[áa]|n[ãa]o|nunca|s[óo]|ainda|tamb[ée]m|sempre|quase|nem|me|te|se|lhe)$", re.I)
+# "faz o bolo | murchar", "deixa a pele | brilhar": quem murcha é o bolo
+_FAZ_FAZER = re.compile(r"\s(?:faz|fez|fazia|faço|fiz|deixa|deixou|deixei|manda|mandou|mandei|vi|viu|ouvi|ouviu)(?:\s[^\s,;]+){1,3}$", re.I)
 # "deixa | pra amanhã", "é | porque eu quis": aqui a emenda faz parte da ideia ("daria | para quem está começando" não)
 _PEDE_EMENDA = set("é era eram são foi foram tá tão está estão tava estava vou vai vamos vão ia quer quero deixa deixar deixo dá "
-                   "serve olha leva levou demora falta precisa preciso".split())
+                   "serve olha leva levou demora falta precisa preciso pediu pedi pedia disse falou falei contou contei mandou "
+                   "mandei entregou entreguei emprestou emprestei mostrou mostrei".split())
 _COMPLEMENTO = set("no na nos nas em com por pelo pela ao à aos às até depois antes quando durante desde sem".split())
+_RUMO_CURTO = set("fora dentro cima baixo trás frente lá cá mim".split())          # "essa porta abria | para fora"
+_LUGARZINHO = {"aqui", "ali", "fora", "dentro", "longe", "perto"}                    # "ele deixou o carro fora | e entrou"
 _EMENDAS = re.compile(r"\s(e|mas|porque|pois|para|pra|quando|enquanto)\s", re.I)
 
 
@@ -390,12 +420,28 @@ _SO_ANUNCIO = re.compile(r"^(?:(?:agora|hoje|aqui|aí|então|depois|primeiro)\s+
 
 
 def _so_palavra(w: str) -> str:
-    return w.lower().strip(",.?!;:\"'()")
+    return w.lower().strip(",.?!…;:\"'()")
 
 
 def _e_verbo(w: str) -> bool:
     p = _so_palavra(w)
     return bool(_VERBO_AUX.match(p) or _VERBO_CHEIO.match(p))
+
+
+def _verbos(ws: list) -> list:
+    """Os verbos de um pedaço de frase, em minúsculas."""
+    ps = [_so_palavra(w) for w in ws]
+    return [p for k, p in enumerate(ps) if p != "da" and (
+        _e_verbo(p) or (p in _PRESENTE and (not k or ps[k - 1] not in _ANTES_DE_NOME))
+        or (k and ps[k - 1] in _QUEM_FAZ and _COM_FLEXAO.match(p) and p not in _NAO_E_VERBO))]
+
+
+def _fechada(ws: list) -> bool:
+    """A frase tem o verbo dela, fora os das orações com "que", "quando", "se"? "O cara que me vendeu sumiu" tem; "A primeira
+    coisa que eu faço" e "Depois que eu parei de fumar" ainda esperam o resto."""
+    liga = [k for k, w in enumerate(ws) if _SUBORDINA.match(_so_palavra(w))]
+    conjugados = [p for p in _verbos(ws) if not _SEM_FLEXAO.search(p) or p == "quer"]
+    return bool(_verbos(ws[:liga[0]] if liga else ws)) or len(conjugados) > len(liga)
 
 
 def _pendurada(w: str, seguinte: str) -> bool:
@@ -406,23 +452,35 @@ def _pendurada(w: str, seguinte: str) -> bool:
             or (w[:1].isupper() and not w.isupper() and seguinte[:1].isupper()))       # "Gran | Turismo"
 
 
-_ORACAO = re.compile(r"[,;]\s|\s(?:que|e|mas|porque|se|quando|onde|como)\s", re.I)
+_ORACAO = re.compile(r"[,;](?=\s)|\s(?:que|e|mas|porque|se|quando|onde|como)(?=\s)", re.I)
 
 
-def _aparar(ps: list, seguinte: str) -> list:
-    """Frase cortada no meio (`ps`, antes da palavra `seguinte`) sem o que ficou no ar: preposição, número partido
-    ("cento | e oitenta"), verbo sem o que ele pede e a oração que perdeu o verbo ("…que o cara | ia pagar")."""
-    ps, verbo = list(ps), False
+def _aparar(ps: list, depois: list) -> list:
+    """Frase cortada no meio (`ps`, antes das palavras `depois`) sem o que ficou no ar: preposição, número partido
+    ("cento | e oitenta"), verbo sem o que ele pede e a oração que perdeu o verbo ("…que o cara | ia pagar", "não é possível
+    que isso | custou", "a parte que quase todo mundo | erra")."""
+    ps, depois = list(ps), list(depois)
+    # quem faz a ação ficou e a ação foi embora?
+    verbo = bool(_verbos([w for w in depois[:4] if not _ADVERBIO.match(_so_palavra(w))][:1]))
+    if _SEM_FLEXAO.search(_so_palavra((depois or [""])[0])) and (m := _FAZ_FAZER.search(" ".join(ps))):
+        antes = " ".join(ps)[:m.start()].split()
+        ps, depois = antes, ps[len(antes):] + depois
     while ps:
-        if _pendurada(ps[-1], seguinte) or _NUMERO.match(_so_palavra(ps[-1])):
-            verbo = verbo or _e_verbo(ps[-1])
-            seguinte = ps.pop()
+        ultima, junto = _so_palavra(ps[-1]), [_so_palavra(w) for w in ps[-2:]]
+        if (_pendurada(ps[-1], (depois or [""])[0]) or _NUMERO.match(ultima) or junto == ["todo", "mundo"]
+                or (ultima.endswith("mente") and len(junto) == 2 and _VERBO_AUX.match(junto[0]))):      # "era justamente | a"
+            # tirou o "que": o verbo que faltava era dessa parte ("uma formação que | não funciona"), não do resto
+            verbo = (verbo or (_e_verbo(ps[-1]) and ultima != "da")) and not _SUBORDINA.match(ultima)
+            depois.insert(0, ps.pop())
             continue
         t = " ".join(ps)
-        k = max((m.start() for m in _ORACAO.finditer(t)), default=0)
-        if not verbo or any(_e_verbo(w) for w in t[k:].split()):
+        liga = max(_ORACAO.finditer(t), key=lambda m: m.start(), default=None)
+        k = liga.start() if liga else 0
+        # depois de "que", "quando", "e"… tem de haver um verbo; no resto, só se um verbo acabou de sair
+        if _verbos(t[k:].split()) or not (verbo or (liga and liga.group(0).strip(" ,;"))) or re.search(r"\bolha$", t[:k], re.I):
             break
-        ps, seguinte = t[:k].rstrip(" ,;").split(), t[k:].split()[0]
+        ps = t[:k].rstrip(" ,;").split()
+        depois = t[k:].lstrip(" ,;").split() + depois
     return ps
 
 
@@ -434,11 +492,34 @@ def _sem_gritar(t: str) -> str:
     return t
 
 
+# "Ficou muito bom esse bolo, né?" é afirmação: o "?" era da muleta e sai com ela ("Será que ficou bom, né?" pergunta mesmo)
+_MULETA_NO_FIM = re.compile(r"(?:,?\s*\bné|,\s*(?:tá|certo|entendeu|tá ligado))\s*(?:,?\s*(?:gente|galera|pessoal|cara|mano|meninas))?"
+                            r"\s*\?\s*$", re.I)
+# "Bom dia meninas lindas do meu coração, hoje…", "Oi, minha gente bonita, …", "Fala galera que curte carro, …"
+_SAUDACAO_LONGA = re.compile(r"^(?:bom dia|boa (?:tarde|noite)|oi+|ol[áa]|e a[íi]|fala|salve)\s*,?\s*(?:minhas? |meus? )?(?:gente|galera|"
+                             r"pessoal|turma|povo|fam[íi]lia|amig[oa]s|menin[oa]s|mulherada)\s([^,.!?;:]{1,30})[,!.]\s*(?=\w)", re.I)
+_JA_E_CONVERSA = re.compile(r"\b(?:eu|a gente|hoje|ontem|agora|voc[êe]s?|esse|essa|isso|n[ãa]o)\b", re.I)
+
+
+def _sem_muleta_no_fim(f: str) -> str:
+    pergunta = re.match(r"(?:e\s+|mas\s+)?(?:ser[áa]|quem|qua(?:l|is|nto|nta|ntos|ntas)|onde|cad[êe]|como|por ?qu[eê])\b", f, re.I)
+    return _MULETA_NO_FIM.sub("?" if pergunta else ".", f)
+
+
+def _sem_saudacao_longa(f: str) -> str:
+    """Tira o cumprimento com enfeite. "Fala galera hoje eu comprei um carro, olha" (sem vírgula) já é o assunto: fica."""
+    m = _SAUDACAO_LONGA.match(f)
+    meio = m.group(1) if m else ""
+    if not m or (not meio.lower().startswith("que ") and (_JA_E_CONVERSA.search(meio) or _verbos(meio.split()))):
+        return f
+    return f[m.end():]
+
+
 def _recortar(f: str, limite: int = LIMITE) -> tuple:
     """(texto, situação) da fala virando título num canal que não é de motorista. Situação: "inteira" (coube),
-    "parte" (parou numa vírgula ou antes de "mas", "porque", "e"), "cortada" (parou no meio, mas ainda faz sentido) e
-    "quebrada" (não dá para cortar sem deixar a ideia no ar)."""
-    f = " ".join(f.split())
+    "parte" (parou numa vírgula ou antes de "mas", "porque", "e"), "cortada" (parou no meio, mas ainda faz sentido: acaba em
+    reticências, que contam no limite) e "quebrada" (não dá para cortar sem deixar a ideia no ar)."""
+    f = _sem_saudacao_longa(_sem_muleta_no_fim(" ".join(f.split())))
     normal = _sem_gritar(f)
     if normal != f or f[:1].islower():            # veio sem maiúscula nenhuma: devolve a do lugar ("são paulo")
         for l in LUGARES:
@@ -459,8 +540,10 @@ def _recortar(f: str, limite: int = LIMITE) -> tuple:
         ultima = _so_palavra(ps[-1]) if ps else ""
         # "O meu vizinho chama" (nem com ponto: o que vinha depois era o nome dele)
         no_ar = ultima == "chama" or (not completa and bool(_VERBO_AUX.match(ultima)))
-        return (_maiuscula(" ".join(ps).strip(" ,;:-")),
-                "quebrada" if no_ar else "inteira" if len(ps) == len(f.split()) else "cortada")
+        t = _maiuscula(" ".join(ps).strip(" ,;:-"))
+        if no_ar or len(ps) == len(f.split()):
+            return t, "quebrada" if no_ar else "inteira"
+        return t.rstrip(".… ") + "…", "cortada"
     c = f[:limite + 1].rsplit(" ", 1)[0]
     if re.match(r"[,;:?!.](?:\s|$)", f[limite:]) and not c.endswith(f[limite]):      # a frase parava bem ali
         c = f[:limite]
@@ -470,20 +553,27 @@ def _recortar(f: str, limite: int = LIMITE) -> tuple:
         t = f[:fim + (f[fim] in "?!")]
         if not _so_palavra(t.split()[-1]) in _FRACO_FIM:
             return _maiuscula(t.strip(" ,;:-")), "parte"
-    for m in reversed(list(_EMENDAS.finditer(c + " "))):
-        antes, depois = c[:m.start()].split(), f[m.end():].split() or [""]
+    vem = (f[len(c):].split() or [""])[0]         # "…jogou o prato na parede | e foi embora": também parou bem ali
+    for m in reversed(list(_EMENDAS.finditer(f"{c} {vem} "))[-12:]):
+        antes, depois = f[:m.start()].split(), f[m.end():].split() or [""]
         if m.start() < max(15, 0.4 * len(c)) or not antes:
             break
         if m.group(1).lower() == "e" and _NUMERO.match(_so_palavra(antes[-1])) and _NUMERO.match(_so_palavra(depois[0])):
             continue                              # "cento | e oitenta": é um número só
+        if m.group(1).lower() == "e" and _so_palavra(depois[0]) in ("mais", "menos"):       # "o mais burro | e mais genial"
+            continue
         ultima = _so_palavra(antes[-1])
-        if ultima in _PENDURA_NEUTRO - {"aqui", "ali"} | _PEDE_EMENDA or re.search(r"\w{2}[aei]ndo$", ultima) or (
-                m.group(1).lower() in ("para", "pra") and re.search(r"\w{2}[aei]r$", ultima)):       # "mostrar | pra vocês a"
+        if not _fechada(antes):                   # "Eu fiz as contas | e" fecha; "A coisa que eu faço | quando" não
+            continue
+        if ultima in _PENDURA_NEUTRO - _LUGARZINHO | _PEDE_EMENDA or re.search(r"\w{2}[aei]ndo$", ultima) or (
+                m.group(1).lower() in ("para", "pra") and (re.search(r"\w{2}[aei]r$", ultima)        # "mostrar | pra vocês a"
+                                                           or _so_palavra(depois[0]) in _RUMO_CURTO)):
             continue
         return _maiuscula(" ".join(antes).strip(" ,;:-")), "parte"
-    ps = _aparar(c.split(), (f[len(c):].split() or [""])[0])
-    if len(ps) >= 3 and len(" ".join(ps)) >= 15 and not _SO_ANUNCIO.match(" ".join(ps)):
-        return _maiuscula(" ".join(ps).strip(" ,;:-")), "cortada"
+    c = f[:limite].rsplit(" ", 1)[0]              # 1 letra a menos: as reticências também contam
+    t = " ".join(_aparar(c.split(), f[len(c):].split()[:8])).strip(" ,;:-…")
+    if len(t.split()) >= 3 and len(t) >= 15 and not _SO_ANUNCIO.match(t):
+        return _maiuscula(t) + "…", "cortada"
     ps = c.split()
     while ps and _so_palavra(ps[-1]) in _FRACO_FIM | _PENDURA_CORTE | _FRACO_FIM_EXTRA:
         ps.pop()
@@ -503,16 +593,17 @@ def repetida(t: str) -> bool:
 def frase_dita(t: str) -> str:
     """A frase inteira como foi dita, para a descrição de um canal que não é de motorista: sem cumprimento, muleta e
     conjunção do começo, com a primeira letra maiúscula e o ponto final de volta."""
+    t = _sem_muleta_no_fim(t.strip())
     g = _recortar(t, 9999)[0]
-    fim = re.search(r"[.!?…]+\s*$", t.strip())
+    fim = re.search(r"[.!?…]+\s*$", t)
     return g + (fim.group(0).strip()[:3] if fim and g and g[-1].isalnum() else "")
 
 
 def limpar(f: str, limite: int = LIMITE, minusculas: bool = True, neutro: bool = False) -> str:
     """A fala virando título: sem muleta, sem conjunção no começo, cortada em palavra inteira até `limite` letras.
-    neutro: canal que não é de motorista (_recortar: as maiúsculas da fala ficam como vieram)."""
+    neutro: canal que não é de motorista (_recortar: as maiúsculas da fala ficam como vieram), sem as reticências do corte."""
     if neutro:
-        return _recortar(f, limite)[0]
+        return _recortar(f, limite)[0].rstrip("…")
     if minusculas:                 # "nosso KM Isso" -> "isso"
         f = re.sub(r"(?<=[a-zà-ú,]) ([A-ZÀ-Ú])(?=[a-zà-ú])", lambda m: " " + m.group(1).lower(), f)
     for l in LUGARES:
@@ -584,7 +675,7 @@ def _fortes_neutro(c: dict) -> list:
         if corte == "quebrada" or len(g) < 12 or repetida(g) or CUMPRIMENTO.search(g):
             continue
         out.append((bool(fr.get("duvida")), -_pontos_frase(fr, g) - _PESO_CORTE[corte], n, g))
-    return [g for *_, g in sorted(out) if not (g.lower().rstrip("!?. ") in vistos or vistos.add(g.lower().rstrip("!?. ")))]
+    return [g for *_, g in sorted(out) if not (g.lower().rstrip("!?.… ") in vistos or vistos.add(g.lower().rstrip("!?.… ")))]
 
 
 # ------------------------------------------------------------------ descrição e hashtags
@@ -630,7 +721,20 @@ PERGUNTAS_GENERICAS = ["E VOCÊ, JÁ PASSOU POR ISSO? CONTA AQUI NOS COMENTÁRIO
                        "COMENTA AÍ O QUE VOCÊ ACHOU", "MANDA PRA QUEM PRECISA VER ISSO"]
 # 1.7.4: as mesmas, sem gritar, nos canais que não são de motorista
 PERGUNTAS_NEUTRAS = ["E você, já passou por isso? Conta aqui nos comentários", "O que você faria no meu lugar?",
-                     "Comenta aí o que você achou", "Manda pra quem precisa ver isso"]
+                     "Comenta aí o que você achou", "Manda pra quem precisa ver isso",
+                     "Marca alguém que precisa ver isso", "Salva pra ver de novo depois", "Deixa a sua opinião aqui embaixo",
+                     "Compartilha com quem vai entender", "O que passou pela sua cabeça vendo isso?",
+                     "Faz sentido pra você? Responde aqui embaixo", "Escreve a primeira coisa que você pensou",
+                     "Você concorda? Quero ler a sua opinião", "Assiste até o fim e me diz o que achou",
+                     "Quem você chamaria pra ver isso?", "Quer ver mais vídeos assim? Comenta aqui",
+                     "Qual parte você mais gostou?"]
+# o corte fala da vida de outra pessoa (uma doença, uma perda): nada de "qual parte você mais gostou?"
+DESC_HISTORIA = ["Manda pra quem precisa ouvir essa história", "Já viveu algo parecido? Conta aqui nos comentários",
+                 "Deixa uma palavra de carinho nos comentários", "Compartilha com quem está passando por isso",
+                 "O que você diria pra quem está vivendo isso?", "Se essa história tocou você, manda pra alguém",
+                 "Conta a sua história aqui embaixo", "Salva pra ouvir de novo quando precisar",
+                 "Ouve com calma e me conta o que sentiu", "Quem precisa ouvir isso hoje?",
+                 "Escreve aqui uma mensagem de força", "Essa história merece chegar em mais gente"]
 
 
 def descricoes_reserva(f: str, tema: str | None = "motorista") -> list:
@@ -680,15 +784,33 @@ GANCHO_RUIM = re.compile(r"^(enquanto|porque|pois|que|quando|se|embora|como|caso
 # 1.7.4: quando nenhuma frase do corte pode aparecer escrita (heuristica.nivel_publico) ou nenhuma serve. Vários, para
 # dois cortes do mesmo lote não saírem com o mesmo (reserva_livre)
 GANCHOS_RESERVA = ["Olha no que deu", "Assiste até o final", "Presta atenção nessa parte", "Não pula essa parte",
-                   "Escuta só isso aqui", "Repara nesse momento"]
+                   "Escuta só isso aqui", "Repara nesse momento", "Fica até o fim que vale a pena", "Espera só pra ver",
+                   "Vem ver essa parte comigo", "Olha com atenção", "Para tudo e olha isso", "Não perde o final",
+                   "Esse pedaço merece atenção", "Vê se você percebe também", "Um minuto que vale a pena",
+                   "Tem que ver até o fim", "Olha só esse momento", "Assiste com calma", "Olha essa parte aqui",
+                   "Guarda esse vídeo"]
 GANCHO_RESERVA = GANCHOS_RESERVA[0]
 # o corte fala da vida de outra pessoa: nem "ele" (pode ser ela, ou a própria mãe), nem o que foi contado
 HISTORIAS_RESERVA = ["Uma história que merece ser ouvida", "Escuta essa história até o final",
-                     "Essa história fica com a gente", "Uma história de verdade"]
+                     "Essa história fica com a gente", "Uma história de verdade", "Tem história que precisa ser contada",
+                     "Isso aconteceu de verdade", "Só quem viveu sabe como é", "Uma história pra ouvir com calma",
+                     "Nem tudo na vida é fácil de contar", "Toda pessoa carrega uma história", "Para um minuto e escuta isso",
+                     "Um pedaço da vida real", "Vale a pena ouvir até o fim", "Uma história pra pensar",
+                     "Essa eu precisava dividir com vocês", "A vida muda de um dia pro outro",
+                     "Ninguém imagina o que o outro passa", "Uma conversa que precisava acontecer",
+                     "Respira fundo e escuta essa", "Tem coisa que a gente não esquece"]
+
+
+def descricao_livre(usadas: set, historia: bool = False) -> str:
+    """A primeira descrição pronta que o lote ainda não usou (`usadas` como heuristica.norm). `historia`: o corte fala da vida
+    de outra pessoa. Com todas usadas, repete a mais antiga: nunca um "(2)" nem um pedaço colado no gancho."""
+    from .heuristica import norm
+    todas = DESC_HISTORIA if historia else PERGUNTAS_NEUTRAS
+    return next((d for d in todas if norm(d) not in usadas), todas[len(usadas) % len(todas)])
 
 
 def reserva_livre(usados: set, reservas: list | None = None) -> str:
-    """O primeiro texto de reserva que o lote ainda não usou (`usados` em minúsculas)."""
+    """O primeiro texto de reserva que o lote ainda não usou (`usados` em minúsculas). Só com todos usados vem um "(2)"."""
     todos = reservas or GANCHOS_RESERVA
     k = 1
     while True:
@@ -793,7 +915,7 @@ def _titulo_do_assunto(texto: str) -> str:
         o, corte = _recortar(o, LIMITE_TITULO_EDICAO - 5)
         if corte != "quebrada" and len(o.split()) >= 2 and len(o) >= 10:
             t = _maiuscula(molde.format(o[:1].lower() + o[1:] if molde != "{}" else o))
-            if rx is _SOBRE and m.group("papo") and len(t) <= 40:      # "Começar do zero" sozinho é curto demais
+            if rx is _SOBRE and m.group("papo") and len(t) <= 40 and corte != "cortada":      # "Começar do zero" sozinho é curto demais
                 t += ": a conversa completa"
             return t
     return ""

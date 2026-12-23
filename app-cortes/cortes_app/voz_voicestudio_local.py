@@ -396,8 +396,18 @@ def parar() -> dict:
             p.wait(timeout=10)
         except Exception:  # noqa: BLE001
             pass
-    _arq_pid().unlink(missing_ok=True)
+    _apagar_pid()
     return {"ligado": False}
+
+
+def _apagar_pid() -> None:
+    """O vigia e a tela podem apagar juntos: no Windows, o segundo recebe "acesso negado". Se o arquivo sobrar, a próxima limpeza o tira."""
+    for _ in range(5):
+        try:
+            _arq_pid().unlink(missing_ok=True)
+            return
+        except OSError:
+            time.sleep(0.05)
 
 
 def limpar_orfao() -> None:
@@ -414,7 +424,7 @@ def limpar_orfao() -> None:
             _matar_arvore(pr.pid)
     except Exception:  # noqa: BLE001   processo já não existe
         pass
-    arq.unlink(missing_ok=True)
+    _apagar_pid()
 
 
 _vigia_th: dict = {"t": None}

@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from cortes_app import config, editor_render, pipeline, previsao
+from cortes_app import canais, config, editor_render, pipeline, previsao
 
 RAIZ = Path(__file__).resolve().parents[2] / "web"
 WEB = RAIZ / "src"
@@ -81,13 +81,15 @@ console.log(JSON.stringify(casos.map(({{ canal, lote, corte: c }}) => {{
   const p = padraoPlacas(lote, canal)
   const html = renderToStaticMarkup(<DesfoqueCorte c={{{{ ...corte, ...c }} as never}} loteId="l" videos={{videos as never}} tempo={{0}} ir={{() => {{}}}} mudar={{() => {{}}}} placasLote={{p}} />)
   return {{ vale: placasDoCorte(c, p), texto: textoPlacas(c, p), selo: resumoPlacas(c, p),
-    chave: /role="switch" aria-checked="(\\w+)"/.exec(html)?.[1], editor: html.includes(textoPlacas(c, p)) }}
+    chave: /role="switch" aria-checked="(\\w+)"/.exec(html)?.[1], editor: html.includes(textoPlacas(c, p)), aviso: html.includes('Nunca é perfeito'), dica: html.includes('passou sem borrão') }}
 }})))""")
     for (canal, lote, corte), t in zip(COMBINA, r):
         borra = _motor_borra(canal, lote, corte)
         caso = f"canal={canal} lote={lote} corte={corte}: {t}"
         assert t["vale"] is borra and t["chave"] == str(borra).lower() and t["editor"], caso
         assert t["texto"].startswith("Ligado" if borra else "Desligado"), caso
+        # desligado, a tela só diz que a placa sai legível (o "nunca é perfeito" é de quem está com a chave ligada)
+        assert t["aviso"] is t["dica"] is borra and t["texto"].endswith(": as placas saem legíveis.") is not borra, caso
         # quem decidiu: o corte, o lote (só quando é diferente do canal) ou o canal
         padrao = canal if lote is None else lote
         onde = "neste corte" if corte not in (None, padrao) else "neste lote" if padrao != canal else "neste canal"
@@ -104,7 +106,7 @@ import { padraoPlacas, resumoPlacas, textoPlacas } from './lib/placas'
 console.log(JSON.stringify([textoPlacas({}, padraoPlacas({}, undefined)), textoPlacas({}, padraoPlacas({ desfocar_placas: true }, undefined)),
   textoPlacas({}, padraoPlacas({ desfocar_placas: 'sim' }, false)), resumoPlacas({}, padraoPlacas({ desfocar_placas: true }, undefined))]))""")
     assert r[3] == ""                       # enquanto a opção do canal não chega, nenhum selo pisca no cartão
-    assert r[0].startswith("Vale a opção deste canal") and "neste lote" in r[1] and r[2] == "Desligado neste canal."
+    assert r[0].startswith("Vale a opção deste canal") and "neste lote" in r[1] and r[2] == "Desligado neste canal: as placas saem legíveis."
 
 
 def test_a_revisao_passa_a_escolha_do_lote_para_o_cartao_e_o_editor():
@@ -130,6 +132,8 @@ def test_edicao_completa_nao_manda_para_um_editor_que_nao_existe():
     assert "modo === 'edicao' ? '' : ' Confira na prévia.'" in est
     assert "placasDoCorte(e, padraoPlacas(lote.opcoes, placasCanal))" in rev and "'desfocadas' : 'não desfocadas'" in rev
     assert "{LONGO_SEM_DESFOQUE_A_MAO}" in rev
+    # placas desligadas: diz o que fazer, e só nesse caso
+    assert "Para mudar, faça o lote de novo no Estúdio." in _fonte("lib/placas.ts") and re.search(r"\{placas === false && <p[^>]*>\{LONGO_LIGAR_PLACAS\}", rev)
 
 
 # ---------------------------------------------------------------- I4 e I5: o modo de exemplo faz o mesmo que o servidor
@@ -172,9 +176,69 @@ import {{ responderMock }} from './api/mock'
     assert ("Ana" in r[7]["nomes"]) is bool(seu) and "dona Cida" in r[7]["nomes"]          # o 2º canal herda
 
 
+@sem_node
+def test_renomear_o_canal_leva_o_nome_no_video_e_a_marca(cliente, app_isolado, tmp_path):
+    """Só muda o que era igual ao nome antigo ou estava vazio; o que a pessoa escreveu fica. Nome comprido: a mesma versão
+    curta (40 letras). No modo de exemplo e no servidor."""
+    config.CONFIG_FILE.unlink(missing_ok=True)
+    longo = "Receitas da vó Ana para o dia a dia de quem tem pressa"
+    passos = [("POST", "/api/canais", {"nome": "Viagens da Lulia"}), ("PUT", "/api/canais/viagens_da_lulia", {"nome": "Viagens da Júlia"}),
+              ("PUT", "/api/canais/viagens_da_lulia", {"identidade": {"marca_dagua": "@julia"}}), ("PUT", "/api/canais/viagens_da_lulia", {"nome": longo}),
+              ("PUT", "/api/canais/viagens_da_lulia", {"nome": "Júlia"}), ("PUT", "/api/canais/meu_canal", {"nome": "Receitas"})]
+    r = _no_node(tmp_path, f"""
+import {{ responderMock }} from './api/mock'
+;(async () => {{
+  const sai = []
+  for (const [m, u, c] of {json.dumps(passos, ensure_ascii=False)}) sai.push(await responderMock(m, u, c ?? undefined))
+  console.log(JSON.stringify(sai)); process.exit(0)
+}})()""", "?mock=1&cenario=novo-cliente&boasvindas=0")
+    certo = [("Viagens da Lulia", "Viagens da Lulia"), ("Viagens da Júlia", "Viagens da Júlia"), ("Viagens da Júlia", "@julia"),
+             ("Receitas da vó Ana para o dia a dia de", "@julia"), ("Júlia", "@julia"), ("Receitas", "Receitas")]
+    assert [(c["identidade"]["nome"], c["identidade"]["marca_dagua"]) for c in r] == certo
+    if not hasattr(canais, "renomear"):
+        pytest.skip("o servidor desta árvore ainda não renomeia junto (canais.renomear)")
+    servidor = [cliente.request(m, u, json=c).json() for m, u, c in passos]
+    assert [(c["identidade"]["nome"], c["identidade"]["marca_dagua"]) for c in servidor] == certo
+
+
 def test_da_para_escrever_um_nome_que_nunca_leva_bipe():
     f = _fonte("components/NomesLiberados.tsx")
     assert "api.liberarNome(canal, nome)" in f and ">Adicionar nome<" in f
+
+
+@sem_node
+def test_nome_recusado_na_tela_e_o_que_o_servidor_recusa(tmp_path):
+    from fastapi import HTTPException
+
+    from cortes_app import servidor
+    nomes = ["Marlene", "Dona Marlene 2", "Ana.", "D'Ávila", "Ana-Lú", "Zé", "9 dedos", "@bia", "Seu Zé 😀", "- Ana"]
+    r = _no_node(tmp_path, f"""
+import {{ NOME_INVALIDO, nomeValido }} from './components/NomesLiberados'
+console.log(JSON.stringify([NOME_INVALIDO, {json.dumps(nomes, ensure_ascii=False)}.map(nomeValido)]))""")
+
+    def aceita(n):
+        try:
+            return bool(servidor._nome_ok(n))
+        except HTTPException:
+            return False
+    assert r[0] == "Use só letras, sem número nem símbolo. Ex.: Marlene" and r[1] == [aceita(n) for n in nomes]
+
+
+@sem_node
+def test_passo_do_nome_termina_sem_arroba_e_sem_foto(tmp_path):
+    """O passo 1 só pedia o nome para terminar; o que falta vira uma linha curta, opcional."""
+    r = _no_node(tmp_path, """
+import { ChecklistPrimeirosPassos } from './components/ChecklistPrimeirosPassos'
+import { MemoryRouter } from 'react-router-dom'
+import { renderToStaticMarkup } from 'react-dom/server'
+const lote = { id: 'lote', titulo: 'Fazer um lote', feito: false, acao: 'Novo lote', para: '/estudio' }
+const nome = (feito, opcional) => ({ id: 'nome', titulo: 'Conferir o nome', dica: 'Só o nome é preciso.', feito, opcional, acao: 'Conferir', para: '/configuracoes' })
+console.log(JSON.stringify([[false, 'o @ e a foto do canal'], [true, 'o @ e a foto do canal'], [true, '']].map(([f, o]) =>
+  renderToStaticMarkup(<MemoryRouter><ChecklistPrimeirosPassos passos={[nome(f, o), lote]} /></MemoryRouter>).replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' '))))""")
+    assert "Só o nome é preciso." in r[0] and "(opcional)" not in r[0]
+    assert "Feito: conferir o nome" in r[1] and "Falta o @ e a foto do canal (opcional). Completar" in r[1]
+    assert "Feito: conferir o nome" in r[2] and "Falta" not in r[2]
+    assert "feito: !semNome(identPadrao?.nome ?? config.nome_canal)," in _fonte("pages/Hoje.tsx")
 
 
 def test_com_o_nome_escrito_o_estilo_so_cobra_o_arroba():
@@ -231,6 +295,23 @@ def test_publicar_sem_nenhum_video_pronto_mostra_por_onde_comecar():
     assert "{dados && !!dados.length && !atual && (" in f
 
 
+def test_meus_cortes_sem_nenhum_lote_tem_o_botao_novo_lote():
+    f = _fonte("pages/MeusCortes.tsx")
+    vazio = re.search(r"function SemVideos\(\) \{(.*?)\n\}\n", f, re.S).group(1)
+    assert re.search(r"lotes\?\.length === 0 \? <Botao variante=\"primario\" icone=\{Plus\} onClick=\{\(\) => nav\('/estudio'\)\}>Novo lote<", vazio)
+    assert "Ver lotes esperando revisão" in vazio and "<SemVideos />" in f
+
+
+def test_novidades_da_174_dizem_o_que_vale_no_canal_do_danilo():
+    f = _fonte("components/ModalNovidades.tsx")
+    cartoes = [c.split("\n  // ")[0] for c in re.split(r"(?=\{ versao: '\d)", f) if c.startswith("{ versao: '1.7.4'")]
+    assert len(cartoes) == 5 and "nada muda" not in "".join(cartoes).lower()
+    vale = [c for c in cartoes if "textoDanilo: 'Vale também no canal do Danilo.'" in c]
+    assert [re.search(r"titulo: '([^']+)'", c).group(1) for c in vale] == ["Placa bem perto da câmera", "Borrão do rosto mais suave", "Telefone dito aos poucos"]
+    v = json.loads((RAIZ.parent / "versao.json").read_text(encoding="utf-8"))
+    assert "Danilo" not in " ".join(v["novidades"]) and "Destaq" in v["novidades"][0] and len(v["novidades"]) <= 5
+
+
 def test_um_minuto_so_quando_o_canal_pede_corte_longo():
     assert "exigidos <= 0 ? '' : n === 1 ?" in _fonte("pages/lote/RevisaoCortes.tsx")
 
@@ -255,3 +336,30 @@ def test_sem_sobra_de_texto_de_um_dono_so():
             if ruim.search(texto):
                 achados.append(f"{nome}:{n}: {linha.strip()[:160]}")
     assert not achados, "\n".join(achados)
+
+
+def test_revisao_comeca_pelos_cortes_e_menu_curto():
+    """O primeiro corte aparece ao abrir: o que vale para o lote inteiro fica em "Opções do lote", fechado; as telas pouco usadas, em "Extras"."""
+    f = _fonte("pages/lote/RevisaoCortes.tsx")
+    assert "const [opcoesAbertas, setOpcoesAbertas] = useState(false)" in f
+    bloco = re.search(r'<section id="opcoes-lote".*?</section>', f, re.S).group(0)
+    assert "hidden={!opcoesAbertas}" in bloco and "!opcoesAbertas && musicaSumiu" in f and "if (musicaSumiu) problemas.push" in f
+    assert all(x in bloco for x in ("<PedidoDoLote", "<MusicaDoLote", "<BuscaFala", "Selo do desafio neste lote", "Meus trechos", "Vistas da GoPro"))
+    assert f.index("<PedidoDoLote") > f.index("aviso_pedido && (") or "!opcoesAbertas && plano.aviso_pedido" in f
+    menu = _fonte("components/Layout.tsx")
+    assert all(f"para: '/{x}'" in menu for x in ("memes", "musica", "efeitos", "voz", "referencias")) and "EXTRAS.some((x) => pathname.startsWith(x.para))" in menu
+
+
+def test_ajuda_ao_lado_do_sino_e_tela_de_atualizacao():
+    menu = _fonte("components/Layout.tsx")
+    assert re.search(r"<ChipAtualizacao />\s*<AjudaTopo />\s*<BotaoClaroEscuro />\s*<Notificacoes />", menu) and "<TelaAtualizando />" in menu
+    assert "mostrarAtualizando({ versao, atual })" in _fonte("components/Atualizacao.tsx")
+    tela = _fonte("components/TelaAtualizando.tsx")
+    assert "fetch('/api/saude'" in tela and "'estudio-de-cortes'" in tela and "window.location.reload()" in tela and "Não clique no atalho" in tela
+
+
+def test_mudanca_sem_salvar_e_contada_antes_de_atualizar():
+    """O app se recarrega sozinho no fim da atualização: cada tela com texto por salvar tem de entrar na conta do aviso."""
+    for tela in ("pages/Configuracoes.tsx", "pages/Referencias.tsx", "pages/Publicar.tsx", "pages/lote/editor/LegendaCorte.tsx"):
+        assert "useContaMudanca(!!mudou)" in _fonte(tela), tela
+    assert "saidaLivre()" in _fonte("pages/lote/usePlano.ts") and "temMudancaSemSalvar()" in _fonte("components/Atualizacao.tsx")

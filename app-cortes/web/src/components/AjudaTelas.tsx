@@ -86,6 +86,9 @@ export function AjudaRevisao({ canal }: { canal?: string }) {
         <p>Mudou tempo ou enquadramento? “Atualizar prévia” mostra como ficou em uns 15 segundos. Quando estiver bom, clique no botão de gerar, no rodapé.</p>
         <p>Suas mudanças são salvas sozinhas.</p>
       </TopicoAjuda>
+      <TopicoAjuda titulo="6. Opções do lote">
+        <p>Música, busca na fala, corte à mão, o seu pedido e o selo ficam no botão “Opções do lote”, em cima dos cortes.</p>
+      </TopicoAjuda>
     </BotaoAjuda>
   )
 }

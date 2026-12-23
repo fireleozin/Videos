@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import traceback
 from datetime import datetime
@@ -399,7 +400,7 @@ def criar_lote(links: list, arquivos: list, nome: str = "", modo: str = "cortes"
     for a in arquivos:
         p = Path(a)
         if p.is_dir():
-            usados += ordem_natural(x for x in p.rglob("*") if x.suffix.lower() in EXT_VIDEO and ".parcial" not in x.name)
+            usados += ordem_natural(x for x in p.rglob("*") if x.suffix.lower() in EXT_VIDEO and ".parcial" not in x.name and not _de_passagem(x))
         elif p.exists():   # arquivos escolhidos um a um entram na ordem dada (a do Estúdio)
             usados.append(str(p))
     if not (nome or "").strip():   # nome amigável: "Sáb 13/12 · 4 vídeos"
@@ -594,12 +595,40 @@ def _baixar_pasta_drive(link: str, destino: Path, progresso=None, cancelar=None,
     return ordem_natural(caminhos)
 
 
+def _sem_disfarcados(arquivos) -> list:
+    """1.7.9: programa, script ou compactado com nome de vídeo ou áudio é apagado antes de chegar à pessoa (os primeiros bytes contam a
+    verdade). O antivírus do Windows continua olhando tudo que é gravado; isto é uma barreira a mais, do próprio app."""
+    from . import seguranca_midia
+    bons, ruins = [], []
+    for a in arquivos:
+        try:
+            with open(a, "rb") as f:
+                tipo = seguranca_midia.tipo_pela_assinatura(f.read(64))
+        except OSError:
+            tipo = None
+        (ruins if tipo in seguranca_midia._NOME_PERIGOSO else bons).append(a)
+    for a in ruins:
+        Path(a).unlink(missing_ok=True)
+        evento("download", "Arquivo perigoso recusado", f"{Path(a).name}: não é vídeo nem áudio, é um programa disfarçado. O app apagou.", nivel="erro")
+    if ruins and not bons:
+        raise RuntimeError("Este arquivo não é vídeo nem áudio: é um programa disfarçado, que pode ter vírus. O app apagou e nada foi aberto.")
+    return bons
+
+
+def _de_passagem(p: Path) -> bool:
+    """Dentro da pasta de passagem de um MP3 que está baixando agora na mesma pasta: não é arquivo pronto."""
+    return any(x.startswith(".parcial_") for x in p.parts)
+
+
 def baixar_link(link: str, destino: Path, qualidade: str = "1080p", progresso=None, cancelar=None) -> list:
-    """Baixa um link (Google Drive ou qualquer site que o yt-dlp aceite). Devolve os caminhos dos vídeos."""
+    """Baixa um link (Google Drive ou qualquer site que o yt-dlp aceite). Devolve os caminhos dos vídeos.
+    qualidade "mp3", "m4a" ou "wav" (1.7.9): só o som (não vale para o Drive, que entrega o arquivo como está lá)."""
     link = link.strip()
     destino.mkdir(parents=True, exist_ok=True)
+    if qualidade in TIPOS_AUDIO and ("drive.google.com" in link or "docs.google.com" in link):
+        raise RuntimeError("Do Google Drive o arquivo vem como está lá. Escolha “Vídeo (MP4)”.")
     if ("drive.google.com" in link or "docs.google.com" in link) and "/folders/" in link:
-        return _baixar_pasta_drive(link, destino, progresso, cancelar)
+        return _sem_disfarcados(_baixar_pasta_drive(link, destino, progresso, cancelar))
     from . import drive          # 1.4.1: arquivo único do Drive (vídeo ou áudio), com as checagens de segurança
     if drive.id_do_link(link):
         return [str(drive.baixar_arquivo(link, destino, progresso, cancelar))]
@@ -615,9 +644,9 @@ def baixar_link(link: str, destino: Path, qualidade: str = "1080p", progresso=No
         _chamar(gdown.download, url=link, output=str(destino) + os.sep, fuzzy=True, quiet=True, resume=True,
                 retries=3)
     else:
-        _baixar_ytdlp(link, destino, qualidade, progresso)
+        return _baixar_do_site(link, destino, qualidade, progresso)
     novos = [p for p in set(destino.rglob("*")) - antes
-             if p.suffix.lower() in EXT_VIDEO and ".part" not in p.name]
+             if p.suffix.lower() in EXT_VIDEO and ".part" not in p.name and not _de_passagem(p)]
     if not novos:
         raise RuntimeError(f"Nenhum vídeo novo veio de {link}. O link é público (qualquer pessoa com o link)? "
                            "Se os vídeos já estavam nessa pasta, use a pasta direto no Estúdio.")
@@ -684,21 +713,217 @@ def _rodar_ytdlp(args: list, progresso=None, timeout: float | None = None, cance
     return codigo, ultimas
 
 
-def _baixar_ytdlp(link: str, destino: Path, qualidade: str, progresso=None) -> None:
-    """Baixa com o yt-dlp. Se o site pedir login/verificação, tenta de novo com o login do navegador escolhido
-    nas Configurações (cookies), e explica o que fazer quando não der."""
-    cfg = config.carregar()
-    altura = {"720p": 720, "1080p": 1080, "1440p": 1440}.get(qualidade, 2160)
-    # H.264 primeiro (abre em qualquer PC e a placa decodifica); cai para o que houver
-    fmt = (f"bv*[height<={altura}][vcodec^=avc1]+ba[ext=m4a]/bv*[height<={altura}]+ba/b[height<={altura}]/b")
-    base = ["--no-playlist", "--restrict-filenames", "--newline", "--cache-dir", str(config.CACHE / "yt-dlp"),
-            "--retries", "5", "--fragment-retries", "10", "-f", fmt, "--merge-output-format", "mp4",
-            "-o", str(destino / "%(title).70s_%(id)s.%(ext)s")]
+TIPOS_AUDIO = ("mp3", "m4a", "wav")
+
+
+ESPERA_ARQUIVO_PRESO_S = 20
+_passagens: set = set()          # pastas de passagem em uso agora (dois downloads iguais ao mesmo tempo)
+_trava_passagens = threading.Lock()
+
+
+def _baixar_do_site(link: str, destino: Path, qualidade: str, progresso=None) -> list:
+    """Vídeo (MP4) ou só o som (MP3 192 kbps, M4A ou WAV) de um site. Baixa numa pasta de passagem só deste download e depois leva para a
+    pasta certa: dois ao mesmo tempo não se misturam, e o mesmo vídeo em outra qualidade não esbarra no que já está lá (nunca troca um
+    arquivo da pessoa: o novo vira "nome (2)"). Link com vários itens traz todos."""
+    import hashlib
+    import shutil as _sh
+    import uuid
+    for velha in destino.glob(".parcial_*"):         # sobra de um download interrompido (app fechado no meio) há mais de um dia
+        if re.fullmatch(r"\.parcial_[0-9a-f]{8}", velha.name) and velha.is_dir() and time.time() - velha.stat().st_mtime > 86400:
+            _sh.rmtree(velha, ignore_errors=True)
+    with _trava_passagens:
+        # o mesmo pedido usa a mesma pasta: tentar de novo continua de onde a internet caiu
+        passagem = destino / f".parcial_{hashlib.sha1(f'{link}|{qualidade}'.encode()).hexdigest()[:8]}"
+        if passagem in _passagens:
+            passagem = destino / f".parcial_{uuid.uuid4().hex[:8]}"
+        _passagens.add(passagem)
+    exts = {f".{qualidade}"} if qualidade in TIPOS_AUDIO else EXT_VIDEO
+    guardar = False
+    try:
+        passagem.mkdir(parents=True, exist_ok=True)
+        try:
+            _baixar_ytdlp(link, passagem, qualidade, progresso)
+            falha = None
+        except Exception as e:  # noqa: BLE001
+            falha = e
+        # "x.f137.mp4" (imagem ou som sozinho) e "x.temp.mp4" (junção) são pedaços, não o vídeo
+        prontos = ordem_natural(p for p in passagem.iterdir()
+                                if p.suffix.lower() in exts and not re.search(r"\.(f[\w-]+|temp)\.\w+$", p.name))
+        prontos = _sem_disfarcados(prontos)
+        if falha and not prontos:
+            # num lote, "tentar de novo" usa a mesma pasta: o pedaço fica e o download continua de onde caiu
+            guardar = config.LOTES in passagem.parents and any(p.suffix.startswith(".part") for p in passagem.iterdir())
+            raise falha
+        if falha:       # lista com um item removido ou privado: os que vieram valem
+            evento("download", "Um ou mais vídeos da lista não vieram",
+                   f"{len(prontos)} baixado{'s' if len(prontos) != 1 else ''}. O resto deu erro: {str(falha)[:160]}", nivel="erro")
+        if not prontos:
+            raise RuntimeError("Este vídeo não tem som para salvar." if qualidade in TIPOS_AUDIO else
+                               f"Nenhum vídeo veio de {link}. O link é público (qualquer pessoa com o link)?")
+        finais = []
+        for p in map(Path, prontos):
+            final, n = destino / p.name, 2
+            fim = time.monotonic() + ESPERA_ARQUIVO_PRESO_S
+            while True:
+                while final.exists():
+                    final, n = destino / f"{p.stem} ({n}){p.suffix}", n + 1
+                try:
+                    os.rename(p, final)
+                    break
+                except FileExistsError:           # outro download igual terminou neste instante
+                    continue
+                except OSError as e:              # antivírus ou indexador do Windows lendo o arquivo recém-gravado
+                    if time.monotonic() > fim:
+                        guardar = True            # nunca apaga o que já baixou
+                        raise RuntimeError(f"O download terminou, mas outro programa está segurando o arquivo. Ele ficou em: {p}") from e
+                    time.sleep(0.5)
+            finais.append(str(final))
+        return finais
+    finally:
+        if not guardar:
+            _sh.rmtree(passagem, ignore_errors=True)
+        with _trava_passagens:
+            _passagens.discard(passagem)
+
+
+def altura_da_qualidade(qualidade: str) -> int:
+    """"1080p" -> 1080; "melhor" (ou desconhecida) -> 2160, o teto do app."""
+    m = re.fullmatch(r"(\d{3,4})p", str(qualidade or ""))
+    return min(max(int(m.group(1)), 144), 2160) if m else 2160
+
+
+def _formato_ytdlp(qualidade: str) -> list:
+    """1.7.9: a qualidade é o MENOR lado do vídeo ("res" do yt-dlp). Pela altura, um Short pedido em 1080p vinha em 480p (o 1080p em pé
+    tem 1920 de altura), e o 4K vinha em 1080p, porque a busca começava pelo H.264, que no YouTube para em 1080p. Na mesma resolução, o
+    H.264 continua primeiro (abre em qualquer PC e a placa decodifica)."""
+    if qualidade in TIPOS_AUDIO:
+        return ["-f", "ba[ext=m4a]/ba/b", "-x", "--audio-format", qualidade, *({"mp3": ["--audio-quality", "192K"], "m4a": ["--audio-quality", "160K"]}.get(qualidade, []))]
+    return ["-f", "bv*+ba/b", "-S", f"res:{altura_da_qualidade(qualidade)},vcodec:h264,acodec:aac", "--merge-output-format", "mp4"]
+
+
+def _logins_ytdlp(cfg: dict) -> list:
+    """Sem login e, se o site pedir, com o login que a pessoa escolheu nas Configurações."""
     tentativas = [[]]
     if cfg.get("cookies_arquivo") and Path(cfg["cookies_arquivo"]).exists():
         tentativas.append(["--cookies", cfg["cookies_arquivo"]])
     if cfg.get("cookies_navegador"):
         tentativas.append(["--cookies-from-browser", cfg["cookies_navegador"]])
+    return tentativas
+
+
+def nota_h264(nota: tuple) -> bool:
+    return nota[0] == 3
+
+
+def _opcoes_do_video(d: dict) -> list:
+    """[{qualidade: "1080p", tamanho: bytes ou None}] do que o vídeo tem, da maior para a menor. Tamanho aproximado: o do formato que o
+    app baixaria (H.264 primeiro) mais o do som."""
+    def num(x):
+        return float(x) if isinstance(x, (int, float)) and not isinstance(x, bool) and 0 < x < float("inf") else 0.0
+
+    def tam(f):
+        return num(f.get("filesize")) or num(f.get("filesize_approx")) or num(f.get("tbr")) * 125 * num(d.get("duration"))
+    fs = [f for f in d.get("formats") or [] if isinstance(f, dict)]
+    sons = [f for f in fs if f.get("vcodec") == "none" and f.get("acodec") not in (None, "none")]
+    som = max(sons, key=lambda f: (str(f.get("acodec")).startswith("mp4a"), num(f.get("abr"))), default=None)
+    melhor: dict = {}
+    for f in fs:
+        w, h = num(f.get("width")), num(f.get("height"))
+        if f.get("vcodec") == "none" or not w or not h or not 144 <= min(w, h) <= 2160:
+            continue
+        cod = str(f.get("vcodec")).lower()       # a ordem do yt-dlp com vcodec:h264: H.264, VP9 comum, o resto (HDR e AV1)
+        nota = (3 if cod.startswith(("avc", "h264")) else 2 if cod.startswith(("vp9", "vp09")) and not cod.startswith(("vp9.2", "vp09.02"))
+                else 1, num(f.get("fps")), num(f.get("tbr")))
+        res = int(min(w, h))
+        if res not in melhor or nota > melhor[res][0]:
+            melhor[res] = (nota, f)
+    out = []
+    for res in sorted(melhor, reverse=True):
+        f = melhor[res][1]
+        t = tam(f)
+        if t and f.get("acodec") == "none" and som:
+            t += tam(som)
+        # vídeo de cinema (1920x804) é o "1080p" que o site mostra
+        lado = max(num(f.get("width")), num(f.get("height")))
+        nome = next((n for n, x in ((2160, 3840), (1440, 2560), (1080, 1920), (720, 1280), (480, 854), (360, 640))
+                     if abs(lado - x) <= x * 0.01 and res < n), res)
+        out.append({"qualidade": f"{res}p", "nome": f"{nome}p", "tamanho": int(t) or None, "h264": nota_h264(melhor[res][0])})
+    return out
+
+
+_consultas: dict = {}            # link -> (hora, resultado); vale 10 min
+_consulta_agora: dict = {"link": None, "vez": 0, "fim": None}
+_trava_consulta = threading.Lock()
+
+
+def consultar_link(link: str) -> dict:
+    """1.7.9: título, duração e qualidades que o link tem, sem baixar nada. Sem `opcoes`, `motivo` diz por quê (login, indisponivel,
+    playlist, sem_info). Uma por vez: link novo cancela a consulta do anterior; o mesmo link espera a que já está rodando."""
+    with _trava_consulta:
+        q = _consultas.get(link)
+        if q and time.time() - q[0] < 600:
+            return q[1]
+        esperar = _consulta_agora["fim"] if _consulta_agora["link"] == link else None
+        if esperar is None:
+            _consulta_agora["vez"] += 1
+            vez, fim = _consulta_agora["vez"], threading.Event()
+            _consulta_agora.update(link=link, fim=fim)
+    if esperar is not None:
+        esperar.wait(100)
+        with _trava_consulta:
+            q = _consultas.get(link)
+        return q[1] if q else {"titulo": None, "duracao": None, "opcoes": [], "motivo": "sem_info"}
+    try:
+        r = _consultar_link(link, lambda: _consulta_agora["vez"] != vez)
+        with _trava_consulta:
+            if _consulta_agora["vez"] == vez:            # cancelada: o resultado não vale
+                if len(_consultas) > 50:
+                    _consultas.clear()
+                _consultas[link] = (time.time() - (0 if r["opcoes"] else 570), r)      # sem resposta boa: vale só 30 s
+        return r
+    finally:
+        with _trava_consulta:
+            if _consulta_agora["vez"] == vez:
+                _consulta_agora.update(link=None, fim=None)
+        fim.set()
+
+
+def _consultar_link(link: str, cancelar) -> dict:
+    vazio = {"titulo": None, "duracao": None, "opcoes": [], "motivo": "sem_info"}
+    if "drive.google.com" in link or "docs.google.com" in link:
+        return vazio
+    linhas: list = []
+    for extra in _logins_ytdlp(config.carregar()):
+        codigo, linhas = _rodar_ytdlp(["--no-playlist", "--playlist-items", "1", "--no-warnings", "--cache-dir", str(config.CACHE / "yt-dlp"),
+                                       "--retries", "1", "--socket-timeout", "15", "-J"] + extra + ["--", link], timeout=45, cancelar=cancelar)
+        if codigo == 0:
+            break
+        texto = " ".join(linhas).lower()
+        if not any(k in texto for k in _PEDE_LOGIN) or cancelar():
+            sumiu = any(k in texto for k in ("video unavailable", "removed", "404", "not exist"))
+            return dict(vazio, motivo="indisponivel" if sumiu else "sem_info")
+    else:
+        cfg = config.carregar()
+        return dict(vazio, motivo="login_recusado" if cfg.get("cookies_navegador") or cfg.get("cookies_arquivo") else "login")
+    try:
+        d = json.loads(next(x for x in reversed(linhas) if x.startswith("{")))
+    except (StopIteration, ValueError):
+        return vazio
+    if d.get("_type") in ("playlist", "multi_video"):
+        return dict(vazio, titulo=str(d.get("title") or "")[:200] or None, motivo="playlist")
+    dur, ops = d.get("duration"), _opcoes_do_video(d)
+    return {"titulo": str(d.get("title") or "")[:200] or None, "duracao": float(dur) if isinstance(dur, (int, float)) else None,
+            "opcoes": ops, "motivo": None if ops else "sem_info"}
+
+
+def _baixar_ytdlp(link: str, destino: Path, qualidade: str, progresso=None) -> None:
+    """Baixa com o yt-dlp. Se o site pedir login/verificação, tenta de novo com o login do navegador escolhido
+    nas Configurações (cookies), e explica o que fazer quando não der."""
+    cfg = config.carregar()
+    base = ["--no-playlist", "--restrict-filenames", "--newline", "--cache-dir", str(config.CACHE / "yt-dlp"),
+            "--retries", "5", "--fragment-retries", "10", *_formato_ytdlp(qualidade),
+            "-o", str(destino / "%(title).70s_%(id)s.%(ext)s")]
+    tentativas = _logins_ytdlp(cfg)
     ultimas = []
     for extra in tentativas:
         codigo, ultimas = _rodar_ytdlp(base + extra + ["--", link], progresso)
@@ -714,6 +939,8 @@ def _baixar_ytdlp(link: str, destino: Path, qualidade: str, progresso=None) -> N
                 "Mesmo com o login do navegador o site recusou. Abra o vídeo no navegador uma vez, com a sua conta "
                 "aberta, e tente de novo; se continuar, use outro navegador nas Configurações → Downloads.")
         raise RuntimeError(f"Não consegui baixar {link}. {dica}")
+    if qualidade in TIPOS_AUDIO and "audio codec" in texto:
+        raise RuntimeError("Este vídeo não tem som para salvar.")
     if "unsupported url" in texto:
         raise RuntimeError(f"Este link não é de um site suportado: {link}")
     if "video unavailable" in texto or "removed" in texto or "404" in texto:
@@ -1387,15 +1614,50 @@ def _foi_trava(e: BaseException) -> bool:
     return False
 
 
+CENA_SEM_FALA_S = 6.0       # clipe sem fala: entra inteiro até aqui; do mais comprido, o melhor pedaço deste tamanho
+
+
+def _cenas_sem_fala(videos: list, cfg: dict) -> list:
+    """1.7.7: ninguém fala em nenhum vídeo. O roteiro é feito pela fala, e clipes curtos assim davam um plano vazio, que só quebrava na
+    hora de gerar. Entram todos, na ordem, pela imagem; se passar do tamanho pedido, cada um encurta por igual (nunca menos de 1,5 s)."""
+    from . import cenas as _cenas
+    teto = float(cfg.get("duracao_edicao_max", 15) or 15) * 60
+    durs = [(v, float(v["transcricao"].get("duracao") or v.get("duracao") or 0)) for v in videos]
+    durs = [(v, d) for v, d in durs if 1.0 <= d < float("inf")]
+    cada = max(min(CENA_SEM_FALA_S, teto / max(len(durs), 1)), 1.5)
+    out = []
+    for v, d in durs:
+        a, b = 0.0, d
+        if d > cada + 0.05:
+            a, b = (d - cada) / 2, (d + cada) / 2
+            try:
+                a, b = _cenas.melhor_janela(_cenas.amostras(v["caminho"]), 0.0, d, min(cada, 2.0), cada) or (a, b)
+            except Exception:  # noqa: BLE001  (sem leitura da imagem: o meio do vídeo)
+                pass
+        out.append({"video": v["id"], "inicio": round(float(a), 2), "fim": round(float(b), 2), "capitulo": "", "sem_fala": True})
+    return out
+
+
 def _analisar_edicao(lote: str, dados: dict, videos: list, cfg: dict, regras: str) -> None:
     from . import heuristica
     status(lote, "escolhendo", 0.7, "Montando o roteiro de edição…")
-    ed = _escolher_com_reserva(lote, dados, lambda: selecionar.escolher_edicao(videos, cfg, regras),
-                               lambda: heuristica.escolher_edicao(videos, cfg))
+    from . import narracao
+    juntar = narracao.tipo_do_lote(dados) == "juntar"
+    if juntar:                    # 1.7.7: não há o que escolher (e não gasta IA); o roteiro da fala fica só para trocar o tipo depois
+        ed = heuristica.escolher_edicao(videos, cfg)
+    else:
+        ed = _escolher_com_reserva(lote, dados, lambda: selecionar.escolher_edicao(videos, cfg, regras),
+                                   lambda: heuristica.escolher_edicao(videos, cfg))
     cenas = []
     for c in ed["cenas"]:
         aj = selecionar.ajustar_as_palavras([c], videos)
         cenas += [dict(t, capitulo=c.get("capitulo", "")) for t in aj]
+    so_imagem = not cenas
+    if so_imagem:
+        cenas = _cenas_sem_fala(videos, cfg)
+        log(lote, f"Nenhuma fala nos {len(videos)} vídeos: roteiro com as imagens, na ordem ({len(cenas)} cenas)")
+        if not cenas and not juntar:
+            raise RuntimeError("Não achei nada para montar nestes vídeos: eles estão vazios ou têm menos de 1 segundo. Confira os arquivos.")
     op = dados.get("opcoes") or {}
     item = {"id": "E1", "titulos": ed["titulos"], "titulo": (ed["titulos"] or ["Vídeo"])[0],
             "descricao": ed["descricao"], "momento_thumbnail": ed.get("momento_thumbnail"),
@@ -1403,7 +1665,7 @@ def _analisar_edicao(lote: str, dados: dict, videos: list, cfg: dict, regras: st
             "legendas": bool(cfg.get("legendas_edicao", True)), "tirar_pausas": bool(cfg.get("tirar_pausas", True)),
             "desfocar": bool(cfg.get("desfocar_padrao")), "titulo_gancho": "", "aprovado": True,
             "qualidade": op.get("qualidade", "1080p")}
-    from . import narracao      # 1.4.1: tipo do vídeo (vlog/narração). "Conversa": devolve o item sem mexer
+    # 1.4.1: tipo do vídeo (vlog/narração). "Conversa": devolve o item sem mexer
     item = narracao.preparar_edicao(lote, dados, videos, cfg, item, status=lambda e, p, m: status(lote, e, p, m),
                                     log=lambda m: log(lote, m))
     if cfg.get("bipe_palavrao") and not item.get("narracao"):     # 1.4.1: palavrão com bipe também na edição
@@ -1428,6 +1690,14 @@ def _analisar_edicao(lote: str, dados: dict, videos: list, cfg: dict, regras: st
     if item.get("narracao"):     # 1.4.1: narração por cima (nada de pausas tiradas)
         status(lote, "revisao", 1.0, f"Narração encaixada nas cenas (~{item['duracao_estimada'] / 60:.1f} min). "
                                      "Confira o encaixe e aprove.")
+        return
+    if juntar:
+        status(lote, "revisao", 1.0, f"{len(item['trechos'])} vídeos juntos, inteiros e na ordem (~{item['duracao_estimada'] / 60:.1f} min). "
+                                     "Confira a ordem e aprove.")
+        return
+    if so_imagem:
+        status(lote, "revisao", 1.0, f"Não achei fala nestes vídeos: montei {len(cenas)} cenas só com as imagens, na ordem "
+                                     f"(~{item['duracao_estimada'] / 60:.1f} min). Para contar a história, use “Narração por cima”; para usar cada vídeo inteiro, troque o tipo para “Só juntar os vídeos”.")
         return
     status(lote, "revisao", 1.0, f"Roteiro com {len(cenas)} cenas (~{item['duracao_estimada'] / 60:.1f} min "
                                  f"depois de tirar as pausas). Revise e aprove.")
@@ -1488,7 +1758,7 @@ def recalcular(lote: str, plano: dict) -> dict:
             log(lote, f"Não deu para atualizar o que ocultar: {e}")
     if plano.get("modo") != "edicao":
         try:                        # par "Parte 1/2" revalidado na edição (fora da fila, ordem trocada)
-            selecionar.anunciar_partes(plano.get("cortes", []))
+            selecionar.anunciar_partes(plano.get("cortes", []), cfg)
         except Exception:  # noqa: BLE001
             pass
         registrar_decisoes(lote, plano, "revisao", dados)
@@ -1745,6 +2015,13 @@ def renderizar(lote: str, ids: list | None = None) -> None:
     prontos = pasta(lote) / "prontos"
     prontos.mkdir(exist_ok=True)
     edicao = plano.get("modo") == "edicao"
+    if edicao and not (plano.get("edicao") or {}).get("trechos"):      # 1.7.7: roteiro vazio (lotes de antes): diz o que fazer
+        motivo = "O roteiro está vazio: o app não achou fala nos vídeos. Em “Ajustar e gerar de novo”, escolha “Só juntar os vídeos”."
+        with config.trava(pasta(lote) / "plano.json"):      # com o motivo no item, a tela de erro mostra o "Ajustar e gerar de novo"
+            atual = ler(lote, "plano.json") or plano
+            atual["edicao"]["erro_render"] = motivo
+            gravar(lote, "plano.json", atual)
+        raise RuntimeError(motivo)
     if not edicao:
         registrar_decisoes(lote, plano, "gerar", dados)
     # 1.6.1: "+curta" = só a versão curta ("Gerar versão curta" do Publicar); a longa pronta é reaproveitada

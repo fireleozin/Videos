@@ -6,6 +6,10 @@ import { useDados } from '../lib/hooks'
 import { useToast } from './Toast'
 import { Botao, ErroCarregar, Esqueleto } from './ui'
 
+/** o que o servidor aceita como nome (servidor._nome_ok) */
+export const nomeValido = (n: string) => /^[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ' -]+$/.test(n)
+export const NOME_INVALIDO = 'Use só letras, sem número nem símbolo. Ex.: Marlene'
+
 /** Configurações › Canal: nomes que este canal nunca bipa (escritos aqui ou com "Liberar sempre" na revisão). O "x" volta
  *  a bipar. 1.7.4: dá para escrever o nome antes de o bipe aparecer num vídeo. */
 export function NomesLiberados({ canal }: { canal: string }) {
@@ -14,6 +18,7 @@ export function NomesLiberados({ canal }: { canal: string }) {
   const [tirando, setTirando] = useState<string | null>(null)
   const [novo, setNovo] = useState('')
   const [pondo, setPondo] = useState(false)
+  const [invalido, setInvalido] = useState(false)
   const op = useOpcoesCanal(canal)
   const semBipe = op?.ocultar_nomes === false
   if (!dados) {
@@ -23,6 +28,7 @@ export function NomesLiberados({ canal }: { canal: string }) {
   async function adicionar() {
     const nome = novo.trim().replace(/\s+/g, ' ')
     if (nome.length < 2 || pondo) return
+    if (!nomeValido(nome)) { setInvalido(true); return }
     setPondo(true)
     try {
       setDados(await api.liberarNome(canal, nome))
@@ -62,10 +68,11 @@ export function NomesLiberados({ canal }: { canal: string }) {
       {!semBipe && (
         <form className="mt-2.5 flex max-w-sm gap-2" onSubmit={(e) => { e.preventDefault(); void adicionar() }}>
           <input className="campo h-9 min-w-0 flex-1" value={novo} maxLength={40} placeholder="Ex.: Ana" aria-label="Nome para nunca levar bipe" autoComplete="off"
-            onChange={(e) => setNovo(e.target.value)} />
+            aria-invalid={invalido} aria-describedby={invalido ? 'nome-invalido' : undefined} onChange={(e) => { setNovo(e.target.value); setInvalido(false) }} />
           <Botao type="submit" icone={Plus} variante="secundario" className="h-9 shrink-0" carregando={pondo} disabled={novo.trim().length < 2}>Adicionar nome</Botao>
         </form>
       )}
+      {!semBipe && invalido && <p id="nome-invalido" role="alert" className="mt-1.5 text-[13px] leading-[19px] text-erro">{NOME_INVALIDO}</p>}
       {!(semBipe && dados.nomes.length === 0) && <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">{semBipe && dados.nomes.length > 0
         ? 'Os nomes não levam bipe neste canal (Privacidade › Esconder nomes está desligado). A lista volta a valer se você ligar de novo.'
         : 'O seu nome e o de quem sempre aparece com você. Na revisão, “Liberar sempre no canal” também põe aqui. O “x” faz o nome voltar a levar bipe.'}</p>}

@@ -173,7 +173,8 @@ def detalhes(cid: str):
 
 @router.put("/canais/{cid}")
 def editar(cid: str, d: dict = Body(...)):
-    """{nome?, tipo?, lote?, identidade?} -> canais[i]. O tipo novo só muda os padrões (o que o canal já escolheu
+    """{nome?, tipo?, lote?, identidade?} -> canais[i]. O nome novo vai também para o nome no vídeo e a marca d'água que
+    ainda eram o nome antigo (canais.renomear). O tipo novo só muda os padrões (o que o canal já escolheu
     fica); o tema da seleção sem IA passa a seguir o tipo."""
     with config.trava(config.CONFIG_FILE):
         cfg = config.carregar()
@@ -182,7 +183,8 @@ def editar(cid: str, d: dict = Body(...)):
         if c is None:
             _erro(404, "Canal não encontrado.")
         if "nome" in d:
-            c["nome"] = _nome(d["nome"])
+            canais.renomear(cfg, cid, _nome(d["nome"]))
+            (config.DADOS / "tela_final_sobreposicao.png").unlink(missing_ok=True)   # refaz com o nome novo
         if "tipo" in d:
             t = _tipo(d["tipo"])
             if t != c.get("tipo"):

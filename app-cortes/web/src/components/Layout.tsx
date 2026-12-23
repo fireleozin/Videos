@@ -1,24 +1,27 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
-  AlertTriangle, ChevronRight, Clapperboard, Download, Film, FolderOpen, Laugh, Layers, Loader2, Palette, PlugZap, Plus, Power, RotateCcw, Send, Settings,
-  Sun, Target, Music2, Sparkles, Mic,
+  AlertTriangle, ChevronRight, Clapperboard, Download, Film, FolderOpen, Laugh, Layers, Library, Loader2, Palette, PlugZap, Plus, Power, RotateCcw, Send, Settings,
+  Moon, Sun, Target, Music2, Sparkles, Mic,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useApp } from '../lib/contexto'
 import { useAtalho, useFora } from '../lib/hooks'
 import { cx, faltam, gb, semIdsInternos } from '../lib/formato'
+import { aplicarFundo, segurarCores, useCores } from '../lib/tema'
+import { liberarSaida, temMudancaSemSalvar } from '../lib/sairSemSalvar'
 import { MOCK, api } from '../api/client'
 import { useToast } from './Toast'
 import { useLiberarEspaco } from './Limpeza'
 import type { Trabalho } from '../api/types'
-import { Barra, Botao, useConfirmar } from './ui'
+import { Barra, Botao, BotaoIcone, useConfirmar } from './ui'
 import { Notificacoes } from './Notificacoes'
 import { ChipAtualizacao } from './Atualizacao'
 import { ModalNovidades } from './ModalNovidades'
 import { BoasVindas } from './BoasVindas'
-import { AjudaRodape } from './Diagnostico'
+import { AjudaTopo } from './Diagnostico'
+import { TelaAtualizando, avisarQueFechou } from './TelaAtualizando'
 import { PerguntaRetomarFila } from './FilaNoite'
 import { LogoDestaq, SLOGAN } from './LogoDestaq'
 
@@ -67,6 +70,39 @@ function Secao({ titulo, children }: { titulo: string; children: ReactNode }) {
       {/* tela bem baixa (1366×768 com escala 125%): o título vira só uma linha, para o menu caber inteiro sem rolar */}
       <div className="mb-1 px-2.5 text-olho uppercase text-texto3 mini:hidden">{titulo}</div>
       <div className="space-y-0.5">{children}</div>
+    </div>
+  )
+}
+
+const EXTRAS: { para: string; icone: LucideIcon; rotulo: string }[] = [
+  { para: '/memes', icone: Laugh, rotulo: 'Memes' },
+  { para: '/musica', icone: Music2, rotulo: 'Música' },
+  { para: '/efeitos', icone: Sparkles, rotulo: 'Efeitos prontos' },
+  { para: '/voz', icone: Mic, rotulo: 'Clonar voz' },
+  { para: '/referencias', icone: Target, rotulo: 'Referências' },
+]
+
+/** O que não é do dia a dia fica recolhido. Dentro de uma dessas telas, o grupo aparece aberto. */
+function Extras() {
+  const { pathname } = useLocation()
+  const aqui = EXTRAS.some((x) => pathname.startsWith(x.para))
+  const [aberto, setAberto] = useState(() => { try { return localStorage.getItem('menu-extras') === '1' } catch { return false } })
+  const mostra = aberto || aqui
+  const ref = useRef<HTMLDivElement>(null)
+  // tela baixa: o grupo abre para baixo da dobra; rola o menu até o fim dele
+  useEffect(() => { if (mostra) ref.current?.scrollIntoView({ block: 'end' }) }, [mostra])
+  const trocar = () => {
+    if (aqui) return
+    setAberto(!mostra)
+    try { localStorage.setItem('menu-extras', mostra ? '0' : '1') } catch { /* só lembrança */ }
+  }
+  return (
+    <div ref={ref} className="mt-3 baixa:mt-2 mini:mt-1.5">
+      <button type="button" onClick={trocar} disabled={aqui} aria-expanded={mostra} aria-controls={mostra ? 'menu-extras' : undefined} title="Memes, Música, Efeitos prontos, Clonar voz e Referências"
+        className="flex h-9 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[14px] text-texto2 hover:bg-painel2 hover:text-texto baixa:h-[30px] mini:h-7">
+        <ChevronRight className={cx('h-[17px] w-[17px] shrink-0 text-texto3 transition-transform', mostra && 'rotate-90')} />Extras
+      </button>
+      {mostra && <div id="menu-extras" className="space-y-0.5">{EXTRAS.map((x) => <Item key={x.para} {...x} />)}</div>}
     </div>
   )
 }
@@ -165,26 +201,22 @@ function BarraLateral() {
           <Item para="/lotes" icone={Layers} rotulo="Meus lotes" contador={atividade?.aguardando_revisao} alerta
             titulo={atividade?.aguardando_revisao ? `${atividade.aguardando_revisao} esperando sua revisão` : undefined} />
           <Item para="/cortes" icone={Film} rotulo="Meus cortes" contador={atividade?.n_cortes} />
-          <Item para="/memes" icone={Laugh} rotulo="Memes" />
-          <Item para="/musica" icone={Music2} rotulo="Música" />
-          <Item para="/efeitos" icone={Sparkles} rotulo="Efeitos prontos" />
-          <Item para="/voz" icone={Mic} rotulo="Clonar voz" />
+          <Item para="/biblioteca" icone={Library} rotulo="Biblioteca" />
         </Secao>
         <Secao titulo="Compartilhar">
           <Item para="/publicar" icone={Send} rotulo="Publicar" />
         </Secao>
         <Secao titulo="Ajustes">
-          <Item para="/referencias" icone={Target} rotulo="Referências" />
           <Item para="/aparencia" icone={Palette} rotulo="Estilo dos vídeos" />
           <Item para="/configuracoes" icone={Settings} rotulo="Configurações" />
         </Secao>
+        <Extras />
       </nav>
 
       <div className="mt-2 shrink-0 border-t border-linha pt-2 baixa:mt-1.5 baixa:pt-1.5"><Armazenamento /></div>
-      {/* tela baixa (1366×768 ou menos): Ajuda, Abrir pasta e Fechar numa linha só; a versão vai para o menu da Ajuda
+      {/* tela baixa (1366×768 ou menos): Abrir pasta e Fechar numa linha só; a versão fica no menu da Ajuda, no topo
           (e continua em Configurações › Sistema), para "Configurações" caber no menu sem rolar */}
       <div className="flex shrink-0 flex-col baixa:flex-row baixa:items-center baixa:justify-between baixa:gap-1">
-        <AjudaRodape />
         <div className="flex shrink-0 items-center justify-between gap-1 text-[12px] text-texto3">
           <BotaoAbrirDados />
           {sistema && <span className="num truncate baixa:hidden" title="Versão instalada · tudo é processado no seu PC">v{sistema.versao}</span>}
@@ -276,6 +308,8 @@ function Cabecalho({ trilha }: { trilha: Migalha[] }) {
         {sistema?.simulacao && <span className="rounded-full border border-atencao/30 bg-atencao/10 px-2.5 py-1 text-[12px] font-medium text-atencao" title="O app está em modo de simulação: nenhum vídeo é gerado de verdade.">Simulação</span>}
         <ChipAtividade />
         <ChipAtualizacao />
+        <AjudaTopo />
+        <BotaoClaroEscuro />
         <Notificacoes />
       </div>
     </header>
@@ -299,6 +333,21 @@ function FaixaAppFechado() {
   )
 }
 
+/** 1.8.1: claro ou escuro num clique, ao lado do sino. "Igual ao Windows" continua em Configurações. */
+function BotaoClaroEscuro() {
+  const toast = useToast()
+  const { atualizarConfig } = useApp()
+  const { fundo, naTela } = useCores()
+  const claro = naTela === 'claro'
+  async function trocar() {
+    const novo = claro ? 'escuro' : 'claro'
+    const soltar = segurarCores()          // a configuração de antes, lida no meio do caminho, não desfaz a escolha
+    aplicarFundo(novo)                     // a tela muda no clique
+    try { await api.salvarConfig({ fundo_interface: novo }) } catch (e) { aplicarFundo(fundo); toast.erro(e) } finally { soltar(); atualizarConfig() }
+  }
+  return <BotaoIcone icone={claro ? Moon : Sun} rotulo={claro ? 'Mudar para o modo escuro' : 'Mudar para o modo claro'} onClick={trocar} />
+}
+
 /** "Fechar o app" de verdade (o servidor também), sem depender do ícone perto do relógio. */
 function BotaoFechar() {
   const { atividade, semConexao } = useApp()
@@ -307,19 +356,22 @@ function BotaoFechar() {
   if (MOCK || semConexao) return null
   if (fechado) return <span className="px-2 text-texto3">Fechado</span>
   return (
-    <button type="button" className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-texto3 transition-colors hover:bg-painel2 hover:text-erro" title="Fechar o Destaq (não desliga o PC)" aria-label="Fechar o Destaq (não desliga o PC)"
+    <button type="button" className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-painel2 px-2 font-medium text-erro hover:ring-1 hover:ring-inset hover:ring-erro/50" title="Fechar o Destaq (não desliga o PC)" aria-label="Fechar o Destaq (não desliga o PC)"
       onClick={async () => {
         const ocupado = !!atividade?.trabalhos.length
         if (!(await confirmar({
           titulo: 'Fechar o Destaq?',
-          texto: ocupado ? 'Ainda tem coisa sendo processada. Ela para agora e continua (ou recomeça) quando você abrir o app de novo.' : 'Para abrir de novo, use o atalho Destaq.',
-          confirmar: 'Fechar o app', perigo: ocupado,
+          texto: ocupado ? 'Ainda tem coisa sendo processada. Ela para agora e continua (ou recomeça) quando você abrir o app de novo.'
+            : temMudancaSemSalvar() ? 'Você tem mudanças não salvas nesta tela: elas se perdem.' : 'Para abrir de novo, use o atalho Destaq.',
+          confirmar: 'Fechar o app', perigo: ocupado || temMudancaSemSalvar(),
         }))) return
+        avisarQueFechou()
+        liberarSaida()          // já confirmou: a janela fecha sem perguntar de novo
         try { await api.sair() } catch { /* já fechando */ }
         setFechado(true)
         setTimeout(() => { try { window.close() } catch { /* janela do navegador */ } }, 600)
       }}>
-      <Power className="h-3.5 w-3.5 baixa:text-texto2" /><span className="baixa:hidden">Fechar</span>
+      <Power className="h-3.5 w-3.5" />Fechar
     </button>
   )
 }
@@ -365,6 +417,7 @@ export function Layout() {
           <ModalNovidades />
           <BoasVindas />
           <PerguntaRetomarFila />
+          <TelaAtualizando />
         </div>
       </div>
     </TrilhaCtx.Provider>

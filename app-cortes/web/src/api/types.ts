@@ -728,6 +728,8 @@ export interface Edicao {
   placas_auto?: boolean
   modo: Enquadramento
   trechos: Trecho[]
+  /** tipo do vídeo (rota própria: PUT /narracao); ausente = conversa */
+  tipo_video?: string
   duracao: number
   duracao_estimada: number
   previa_url: string | null
@@ -939,11 +941,20 @@ export interface EdicaoBiblioteca {
 }
 
 // ------------------------------------------------------------------ Downloads
-export type Plataforma = 'youtube' | 'tiktok' | 'instagram' | 'twitch' | 'kick' | 'drive' | 'outro'
+export type Plataforma = 'youtube' | 'tiktok' | 'instagram' | 'twitch' | 'kick' | 'facebook' | 'drive' | 'outro'
+
+export type FormatoBaixar = 'mp4' | 'mp3' | 'm4a' | 'wav'
+/** O que o link tem (POST /api/downloads/consultar); opcoes vazias = não deu para saber */
+export interface ConsultaLink { titulo: string | null; duracao: number | null; opcoes: { qualidade: string; /** o nome que o site usa (1920x804 é "1080p") */ nome?: string; tamanho: number | null; h264?: boolean }[]
+  /** por que não veio nenhuma */
+  motivo?: 'login' | 'login_recusado' | 'indisponivel' | 'playlist' | 'sem_info' | null }
 
 export interface NovoDownload {
   url: string
-  qualidade: '1080p' | '720p' | 'melhor'
+  /** 1.7.9: mp3, m4a e wav = só o som (a qualidade do vídeo não vale) */
+  formato?: FormatoBaixar
+  /** "1080p", "576p"…: o menor lado do vídeo; "melhor" = até 4K */
+  qualidade: string
   depois: 'nada' | 'criar_lote'
   modo?: Modo
   /** pasta onde salvar ("" = pasta do app, que entra na limpeza automática) */
@@ -964,6 +975,9 @@ export interface Download {
   duracao: number | null
   miniatura_url: string | null
   criado: number
+  formato?: FormatoBaixar
+  /** veio só som (MP3 ou narração do Drive) */
+  audio?: boolean
   /** EXTRA: lote criado automaticamente quando depois = "criar_lote". */
   lote?: string | null
   /** Pasta do Drive: bytes já baixados / total e arquivos prontos / total. */
@@ -987,6 +1001,8 @@ export interface VideoPasta {
   miniatura_url: string | null
   /** 1.6.3: o vídeo já é em pé (celular em pé; considera a rotação). Ausente no motor antigo: o Estúdio tenta pela miniatura. */
   vertical?: boolean
+  /** 1.7.7: hora local da gravação (ISO, sem fuso); null quando o arquivo não diz */
+  gravado_em?: string | null
 }
 
 // ------------------------------------------------------------------ Referências

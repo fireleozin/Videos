@@ -81,7 +81,7 @@ function volumeDb(pct: number, min: number, max: number) {
   return Math.round(min + (pct / 100) * (max - min))
 }
 
-export function PainelNarracao({ loteId, aoMudarPlano, aoEstado }: { loteId: string; aoMudarPlano: () => void; aoEstado?: (e: EstadoNarracao | null) => void }) {
+export function PainelNarracao({ loteId, antes, aoMudarPlano, aoEstado }: { loteId: string; /** salva o que falta na tela antes de mexer no plano */ antes?: () => Promise<boolean>; aoMudarPlano: () => void; aoEstado?: (e: EstadoNarracao | null) => void }) {
   const toast = useToast()
   const [est, setEst] = useState<EstadoNarracao | null>(null)
   const [erro, setErro] = useState(false)
@@ -100,6 +100,7 @@ export function PainelNarracao({ loteId, aoMudarPlano, aoEstado }: { loteId: str
   async function mexer(m: MudancaNarracao) {
     setOcupado(true)
     try {
+      if (antes && !(await antes())) return
       const r = await apiNarracao.ajustar(loteId, m)
       setEst(r)
       setVolume(null)
@@ -119,7 +120,7 @@ export function PainelNarracao({ loteId, aoMudarPlano, aoEstado }: { loteId: str
   if (erro || !est || est.edicao === false) return null
   const tipo = est.tipo
   const comNarracao = TIPOS_NARRACAO.includes(tipo)
-  const tiposPossiveis: TipoVideo[] = est.tem_narracao ? ['montado', 'bruto', 'hibrido', 'conversa', 'vlog'] : ['conversa', 'vlog']
+  const tiposPossiveis: TipoVideo[] = est.tem_narracao ? ['montado', 'bruto', 'hibrido', 'conversa', 'vlog', 'juntar'] : ['conversa', 'vlog', 'juntar']
   const r = est.resumo
   const lim = est.limites
   const sug = est.sugestao

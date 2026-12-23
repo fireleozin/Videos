@@ -264,8 +264,32 @@ def identidade_do_nome(nome: str, atual: dict | None = None) -> dict:
     """1.7.4: o nome que a pessoa deu ao canal vira o nome no vídeo e o texto da marca d'água, se ela ainda não escolheu
     outros. O @ fica vazio: o app não sabe qual é. (Os dois só aparecem no vídeo se forem ligados.)"""
     ident = sem_provisorio(dict(IDENTIDADE_PADRAO, **(atual or {})))
-    curto = nome if len(nome) <= 40 else (nome[:41].rsplit(" ", 1)[0] or nome)[:40]
-    return dict(ident, nome=ident["nome"] or curto, marca_dagua=ident["marca_dagua"] or curto)
+    return dict(ident, nome=ident["nome"] or _nome_curto(nome), marca_dagua=ident["marca_dagua"] or _nome_curto(nome))
+
+
+def _nome_curto(nome: str) -> str:
+    """O nome do canal em até 40 letras, sem palavra pela metade (o limite do nome no vídeo e da marca d'água)."""
+    return nome if len(nome) <= 40 else (nome[:41].rsplit(" ", 1)[0] or nome)[:40]
+
+
+def renomear(cfg: dict, cid, nome: str) -> None:
+    """Troca o nome do canal. O nome no vídeo e a marca d'água vão junto quando são o nome antigo ou estão vazios (quem
+    corrigia "Viagens da Lulia" publicava com o nome errado); o texto que a pessoa escreveu fica como está."""
+    c = canal(cfg, cid)
+    antigo, c["nome"] = str(c.get("nome") or ""), nome
+    if nome == antigo:
+        return
+
+    def novo(texto) -> str:
+        texto = str(texto or "")
+        return _nome_curto(nome) if config.nome_provisorio(texto) or texto.strip() in (antigo, _nome_curto(antigo)) else texto
+    ident = identidade(cfg, cid)
+    c["identidade"] = dict(ident, nome=novo(ident["nome"]), marca_dagua=novo(ident["marca_dagua"]))
+    # o Estilo dos vídeos do canal (o do canal padrão é o geral) guarda uma cópia do texto da marca d'água
+    por = cfg.get("aparencia_canais") if isinstance(cfg.get("aparencia_canais"), dict) else {}
+    estilo = por.get(cid) or (cfg.get("aparencia") if cid == canal_padrao(cfg) else None)
+    if isinstance(estilo, dict) and isinstance(estilo.get("marca_dagua"), dict) and "texto" in estilo["marca_dagua"]:
+        estilo["marca_dagua"]["texto"] = novo(estilo["marca_dagua"]["texto"])
 
 
 def estilo_padrao(cfg: dict, cid) -> tuple:

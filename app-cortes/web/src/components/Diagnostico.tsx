@@ -10,7 +10,8 @@ import { useToast } from './Toast'
 import { Botao, Modal } from './ui'
 
 /** G6: "Copiar diagnóstico" e "Relatar problema" no rodapé da barra lateral (menu "Ajuda"). */
-export function AjudaRodape() {
+/** "Ajuda" ao lado do sino, em todas as telas (pedido de 16/12). */
+export function AjudaTopo() {
   const toast = useToast()
   const { sistema } = useApp()
   const [menu, setMenu] = useState(false)
@@ -30,21 +31,22 @@ export function AjudaRodape() {
   return (
     <div ref={ref} className="relative shrink-0">
       <button type="button" onClick={() => setMenu(!menu)} aria-expanded={menu} aria-haspopup="menu"
-        title="Copiar diagnóstico ou relatar problema" aria-label="Ajuda: diagnóstico e problemas"
-        className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-[12px] text-texto2 transition-colors hover:bg-painel2 hover:text-texto baixa:w-auto">
-        <LifeBuoy className="h-3.5 w-3.5 shrink-0" /><span className="flex-1 truncate text-left baixa:hidden">Ajuda: diagnóstico e problemas</span><span className="hidden baixa:inline">Ajuda</span>
+        title="Pedir ajuda: relatar um problema ou copiar o diagnóstico" aria-label="Ajuda: relatar problema e copiar diagnóstico"
+        className={cx('flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium transition-colors',
+          menu ? 'border-linha2 bg-painel3 text-texto' : 'border-linha bg-painel2 text-texto2 hover:border-linha2 hover:text-texto')}>
+        <LifeBuoy className="h-4 w-4 shrink-0" />Ajuda
       </button>
       {menu && (
-        <div role="menu" className="absolute bottom-9 left-0 z-40 w-[272px] animate-entra rounded-xl border border-linha2 bg-painel p-1.5 shadow-flutua">
-          <button type="button" role="menuitem" className={item} disabled={copiando} onClick={copiarDiag}>
-            {copiando ? <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-texto2" /> : <ClipboardCopy className="mt-0.5 h-4 w-4 shrink-0 text-texto2" />}
-            <span className="text-[13px] leading-5"><span className="block font-medium text-texto">Copiar diagnóstico</span>
-              <span className="text-[12px] leading-4 text-texto3">Versão, placa de vídeo, disco e últimos erros, para colar num pedido de ajuda.</span></span>
-          </button>
+        <div role="menu" className="absolute right-0 top-10 z-50 w-[272px] animate-entra rounded-xl border border-linha2 bg-painel p-1.5 shadow-flutua">
           <button type="button" role="menuitem" className={item} onClick={() => { setMenu(false); setAberto(true) }}>
             <Bug className="mt-0.5 h-4 w-4 shrink-0 text-texto2" />
             <span className="text-[13px] leading-5"><span className="block font-medium text-texto">Relatar problema</span>
               <span className="text-[12px] leading-4 text-texto3">Conte o que aconteceu e cole um print; o app junta tudo num .zip.</span></span>
+          </button>
+          <button type="button" role="menuitem" className={item} disabled={copiando} onClick={copiarDiag}>
+            {copiando ? <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-texto2" /> : <ClipboardCopy className="mt-0.5 h-4 w-4 shrink-0 text-texto2" />}
+            <span className="text-[13px] leading-5"><span className="block font-medium text-texto">Copiar diagnóstico</span>
+              <span className="text-[12px] leading-4 text-texto3">Versão, placa de vídeo, disco e últimos erros, para colar num pedido de ajuda.</span></span>
           </button>
           <p className="flex items-start gap-1.5 px-2.5 pb-1.5 pt-1 text-[12px] leading-4 text-texto3"><ShieldCheck className="mt-px h-3.5 w-3.5 shrink-0 text-sucesso" aria-hidden />Sem chaves, senhas, e-mails nem nomes. Pode conter nomes de vídeos: mande só para quem cuida do app.</p>
           {sistema && <p className="num border-t border-linha px-2.5 pb-1 pt-1.5 text-[12px] text-texto3">Versão instalada: {sistema.versao}</p>}

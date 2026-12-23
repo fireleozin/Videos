@@ -1347,8 +1347,10 @@ def garantir_palavroes(corte: dict, transcricoes: dict, cfg: dict) -> int:
                 continue
         return False
 
-    def coberto(vid, ini):                  # cada palavrão conta sozinho: "caralho porra" são dois bipes
-        return ja_tem(oc + novos, vid, lambda x: float(x.get("inicio", x.get("ini"))) <= ini + 0.06 and float(x["fim"]) >= ini + 0.1)
+    def coberto(vid, ini, fim, palavra):    # cada palavrão conta sozinho: "caralho porra" são dois bipes
+        # o Whisper às vezes devolve a palavra com duração zero: o bipe dela tem menos de 0,1 s e cobre só ela mesma
+        return ja_tem(oc + novos, vid, lambda x: float(x.get("inicio", x.get("ini"))) <= ini + 0.06 and (
+            float(x["fim"]) >= ini + 0.1 or (float(x["fim"]) >= fim and x.get("texto") == palavra)))
 
     def liberado(vid, ini):                 # a mesma folga do renderizar._liberado
         return ja_tem(lib, vid, lambda x: abs(float(x.get("inicio", x.get("ini"))) - ini) < 0.6)
@@ -1367,10 +1369,10 @@ def garantir_palavroes(corte: dict, transcricoes: dict, cfg: dict) -> int:
             dentro = a - 0.05 <= w0 < b or (w0 < a and pausas._fim_real((w0, w1, w[2])) - a >= 0.1)
             if not dentro or not e_palavrao(str(w[2]), cfg):
                 continue
-            ini = round(max(0.0, w0 - 0.04), 2)
-            if coberto(vid, ini) or liberado(vid, ini):
+            ini, fim = round(max(0.0, w0 - 0.04), 2), round(w1 + 0.04, 2)
+            if coberto(vid, ini, fim, str(w[2])) or liberado(vid, ini):
                 continue
-            novos.append({"video": vid, "inicio": ini, "fim": round(w1 + 0.04, 2), "motivo": "palavrao",
+            novos.append({"video": vid, "inicio": ini, "fim": fim, "motivo": "palavrao",
                           "acao": "bipar", "texto": str(w[2])})
     if novos:
         corte["ocultar"] = oc + novos

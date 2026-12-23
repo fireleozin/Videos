@@ -232,11 +232,94 @@ def test_quem_foi_apresentado_como_pessoa_nao_vira_assunto():
     assert [heuristica.nivel_publico(f, _cfg(), lote) for f in falas] == [0, 0, 0, 0]
 
 
+NOME_SEM_ARTIGO = [
+    "Paulo gastou todo o nosso dinheiro em aposta, foram 12 mil reais!", "O meu primo Paulo caiu da escada.",
+    "PAULO GASTOU TODO O NOSSO DINHEIRO!", "paulo gastou todo o nosso dinheiro em aposta", "Marco sumiu com o dinheiro da festa.",
+    "Eu fui pra São Paulo com Paulo e ele sumiu.", "Eu briguei com Alana na frente de todo mundo!",
+    "Eu nunca mais empresto dinheiro pra Alícia.", "Todo mundo viu Augusto beijando a prima dela.", "A gente foi sem Tainara mesmo."]
+LUGAR_MARCA_E_FE = [
+    "Eu fui pra São Paulo de ônibus e gastei 90 reais!", "são paulo é a cidade mais cara que eu já conheci", "SÃO PAULO É CARA DEMAIS, GENTE!",
+    "A gente saiu por São Paulo e se perdeu.", "Eu mudei pra Santa Catarina em 2019 e nunca mais voltei!",
+    "Eu nasci em São José dos Campos e nunca vi neve.", "Eu fui pra João Pessoa de carro e valeu cada parada!", "Março foi o pior mês da loja.", "Eu acho que Deus tem um plano pra cada um.",
+    "Eu rodei a Bahia e Minas em 20 dias!", "Esse bolo com Nutella custa 12 reais pra fazer.", "Eu troquei Honda por Yamaha e me arrependi.",
+    "Eu fui pra Itacaré com 200 reais no bolso!", "O problema é que Quando eu cheguei já tinha acabado.", "Eu passei no Enem e chorei muito."]
+
+
+def test_nome_sem_artigo_so_aparece_se_nao_houver_outra_frase():
+    """"São Paulo" na lista de lugares liberava todo Paulo; e "com Alana", "pra Alícia" não acendiam nenhuma dúvida."""
+    cfg = _cfg()
+    assert [t for t in NOME_SEM_ARTIGO if heuristica.nivel_publico(t, cfg) == 2] == []
+    assert [heuristica.nivel_publico(t, cfg) for t in NOME_SEM_ARTIGO[:3]] == [0, 0, 0]
+    assert [t for t in LUGAR_MARCA_E_FE if heuristica.nivel_publico(t, cfg) != 2] == []
+
+
+def test_canal_do_proprio_paulo_pode_escrever_paulo():
+    fala = "Paulo gastou 300 reais nesse forno!"
+    for cfg in (_cfg(nome="Paulo na cozinha"), _cfg(nomes_liberados=["Paulo"]), _cfg(nomes_liberados=["Paulo Ricardo"])):
+        assert heuristica.nivel_publico(fala, cfg) == 2, cfg
+    assert heuristica.nivel_publico(fala, _cfg(nome="Receitas de São Paulo")) == 0
+
+
+VIZINHA = ["A Kethlen do apartamento de cima não deixa ninguém dormir.", "Ontem a Kethlen jogou água na minha roupa limpa!",
+           "Eu já falei com o síndico umas dez vezes.", "O síndico multou a Kethlen em 300 reais e ela riu.",
+           "Agora eu tô procurando outro lugar pra morar, eu desisto.", "Três anos nesse prédio e eu nunca vi nada igual!"]
+
+
+def test_vizinha_que_aparece_na_historia_inteira_nao_e_assunto():
+    """Dita em 3 frases, virava "assunto do vídeo" e saía no gancho, nos títulos, na descrição e no capítulo."""
+    lote = heuristica.contexto_do_lote([roteiros_neutros.transcricao(VIZINHA)], _cfg())
+    assert "kethlen" not in lote["assuntos"]
+    cortes, ed = _plano([VIZINHA])
+    assert cortes and "kethlen" not in " ".join(
+        [c["titulo_gancho"] + c["descricao"] for c in cortes] + ed["titulos"] + [ed["descricao"]] + [c["capitulo"] for c in ed["cenas"]]).lower()
+
+
+def test_reservas_sem_numero_e_sem_pergunta_colada():
+    usados: set = set()
+    for lista in (None, textos.HISTORIAS_RESERVA):
+        saiu = []
+        for _ in range(20):
+            saiu.append(textos.reserva_livre(usados, lista))
+            usados.add(saiu[-1].lower())
+        assert len(set(saiu)) == 20 and not [t for t in saiu if "(" in t] and max(map(len, saiu)) <= textos.LIMITE
+    # família contando uma doença em 7 gravações: saía "Uma história que merece ser ouvida (2): você já passou por isso?"
+    frases = ["A minha mãe descobriu o câncer em março, no exame de rotina.", "Ela perdeu o cabelo em três semanas e eu chorei escondida.",
+              "O remédio dela custava 4 mil reais por mês, gente.", "A minha tia vendeu o carro pra pagar a cirurgia dela.",
+              "Ela tá devendo três meses de aluguel até hoje.", "O marido dela foi embora no meio do tratamento, acredita?",
+              "O salário dela não dava nem pro ônibus do hospital.", "Meu pai teve depressão e parou de sair do quarto."]
+    cortes, _ = _plano([frases[k:] + frases[:k] + frases for k in range(7)])
+    assert sum(bool(c.get("exige_consentimento")) for c in cortes) > 4          # mais que as 4 frases de antes
+    textos_ = [t for c in cortes for t in (c["titulo_gancho"], c["descricao"])]
+    assert not [t for t in textos_ if "(2)" in t or ": você já passou por isso?" in t]
+    for campo in ("titulo_gancho", "descricao"):
+        assert len({c[campo] for c in cortes}) == len(cortes)
+
+
+@pytest.mark.parametrize("tipo,um,dois", [
+    ("vlog", "Parte 1 · a parte 2 sai às 21h · O bolo caiu.", "Parte 2 · a parte 1 está no perfil · E deu certo."),
+    ("motorista", "PARTE 1 · A PARTE 2 SAI ÀS 21H · O bolo caiu.", "PARTE 2 · A PARTE 1 ESTÁ NO PERFIL · E deu certo.")])
+def test_corte_em_partes_em_letra_normal_so_fora_do_canal_de_motorista(tipo, um, dois):
+    cfg = dict(_cfg(tipo), horarios=["18:00", "21:00"])
+    cortes = [{"id": f"C{n}", "titulo_gancho": "x", "descricao": d, "forca": 50 + n, "aprovado": True, "parte": {"n": n, "de": 2, "grupo": "g"}}
+              for n, d in ((1, "O bolo caiu."), (2, "E deu certo."))]
+    for _ in range(3):                                          # refeito a cada agendamento, sem acumular
+        cortes = sorted(selecionar.agendar(cortes, cfg), key=lambda c: c["id"])
+        selecionar.anunciar_partes(cortes, cfg)
+    assert [c["descricao"] for c in cortes] == [um, dois]
+    # lote que a versão anterior deixou em maiúsculas: troca o recado, não soma outro
+    cortes[0]["descricao"] = "PARTE 1 · A PARTE 2 SAI ÀS 18H · O bolo caiu."
+    assert selecionar.anunciar_partes(cortes, cfg)[0]["descricao"] == um
+    cortes[1]["horario"] = "09:00"
+    assert ("às 9h" if tipo == "vlog" else "ÀS 09H") in selecionar.anunciar_partes(cortes, cfg)[0]["descricao"]
+    cortes[1]["horario"] = ""
+    assert ("sai hoje" if tipo == "vlog" else "SAI HOJE") in selecionar.anunciar_partes(cortes, cfg)[0]["descricao"]
+
+
 def test_reserva_nunca_se_repete_no_lote():
     usados: set = set()
-    for _ in range(20):
+    for _ in range(30):
         usados.add(textos.reserva_livre(usados).lower())
-    assert len(usados) == 20
+    assert len(usados) == 30
     # a mesma frase o vídeo inteiro: um corte fica com ela, o outro não repete
     cortes, _ = _plano([["Ficou muito bom esse bolo de chocolate!"] * 12] * 2)
     ganchos = [c["titulo_gancho"] for c in cortes]
@@ -318,26 +401,109 @@ def test_descricao_da_edicao_sem_cumprimento_pela_metade(fala, esperado):
 GANCHO_INTEIRO = {
     "Agora eu vou falar com vocês sobre remédio, que muita gente tem medo.": "Agora eu vou falar com vocês sobre remédio",
     "No meu primeiro ano de empresa eu faturei 2 milhões de reais.": "Eu faturei 2 milhões de reais",
-    "Eu comprei essa casa por cento e oitenta e cinco mil reais em dois mil e dezenove.": "Eu comprei essa casa",
-    "Na final eu peguei um cara que era 10 quilos mais pesado.": "Na final eu peguei um cara",
+    "Eu comprei essa casa por cento e oitenta e cinco mil reais em dois mil e dezenove.": "Eu comprei essa casa…",
+    "Na final eu peguei um cara que era 10 quilos mais pesado.": "Na final eu peguei um cara…",
     "Serviço de 80 reais que o cara ia pagar 600 na concessionária.": "",
     "O iPhone custa 9 mil e o Galaxy custa 8 mil e quinhentos.": "O iPhone custa 9 mil",
-    "No terceiro dia a corrente quebrou no meio do nada mesmo.": "No terceiro dia a corrente quebrou",
-    "Hoje chegou um cachorro que engoliu uma meia inteira de lã!": "Hoje chegou um cachorro",
+    "No terceiro dia a corrente quebrou no meio do nada mesmo.": "No terceiro dia a corrente quebrou…",
+    "Hoje chegou um cachorro que engoliu uma meia inteira de lã!": "Hoje chegou um cachorro…",
     "Eu nunca soube o nome dela, mas eu nunca esqueci o que ela fez.": "Eu nunca soube o nome dela",
-    "Hoje a gente vai conhecer a Disney de Orlando pela primeira vez!": "Hoje a gente vai conhecer a Disney",
+    "Hoje a gente vai conhecer a Disney de Orlando pela primeira vez!": "Hoje a gente vai conhecer a Disney…",
     "Quanto tempo você acha que leva pra aprender inglês sozinho em casa?": "",
     "O problema é que eu não sabia que tinha que declarar o imposto.": "",
     "Me fala nos comentários a sua cena favorita!": "",
     "Agora eu vou falar com vocês sobre uma coisa que me incomoda muito nessa cidade.": "",
     "O meu vizinho chama.": "", "Olha isso, olha isso, olha isso!": "", "Meu Deus do céu, gente!": "",
-    "Meu Deus do céu, que bolo lindo!": "Meu Deus do céu, que bolo lindo!"}
+    "Meu Deus do céu, que bolo lindo!": "Meu Deus do céu, que bolo lindo!",
+    # cortada no meio: as reticências dizem que continua, e nunca depois de "que isso", "naquela", "todo mundo", "parecia"
+    "Olha esse brilho, não é possível que isso custou 12 reais!": "Olha esse brilho, não é possível…",
+    "Imagina se eu tivesse parado naquela semana em que deu tudo errado?": "Imagina se eu tivesse parado…",
+    "Agora vem a parte que quase todo mundo erra na hora de assar.": "Agora vem a parte…",
+    "Foi dizer não para um contrato que parecia perfeito no papel.": "Foi dizer não para um contrato…",
+    "Você sabia que abrir o forno faz o bolo murchar na hora?": "Você sabia que abrir o forno…",
+    "Ninguém contou para o noivo que o bolo tinha caído no caminho.": "Ninguém contou para o noivo…",
+    "Aquela foi a primeira vez que a minha mãe viu neve de perto.": "Aquela foi a primeira vez…",
+    "Depois que eu parei de tomar refrigerante a minha pele mudou.": "Depois que eu parei de tomar refrigerante…",
+    "A diferença entre o pincel barato e o caro aparece só no acabamento.": "A diferença entre o pincel barato…",
+    "Eu jurava que essa porta abria para fora e empurrei com toda força.": "Eu jurava que essa porta abria para fora",
+    "Fechamento do dia: pernas doendo e coração cheio de novo, gente.": "",
+    "Ninguém acreditava que aquele cachorro velhinho ia ganhar uma família.": "",
+    # a ideia fechou antes do corte: sem reticências
+    "Meu tio levantou, jogou o prato na parede e foi embora.": "Meu tio levantou, jogou o prato na parede",
+    "A costureira cobrou trinta reais e deixou o vestido parecendo novo.": "A costureira cobrou trinta reais",
+    "Muita gente reprova porque fica nervosa e acelera demais.": "Muita gente reprova porque fica nervosa"}
 
 
 @pytest.mark.parametrize("fala,gancho", GANCHO_INTEIRO.items())
 def test_gancho_nao_fica_pela_metade(fala, gancho):
     fr = {"texto": fala, "gps": False, "pos": 0.0, "neg": 0.0}
     assert textos._fortes_neutro({"frases": [fr]}) == ([gancho] if gancho else [])
+
+
+def _frases_variadas() -> list:
+    """Todas as falas inventadas dos testes, e cada uma sem as primeiras palavras (começos e tamanhos diferentes)."""
+    base = [f for t in roteiros_neutros.FALAS.values() for v in t for f in v] + list(GANCHO_INTEIRO) + list(ABERTURAS_DESC) + FALA_DE_GENTE
+    return [" ".join(f.split()[k:]) for f in base for k in range(0, 4) if len(f.split()) > k + 3]
+
+
+@pytest.mark.parametrize("limite", [30, textos.LIMITE, textos.LIMITE_TITULO_EDICAO])
+def test_frase_cortada_acaba_em_reticencias_e_cabe_no_limite(limite):
+    """O corte no meio da ideia é o único que leva "…", e elas contam no tamanho (o gancho é a letra grande do vídeo)."""
+    vistas = {"cortada": 0, "parte": 0, "inteira": 0}
+    for f in _frases_variadas():
+        g, situacao = textos._recortar(f, limite)
+        if situacao == "quebrada":
+            continue
+        vistas[situacao] += 1
+        assert g.endswith("…") is (situacao == "cortada") and "……" not in g and ".…" not in g, (f, g)
+        assert len(g) <= (limite if situacao == "cortada" else limite + 4), (f, g)
+        if situacao == "cortada":
+            ps = [textos._so_palavra(w) for w in g.split()]
+            assert ps[-1] not in {"naquela", "naquele", "parecia", "que", "de", "e", "a", "o"} and ps[-2:] not in (
+                ["que", "isso"], ["todo", "mundo"]), (f, g)
+            ultima = max((k for k, p in enumerate(ps) if p == "que"), default=None)
+            assert ultima is None or textos._verbos(ps[ultima + 1:]) or "olha" in ps, (f, g)
+    assert min(vistas.values()) > 10, vistas
+
+
+def test_reticencias_ficam_no_gancho_e_nao_no_capitulo():
+    fala = "Hoje a gente vai arrumar o quarto do bebê que chega em março."
+    assert _gerar(fala)["gancho"].endswith("…")
+    assert "…" not in heuristica.nome_de_capitulo([fala]) and textos.limpar(fala, neutro=True)[-1] != "…"
+    # a fala que já veio com reticências do Whisper não ganha outras
+    assert textos._recortar("Eu fui lá na loja e...")[0] == "Eu fui lá na loja…"
+
+
+# ---- "né?", "tá?", "entendeu?" no fim: a frase é afirmação, e o "?" era da muleta
+FIM_COM_MULETA = {
+    "Rende doze pedaços e custa menos de dez reais, tá?": "Rende doze pedaços e custa menos de dez reais.",
+    "É uma receita da minha avó, né?": "É uma receita da minha avó.",
+    "Ele nunca me pagou os 500 reais, entendeu?": "Ele nunca me pagou os 500 reais.",
+    "Ficou muito bom esse bolo, né gente?": "Ficou muito bom esse bolo.",
+    "A massa não pode ficar mole, certo, pessoal?": "A massa não pode ficar mole.",
+    "Você acha que ficou bom?": "Você acha que ficou bom?", "Quanto você acha que eu gastei?": "Quanto você acha que eu gastei?",
+    "Será que ficou bom, né?": "Será que ficou bom?", "Vai dar certo?": "Vai dar certo?",
+    "Será que deu certo?": "Será que deu certo?", "O forno está ligado?": "O forno está ligado?"}
+
+
+@pytest.mark.parametrize("fala,esperado", FIM_COM_MULETA.items())
+def test_muleta_no_fim_nao_vira_pergunta(fala, esperado):
+    assert textos.frase_dita(fala) == esperado
+
+
+# ---- cumprimento com enfeite sai inteiro; sem a vírgula, o assunto fica
+CUMPRIMENTO_LONGO = {
+    "Oi, minha gente bonita, hoje eu vou fazer um bolo de fubá.": "Hoje eu vou fazer um bolo de fubá.",
+    "Bom dia meninas lindas do meu coração, hoje tem novidade.": "Hoje tem novidade.",
+    "Fala galera que curte carro, hoje tem Fusca.": "Hoje tem Fusca.",
+    "Fala galera hoje eu comprei um carro, olha que lindo.": "Hoje eu comprei um carro, olha que lindo.",
+    "E aí galera eu gastei tudo na feira, e valeu a pena.": "Eu gastei tudo na feira, e valeu a pena.",
+    "Fala sério, que absurdo essa fila.": "Fala sério, que absurdo essa fila."}
+
+
+@pytest.mark.parametrize("fala,esperado", CUMPRIMENTO_LONGO.items())
+def test_cumprimento_comprido_sai_sem_levar_o_assunto(fala, esperado):
+    assert textos.frase_dita(fala) == esperado
 
 
 def test_frase_que_cabe_inteira_ganha_da_cortada_e_nao_repete():
@@ -412,7 +578,8 @@ def test_nenhuma_expressao_explode_com_20_mil_letras():
     casos = ["hoje eu fui no mercado " * 900, "a " * 10000, "Ana " * 5000, "O Fulano " * 2300, "1 " * 10000, "né, " * 5000,
              "tá? " * 5000, "bom dia, " * 2300, "zero " * 4000, "não vou " * 2500, "que o cara " * 2000, "a.b" * 6600,
              "vou falar com você sobre " * 850, "receita de " * 1900, "moro na rua " * 1700, "HOJE EU FUI " * 1700,
-             "Em 300 metros, vire à direita na " + "a " * 9900]
+             "Em 300 metros, vire à direita na " + "a " * 9900, "com Alana " * 2000, "fui pra Ana " * 1700, "São Paulo " * 2000,
+             "bom dia meninas " + "a " * 9900, "que isso custou " * 1300, "faz o bolo " * 1900 + "murchar"]
     cfg = _cfg()
     for t in casos:
         ini = time.process_time()
@@ -423,3 +590,10 @@ def test_nenhuma_expressao_explode_com_20_mil_letras():
         heuristica.GPS_NEUTRO.match(t)
         heuristica.nome_de_capitulo([t])
         assert time.process_time() - ini < 3.0, t[:30]
+
+
+def test_pergunta_de_verdade_continua_pergunta_sem_a_muleta():
+    from cortes_app import textos
+    for f, certo in (("Quem fez isso, né gente?", "Quem fez isso?"), ("Por que ele fez isso, né?", "Por que ele fez isso?"),
+                     ("Qual é o segredo, tá ligado?", "Qual é o segredo?"), ("Custa menos de dez reais, tá?", "Custa menos de dez reais.")):
+        assert textos._sem_muleta_no_fim(f) == certo

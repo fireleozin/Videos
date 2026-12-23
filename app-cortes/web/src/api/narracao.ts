@@ -2,8 +2,8 @@
 // ("Narração e tipo do vídeo"). No modo de demonstração (?mock=1) responde com dados de exemplo.
 import { MOCK, pedir } from './client'
 
-/** conversa e vlog usam o áudio do próprio vídeo; os outros três, a narração por cima */
-export type TipoVideo = 'conversa' | 'vlog' | 'montado' | 'bruto' | 'hibrido'
+/** conversa, vlog e juntar usam o áudio do próprio vídeo; os outros três, a narração por cima */
+export type TipoVideo = 'conversa' | 'vlog' | 'juntar' | 'montado' | 'bruto' | 'hibrido'
 export const TIPOS_NARRACAO: TipoVideo[] = ['montado', 'bruto', 'hibrido']
 
 export interface SugestaoTipo {
@@ -112,6 +112,7 @@ export interface MudancaNarracao {
 export const NOMES_TIPO: Record<TipoVideo, string> = {
   conversa: 'Conversa',
   vlog: 'Vlog (fala + cenas curtas)',
+  juntar: 'Só juntar os vídeos',
   montado: 'Vídeo já montado (só narração e legenda)',
   bruto: 'Gravação bruta + narração',
   hibrido: 'Misto (fala na câmera + narração nos vãos)',
@@ -120,6 +121,7 @@ export const NOMES_TIPO: Record<TipoVideo, string> = {
 export const TEXTO_TIPO: Record<TipoVideo, string> = {
   conversa: 'Só as falas, sem as pausas. Para conversa, desabafo e quem fala para a câmera.',
   vlog: 'As falas e, entre elas, cenas curtas sem fala (2 a 4 s) com imagem boa. Imagem parada, escura ou repetida fica de fora.',
+  juntar: 'Todos os vídeos inteiros, um depois do outro, na ordem da lista e com o som deles. Nada é cortado.',
   montado: 'O vídeo já vem editado. Nada é cortado: o app só encaixa a narração nas cenas (acelera ou desacelera um pouco) e põe a legenda.',
   bruto: 'Gravação crua. Para cada frase da narração, o app escolhe o pedaço da gravação na ordem certa, pulando imagem ruim.',
   hibrido: 'Você fala na câmera e narra por cima nos vãos. Sua fala na câmera fica inteira e a narração entra só onde não tem fala.',

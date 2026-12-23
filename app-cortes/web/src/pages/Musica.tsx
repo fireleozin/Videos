@@ -1,10 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Download, ExternalLink, FolderOpen, Library, Music2, Search, ShieldCheck, Trash2, Youtube } from 'lucide-react'
 import { apiMusica, esquecerBiblioteca, mmssMusica, rotuloBpm } from '../api/musica'
 import type { Faixa, ResultadoBusca } from '../api/musica'
 import { Abas, Aviso, Barra, Botao, BotaoIcone, Cartao, ErroCarregar, Esqueleto, Pagina, Selecao, Selo, Vazio, useConfirmar } from '../components/ui'
-import { AvisoRiscoMusica, BotaoTocar, SeloRisco, alternarAudio, usePararAoSair, useTocando } from '../components/Musica'
+import { AvisoRiscoMusica, BarraTocador, BotaoTocar, SeloRisco, alternarAudio, usePararAoSair, useTocando } from '../components/Musica'
 import { useToast } from '../components/Toast'
 import { useCanais } from '../lib/contexto'
 import { useTrilha } from '../components/Layout'
@@ -25,10 +25,12 @@ function Capa({ url, risco }: { url: string | null; risco?: boolean }) {
   )
 }
 
-function LinhaFaixa({ f, aoApagar }: { f: Faixa; aoApagar: () => void }) {
+function LinhaFaixa({ f, realce, aoMostrar, aoApagar }: { f: Faixa; /** veio do “Ver na biblioteca” da busca */ realce: boolean; aoMostrar: () => void; aoApagar: () => void }) {
   const ocupada = f.estado === 'baixando'
+  const linha = useRef<HTMLLIElement>(null)
+  useEffect(() => { if (realce) { linha.current?.scrollIntoView({ block: 'center' }); linha.current?.focus({ preventScroll: true }) } }, [realce])
   return (
-    <li className="flex items-center gap-3 px-4 py-3">
+    <li ref={linha} tabIndex={-1} className={cx('flex items-center gap-3 px-4 py-3 outline-none', realce && 'bg-primario-fundo')}>
       <BotaoTocar url={f.arquivo_url} rotulo={f.titulo} />
       <Capa url={f.miniatura_url} risco={f.risco} />
       <div className="min-w-0 flex-1">
@@ -46,23 +48,24 @@ function LinhaFaixa({ f, aoApagar }: { f: Faixa; aoApagar: () => void }) {
         {ocupada && <div className="mt-1.5 flex items-center gap-2"><Barra valor={f.progresso ?? 0.05} className="w-40" /><span className="text-[12px] text-texto2">Baixando…</span></div>}
         {f.estado === 'erro' && <p className="mt-1 text-[12px] leading-4 text-erro">{f.erro}</p>}
       </div>
+      <BotaoIcone icone={FolderOpen} rotulo={`Mostrar ${f.titulo} na pasta`} disabled={ocupada || !f.arquivo_url} onClick={aoMostrar} />
       <BotaoIcone icone={Trash2} rotulo={`Apagar ${f.titulo}`} disabled={ocupada} onClick={aoApagar} />
     </li>
   )
 }
 
-function Resultado({ r, podeBaixar, aoBaixar, baixando }: { r: ResultadoBusca; podeBaixar: boolean; aoBaixar: () => void; baixando: boolean }) {
+function Resultado({ r, podeBaixar, aoBaixar, aoVer, baixando }: { r: ResultadoBusca; podeBaixar: boolean; aoBaixar: () => void; aoVer: () => void; baixando: boolean }) {
   const toast = useToast()
   const tocando = useTocando()
   const [url, setUrl] = useState<string | null>(null)
   const [carregando, setCarregando] = useState(false)
   async function ouvir() {
-    if (url) { alternarAudio(url, 20); return }
+    if (url) { alternarAudio(url, 20, `20 s de ${r.titulo}`); return }
     setCarregando(true)
     try {
       const p = await apiMusica.previa(r)
       setUrl(p.url)
-      alternarAudio(p.url, p.segundos)
+      alternarAudio(p.url, p.segundos, `20 s de ${r.titulo}`)
     } catch (e) {
       toast.erro(e)
     } finally {
@@ -84,7 +87,7 @@ function Resultado({ r, podeBaixar, aoBaixar, baixando }: { r: ResultadoBusca; p
         </div>
         {bloqueio && <p className="mt-0.5 text-[12px] text-atencao">{bloqueio}</p>}
       </div>
-      {r.baixada ? <Selo cor="verde">Na biblioteca</Selo> : (
+      {r.baixada ? <Botao tam="sm" variante="suave" icone={Library} onClick={aoVer} title="Abre a música em “Minhas músicas”">Ver na biblioteca</Botao> : (
         <Botao tam="sm" icone={Download} disabled={!podeBaixar || !!bloqueio} carregando={baixando} onClick={aoBaixar}
           title={!podeBaixar ? 'Leia o aviso de risco acima e clique em “Entendi”' : 'Baixa só o áudio para a pasta de músicas do app'}>
           Baixar áudio
@@ -97,7 +100,7 @@ function Resultado({ r, podeBaixar, aoBaixar, baixando }: { r: ResultadoBusca; p
 export default function Musica() {
   const toast = useToast()
   const confirmar = useConfirmar()
-  useTrilha([{ rotulo: 'Acervo' }, { rotulo: 'Música' }])
+  useTrilha([{ rotulo: 'Extras' }, { rotulo: 'Música' }])
   usePararAoSair()
   const [q, setQ] = useSearchParams()
   const canais = useCanais()
@@ -112,6 +115,7 @@ export default function Musica() {
   const [buscando, setBuscando] = useState(false)
   const [erroBusca, setErroBusca] = useState<string | null>(null)
   const [aceitando, setAceitando] = useState(false)
+  const [realce, setRealce] = useState<string | null>(null)
   const [baixandoId, setBaixandoId] = useState<string | null>(null)
   const d = bib.dados
   const aceito = !!d?.aviso_aceito
@@ -171,6 +175,9 @@ export default function Musica() {
       toast.erro(e)
     }
   }
+  async function mostrar(f: Faixa) {
+    try { await apiMusica.mostrarNaPasta(f.id) } catch (e) { toast.erro(e) }
+  }
   async function abrirPasta() {
     try {
       const r = await apiMusica.abrirPasta('livres')
@@ -192,7 +199,7 @@ export default function Musica() {
       )}>
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0">
-          <Abas rotulo="Música" valor={aba} mudar={mudarAba} idBase="musica" className="mb-4" abas={[
+          <Abas rotulo="Música" valor={aba} mudar={(a) => { setRealce(null); mudarAba(a) }} idBase="musica" className="mb-4" abas={[
             { id: 'minhas', nome: `Minhas músicas${faixas.length ? ` (${faixas.length})` : ''}`, icone: Library },
             { id: 'youtube', nome: 'Buscar no YouTube', icone: Search },
             { id: 'livres', nome: 'Músicas livres', icone: ShieldCheck },
@@ -210,7 +217,7 @@ export default function Musica() {
                     <Botao icone={Search} onClick={() => mudarAba('youtube')}>Buscar no YouTube</Botao></div>} />
               ) : (
                 <Cartao className="overflow-hidden p-0">
-                  <ul className="divide-y divide-linha">{faixas.map((f) => <LinhaFaixa key={f.id} f={f} aoApagar={() => apagar(f)} />)}</ul>
+                  <ul className="divide-y divide-linha">{faixas.map((f) => <LinhaFaixa key={f.id} f={f} realce={realce === f.id} aoMostrar={() => mostrar(f)} aoApagar={() => apagar(f)} />)}</ul>
                 </Cartao>
               )}
               {nYt > 0 && <p className="mt-2 flex items-center gap-1.5 text-[12px] text-texto3"><SeloRisco curto />= baixada do YouTube: pode dar strike ou tirar o som do vídeo.</p>}
@@ -234,7 +241,7 @@ export default function Musica() {
               {resultados && resultados.length > 0 && (
                 <Cartao className="overflow-hidden p-0">
                   <ul className="divide-y divide-linha">
-                    {resultados.map((r) => <Resultado key={r.video_id} r={r} podeBaixar={aceito} baixando={baixandoId === r.video_id} aoBaixar={() => baixar(r)} />)}
+                    {resultados.map((r) => <Resultado key={r.video_id} r={r} podeBaixar={aceito} baixando={baixandoId === r.video_id} aoVer={() => { setRealce(`yt_${r.video_id}`); mudarAba('minhas') }} aoBaixar={() => baixar(r)} />)}
                   </ul>
                 </Cartao>
               )}
@@ -291,6 +298,7 @@ export default function Musica() {
           </Cartao>
         </aside>
       </div>
+      <BarraTocador />
     </Pagina>
   )
 }

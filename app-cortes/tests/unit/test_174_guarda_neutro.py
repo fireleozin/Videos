@@ -278,7 +278,8 @@ NAO_PODE_ESCREVER = [
     "O meu CPF é um dois três", "Que merda é essa!", "O cara ganhava 2 mil de salário!"]
 NOME_DE_GENTE = [
     "A Fulaneide mora aqui do lado!", "Fernanda mora aqui do lado!", "O meu primo Wanderlei caiu da cadeira!",
-    "Dona Cida trouxe um bolo pra gente!", "O João chegou atrasado!", "Seu Ariovaldo consertou o portão!"]
+    "Dona Cida trouxe um bolo pra gente!", "O João chegou atrasado!", "Seu Ariovaldo consertou o portão!",
+    "Paulo gastou tudo em aposta!", "Eu briguei com Alana na frente de todo mundo!", "Eu nunca mais empresto nada pra Alícia!"]
 
 
 def test_frase_publica_barra_dado_e_nome_sem_perder_lugar_nem_marca():

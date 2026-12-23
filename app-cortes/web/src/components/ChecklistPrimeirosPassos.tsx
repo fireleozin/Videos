@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { ArrowRight, Check, SkipForward } from 'lucide-react'
+import { ArrowRight, Check, CircleDashed, SkipForward } from 'lucide-react'
 import { cx } from '../lib/formato'
 import { gravarGuardado, useGuardado } from '../lib/guardado'
 import { BotaoFecharAjuda } from './Dica'
@@ -17,6 +17,8 @@ export interface PassoInicial {
   pulavel?: boolean
   /** linha curta embaixo do título */
   dica?: string
+  /** 1.7.4: passo já feito, mas com algo opcional em falta (ex.: "o @ e a foto do canal") */
+  opcional?: string
 }
 
 // 1.6.2: chave nova (o quadro mudou). Quem fechou o antigo só deixa de ver se já gerou vídeos (experiente).
@@ -95,6 +97,12 @@ export function ChecklistPrimeirosPassos({ passos: todos, experiente = false }: 
                 <span>Feito: {feitosDeVerdade.map((p) => minusc(p.titulo)).join(' · ')}</span>
               </p>
             )}
+            {feitosDeVerdade.filter((p) => p.opcional && p.para).map((p) => (
+              <p key={p.id} className="flex items-start gap-1.5">
+                <CircleDashed className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+                <span>Falta {p.opcional} (opcional). <Link to={p.para!} className="text-primario-claro hover:underline">Completar</Link></span>
+              </p>
+            ))}
             {soPulados.length > 0 && (
               <p className="flex items-start gap-1.5">
                 <SkipForward className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />

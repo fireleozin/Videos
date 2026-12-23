@@ -81,3 +81,11 @@ pergunta e só instala no C: com confirmação.)
   do app ajuda; um microfone de lapela barato melhoraria muito).
 - **Referências são POR CANAL:** as do Danilo nunca podem influenciar cortes de outros criadores (ex.: Alanzoka).
   O app tem "canais", cada um com regras e referências próprias.
+
+## Fila combinada com a usuária (23/12)
+- **1.7.9:** qualidades reais do link em Baixar mídia, áudio em MP3/M4A/WAV, Facebook.
+- **Depois, uma por versão:** aba **Biblioteca** (tudo que foi baixado ou criado: vídeos, áudios, músicas, memes, efeitos e
+  vozes clonadas; ouvir, ver o tamanho, mostrar na pasta e excluir); **modo claro/escuro** com botão ao lado do sino;
+  **"Conecte suas contas"** nos Primeiros passos (YouTube/Instagram e Claude, opcional, com pular).
+- **Atualização maior: aba Tutoriais.** Item no menu da esquerda logo acima da linha do disco e do "Liberar espaço",
+  ensinando os usuários a usar a maioria das funções do app.

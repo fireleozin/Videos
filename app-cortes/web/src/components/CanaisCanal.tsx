@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useImperativeHandle, useState } from 'react'
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { BookMarked, Download, Pencil, Plus, Star, Trash2, X } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, MOCK } from '../api/client'
@@ -28,7 +28,12 @@ export function ListaDeCanais({ aoMudar, aoCriar }: { aoMudar?: () => void; aoCr
     const nome = nomeEdit.trim()
     if (!nome || nome === c.nome) { setEditando(null); return }
     setOcupado(c.id)
-    try { await api.editarCanal(c.id, { nome }); toast.ok(`Canal renomeado para “${nome}”.`); setEditando(null); recarregar() } catch (e) { toast.erro(e) } finally { setOcupado(null) }
+    try {
+      const novo = await api.editarCanal(c.id, { nome })
+      // 1.7.4: o nome no vídeo e a marca d'água iguais ao nome antigo mudam junto
+      const junto = novo.identidade?.nome !== c.identidade?.nome
+      canalSalvo(canais, novo); toast.ok(`Canal renomeado para “${nome}”.${junto ? ' O nome no vídeo mudou junto.' : ''}`); setEditando(null); aoMudar?.()
+    } catch (e) { toast.erro(e) } finally { setOcupado(null) }
   }
   async function tornarPadrao(c: Canal) {
     setOcupado(c.id)
@@ -197,6 +202,19 @@ export const IdentidadeDoCanal = forwardRef<ControleSalvar, { canal: string; nom
     const [v, setV] = useState<IdentidadeCanal | null>(null)
     useEffect(() => { setV(null) }, [canal])
     useEffect(() => { if (c && v === null) setV(original) }, [c, v]) // eslint-disable-line react-hooks/exhaustive-deps
+    // 1.7.4: renomear o canal ali em cima muda o nome no vídeo e a marca d'água: o campo que a pessoa não mexeu acompanha
+    // (senão mostrava o nome velho e "Salvar" gravava o velho de volta)
+    const antes = useRef({ canal, original })
+    const salvo = JSON.stringify(original)
+    useEffect(() => {
+      const de = antes.current
+      antes.current = { canal, original }
+      if (de.canal !== canal) return
+      setV((x) => x && Object.fromEntries(Object.entries(original).map(([k, novo]) => {
+        const campo = k as keyof IdentidadeCanal
+        return [k, x[campo] === de.original[campo] ? novo : x[campo]]
+      })) as unknown as IdentidadeCanal)
+    }, [salvo, canal]) // eslint-disable-line react-hooks/exhaustive-deps
     const mudou = !!v && JSON.stringify(v) !== JSON.stringify(original)
     useEffect(() => { aoMudar(mudou) }, [mudou]) // eslint-disable-line react-hooks/exhaustive-deps
     useImperativeHandle(ref, () => ({

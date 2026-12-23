@@ -209,6 +209,8 @@ def _extras_162() -> list:
     try:
         from . import fila, leve, placa_video
         t = placa_video.ultimo_teste()
+        from . import servidor   # noqa: PLC0415
+        out.append(f"Ícone perto do relógio: {servidor.BANDEJA['situacao'] or 'sem informação'}")
         out.append(f"Modo PC leve: {'ligado' if leve.ligado() else 'desligado'} · placa no detector: "
                    f"{'ligada' if placa_video.ligado() else 'desligada'} · componente DirectML: "
                    f"{placa_video.instalado() or 'não instalado'}")

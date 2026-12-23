@@ -9,6 +9,7 @@ Atalho da Área de Trabalho / Menu Iniciar:  <RAIZ>\\venv\\Scripts\\pythonw.exe 
 - Fechar a janela fecha o app (a página manda um sinal a cada 20 s). Se houver vídeo sendo processado, o app
   avisa e só fecha quando terminar.
 """
+import itertools
 import os
 import sys
 import threading
@@ -20,7 +21,9 @@ RAIZ = APP.parent
 PORTA = 8765
 SEM_SINAL_S = 600            # sem sinal da página por 10 min (aba dormindo, janela fechada sem aviso): fecha
 IDADE_MIN_PRESO_S = 150     # 1.6.2: só um Estúdio aberto há mais tempo que isso pode ser tratado como preso
-SEM_SINAL_FECHOU_S = 20      # a página avisou que fechou (pagehide): fecha em ~20 s se ela não voltar
+# a página avisou que fechou (pagehide): fecha se ela não voltar. 1.7.7: mais que os 20 s entre dois sinais da página; com 20 exatos,
+# fechar uma de duas janelas podia desligar o app com a outra aberta
+SEM_SINAL_FECHOU_S = 30
 
 
 def preparar_ambiente() -> None:
@@ -451,6 +454,24 @@ def _trocar_nome_antigo(silencioso: bool = False) -> None:
         print(f"[nome novo] .bat: {e}", flush=True)
 
 
+def _abrir_e_fechar_antigas(url: str, servidor) -> None:
+    """1.7.7: depois de atualizar ficavam duas janelas, a de antes e a nova. O aviso de "fechei" da antiga não pode desligar o app."""
+    from cortes_app import janela
+    n = janela.trocar_janela(url)
+    if n:
+        print(f"fechei {n} janela(s) de antes", flush=True)
+        for _ in range(3):
+            time.sleep(2)
+            servidor.marcar_sinal()
+
+
+def _fechar_janela_se_pedido(servidor) -> None:
+    """1.8.0: só quando a PESSOA mandou fechar (menu ou ícone). Na atualização o app também encerra, mas a janela fica, mostrando o andamento."""
+    if servidor.fechar_janela:
+        from cortes_app import janela
+        janela.fechar_todas()
+
+
 def main() -> None:
     global _SILENCIOSO
     _SILENCIOSO = bool(os.environ.pop("CORTES_ATUALIZANDO", None))
@@ -494,7 +515,7 @@ def main() -> None:
     url = f"http://127.0.0.1:{PORTA}"
     _gravar_pid("pronto")                                               # quem abrir depois sabe que este subiu
     _SILENCIOSO = False                                                # subiu: daqui em diante as perguntas valem
-    servidor.abrir_janela(url)
+    threading.Thread(target=_abrir_e_fechar_antigas, args=(url, servidor), name="janela", daemon=True).start()
 
     icone = None
     encerrando = threading.Event()
@@ -507,6 +528,7 @@ def main() -> None:
         if not trava_fim.acquire(blocking=False):
             return
         try:
+            _fechar_janela_se_pedido(servidor)
             srv.should_exit = True
             fio.join(timeout=15)
             print("Destaq fechado.", flush=True)
@@ -528,11 +550,13 @@ def main() -> None:
                          "Downloads param; o que já estava sendo analisado ou gerado termina sozinho em segundo "
                          "plano.", pergunta=True):
                 return
+        if perguntar:                      # "Sair" do ícone perto do relógio
+            servidor.fechar_janela = True
         encerrando.set()
         srv.should_exit = True
         t = threading.Thread(target=finalizar, name="finalizar", daemon=True)   # sai mesmo se a bandeja travar
+        t.start()                                                      # antes de entrar na lista: quem espera usa join
         fios_fim.append(t)
-        t.start()
         if icone is not None:
             try:
                 icone.stop()
@@ -573,22 +597,24 @@ def main() -> None:
 
     threading.Thread(target=vigiar, name="vigia", daemon=True).start()
 
-    try:
-        import pystray
-        from PIL import Image
-        imagem = Image.open(Path(__file__).with_name("recursos") / "destaq.png")
-        menu = pystray.Menu(
-            pystray.MenuItem("Abrir o Destaq", lambda *_: servidor.abrir_janela(url), default=True),
-            pystray.MenuItem("Verificar atualizações", lambda *_: servidor.abrir_janela(url + "/configuracoes#atualizacoes")),
-            pystray.Menu.SEPARATOR,
-            pystray.MenuItem("Sair", sair),
-        )
-        icone = pystray.Icon("EstudioDeCortes", imagem, "Destaq", menu)   # o 1º nome é interno
-        icone.run()                                                    # bloqueia até "Sair"
-    except Exception as e:                                             # sem bandeja: espera o servidor terminar
-        print(f"sem ícone na bandeja ({e})", flush=True)
-        while fio.is_alive() and not encerrando.is_set():
-            time.sleep(1)
+    def criou(ic) -> None:
+        nonlocal icone
+        icone = ic
+
+    from . import bandeja
+    # 1.7.6: logo depois de ligar o PC (ou com a barra de tarefas reiniciando) o Windows recusa o ícone: tenta de novo
+    for espera in itertools.chain((3, 10, 30), itertools.repeat(60)):
+        try:
+            bandeja.rodar(abrir=lambda: servidor.abrir_janela(url), sair=sair, ao_criar=criou,
+                          atualizacoes=lambda: servidor.abrir_janela(url + "/configuracoes#atualizacoes"),
+                          ao_aparecer=lambda: servidor.BANDEJA.update(situacao="aparece perto do relógio"))
+            break                                                      # só volta depois do "Sair"
+        except Exception as e:
+            servidor.BANDEJA["situacao"] = f"não apareceu: {type(e).__name__}: {e}"
+            print(f"sem ícone na bandeja ({type(e).__name__}: {e})", flush=True)
+            icone = None
+            if encerrando.wait(espera) or not fio.is_alive():
+                break
     for t in fios_fim:                 # o "sair" já começou a fechar: espera ele (que termina com os._exit)
         t.join()
     finalizar()

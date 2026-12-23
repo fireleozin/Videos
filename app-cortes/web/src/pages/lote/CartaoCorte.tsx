@@ -233,6 +233,7 @@ export const CartaoCorte = memo(function CartaoCorte({
   const [todosAvisos, setTodosAvisos] = useState(false)
   const resumoEd = resumoEditor(c, placas)
   const [detalhes, setDetalhes] = useState(false)
+  const [descAberta, setDescAberta] = useState(false)
   const [trocando, setTrocando] = useState(false)
   const [posMenu, setPosMenu] = useState<{ left: number; top?: number; bottom?: number } | null>(null)
   useEffect(() => {
@@ -484,11 +485,17 @@ export const CartaoCorte = memo(function CartaoCorte({
 
           {/* descrição e horário */}
           <div className="mt-2.5 grid grid-cols-[minmax(0,1fr)_144px] gap-2.5" onClick={parar}>
-            <div>
+            {!descAberta ? (
+              <button type="button" aria-expanded={false} onClick={() => setDescAberta(true)} title="Ver e mudar a descrição do post" className="group/desc min-w-0 rounded-lg text-left">
+                <span className="rotulo mb-1 block">Descrição do post <span className="font-normal text-texto3 group-hover/desc:text-texto">· mudar</span></span>
+                <span className="line-clamp-2 text-[13px] leading-5 text-texto2">{c.descricao || 'Sem descrição ainda'}</span>
+              </button>
+            ) : <div>
               <label className="rotulo mb-1" htmlFor={`desc-${c.id}`}>Descrição do post</label>
-              <textarea id={`desc-${c.id}`} rows={3} value={c.descricao} placeholder="Escreva a descrição do post" onChange={(e) => { const v = e.target.value; mudar((x) => { x.descricao = v }) }}
+              <button type="button" onClick={() => setDescAberta(false)} className="float-right rounded px-1 text-[12px] text-texto3 hover:text-texto">recolher</button>
+              <textarea id={`desc-${c.id}`} autoFocus onFocus={(e) => e.target.setSelectionRange(e.target.value.length, e.target.value.length)} rows={3} value={c.descricao} placeholder="Escreva a descrição do post" onChange={(e) => { const v = e.target.value; mudar((x) => { x.descricao = v }) }}
                 className="campo min-h-[76px] max-h-[136px] resize-y py-1.5 text-[13px] leading-5 [field-sizing:content]" />
-            </div>
+            </div>}
             <div>
               <label className="rotulo mb-1" htmlFor={`hor-${c.id}`}>Horário</label>
               <Selecao id={`hor-${c.id}`} value={c.horario ?? ''} onChange={(e) => mudar((x) => { x.horario = e.target.value })}>

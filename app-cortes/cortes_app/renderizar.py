@@ -439,6 +439,8 @@ def _grafo(trechos: list, ow: int, oh: int, fps: int, zoom: bool, n_pedaco: int,
                            + (f",asplit={n_sp}" if n_sp > 1 else "") + "".join(f"[la{i}_{j}]" for j in range(k))
                            + (f"[la{i}_rt]" if tom else ""))
         frases = t.get("frases")
+        # 1.7.4: o som de cada pedaço dura exatamente os quadros dele. Em milésimos sobrava até 0,5 ms por emenda, o concat somava, e
+        # depois de centenas de cortes a voz vinha atrasada e o fim do palavrão escapava do bipe
         for j, (x, y, aberto, seca, papel, parado) in enumerate(pedacos):
             dur = y - x
             # o zoom do corte seco só muda no começo de uma frase (no meio dela, o enquadramento continua)
@@ -488,33 +490,33 @@ def _grafo(trechos: list, ow: int, oh: int, fps: int, zoom: bool, n_pedaco: int,
             if inf.tem_audio:
                 fade_in = f",afade=t=in:st=0:d={FADE_PEDACO}" if seca and papel != "cabeca" else ""
                 fim_seco = (j + 1 >= k or pedacos[j + 1][3]) and papel != "cauda"
-                fade_out = f",afade=t=out:st={max(dur - FADE_PEDACO, 0):.3f}:d={FADE_PEDACO}" if fim_seco else ""
+                fade_out = f",afade=t=out:st={max(dur - FADE_PEDACO, 0):.6f}:d={FADE_PEDACO}" if fim_seco else ""
                 if congela:
                     # som ambiente do próprio trecho (uma pausa sem fala que o corte de pausas tirou) em laço por
                     # baixo da imagem parada, sumindo em 0,2 s: sem "silêncio digital" seco. Nunca a fala seguinte.
                     tom = t.get("tom_ambiente")
-                    filtros.append(f"[la{i}_{j}]atrim=start={x:.3f}:end={y:.3f},asetpts=PTS-STARTPTS"
+                    filtros.append(f"[la{i}_{j}]atrim=start={x:.6f}:end={y:.6f},asetpts=PTS-STARTPTS"
                                    f"{fade_in}[pa{i}_{j}x]")
                     fd = min(0.2, congela / 2)
                     if tom:
                         n_am = max(int((tom[1] - tom[0]) * 48000), 480)
                         ganho = f"volume={tom[2]:.1f}dB," if len(tom) > 2 and abs(tom[2]) >= 0.5 else ""
                         filtros.append(f"[la{i}_rt]atrim=start={tom[0]:.3f}:end={tom[1]:.3f},asetpts=PTS-STARTPTS,"
-                                       f"{ganho}aloop=loop=-1:size={n_am},atrim=duration={congela:.3f},asetpts=N/SR/TB,"
+                                       f"{ganho}aloop=loop=-1:size={n_am},atrim=duration={congela:.6f},asetpts=N/SR/TB,"
                                        f"afade=t=in:st=0:d=0.02,afade=t=out:st={max(congela - fd, 0):.3f}:d={fd:.3f}"
                                        f"[rt{i}_{j}]")
                     else:              # sem pausa no trecho para copiar: um ruído marrom bem baixo
-                        filtros.append(f"anoisesrc=color=brown:amplitude=0.006:r=48000:d={congela:.3f},"
+                        filtros.append(f"anoisesrc=color=brown:amplitude=0.006:r=48000:d={congela:.6f},"
                                        f"aformat=channel_layouts=stereo,afade=t=out:st={max(congela - fd, 0):.3f}:"
                                        f"d={fd:.3f}[rt{i}_{j}]")
                     filtros.append(f"[pa{i}_{j}x][rt{i}_{j}]concat=n=2:v=0:a=1[pa{i}_{j}]")
                     if tom:
                         tom_usado = True
                 else:
-                    filtros.append(f"[la{i}_{j}]atrim=start={x:.3f}:end={y:.3f},asetpts=PTS-STARTPTS"
+                    filtros.append(f"[la{i}_{j}]atrim=start={x:.6f}:end={y:.6f},asetpts=PTS-STARTPTS"
                                    f"{fade_in}{fade_out}[pa{i}_{j}]")
             else:
-                filtros.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={dur + (congela or 0):.3f}[pa{i}_{j}]")
+                filtros.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={dur + (congela or 0):.6f}[pa{i}_{j}]")
             if papel == "cauda":
                 pendente = (f"[pv{i}_{j}]", f"[pa{i}_{j}]")
             elif papel == "cabeca" and pendente:
@@ -1357,6 +1359,12 @@ def _mascarar_palavrao(palavra: str, cfg: dict) -> str:
     return legendas.censurar(str(palavra), {**(config.PADRAO.get("censura") or {}), **PALAVROES_EXTRA, **censura})
 
 
+def _so_juntar(corte: dict) -> bool:
+    """1.7.7: edição do tipo "Só juntar os vídeos": sai como foi filmado (sem zoom, pop-up, transição, som de efeito nem corte de imagem
+    escura). Placa, rosto, dado pessoal e palavrão seguem as opções do canal."""
+    return corte.get("tipo_video") == "juntar"
+
+
 def _plano_v2(corte: dict) -> bool:
     """Corte de plano versão 2 (1.4.0): a seleção já decidiu o que esconder (campo "ocultar"); a detecção antiga de
     dado pessoal (privacidade.trechos_sensiveis) fica só para os lotes antigos. Sem isso, o "Tirar bipe" da tela não
@@ -2166,7 +2174,11 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     por_bloco = TRECHOS_POR_BLOCO_SEGURO if seguro else TRECHOS_POR_BLOCO
     t_comeco = time.monotonic()
     editor_render.novo_render()      # avisos do editor desta tentativa (vão para o relatório do vídeo)
-    if _plano_v2(corte):             # corte à mão / trechos mexidos: o bipe de palavrão do canal vale igual
+    juntar = _so_juntar(corte)
+    if juntar:
+        cfg = dict(cfg, transicao_capitulos=False, jcut_edicao=False, sfx_edicao=False, sfx_cortes=False, chicote_cortes=False,
+                   musica_ritmo=False, limpar_audio=False)     # som como foi gravado: só o volume é acertado
+    if _plano_v2(corte) or juntar:   # corte à mão / trechos mexidos: o bipe de palavrão do canal vale igual
         editor_render.garantir_palavroes(corte, transcricoes, cfg)
     etapas = {}                      # tempo de cada etapa (s): vai para o relatório do render
     # _oi: índice do trecho no plano (os selos da seleção se posicionam por ele)
@@ -2211,6 +2223,9 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     tirar = corte.get("tirar_pausas", cfg.get("tirar_pausas", True))
     zoom = bool(ap["memes"].get("zoom", True)) and tirar
     memes = ap["memes"]
+    if juntar:
+        memes = dict(memes, zoom_enfase=False, punch_in=False, popup_dinheiro=False, popup_numeros=False, comentarios=False,
+                     comentarios_auto=False, auto=False, emojis=False)
     usar_enfase = bool(memes.get("zoom_enfase", True))
     amp_enfase, espaco_enfase = (0.08, 20.0) if edicao else (0.10, 5.0)
     # punch-in pela voz (cortes): 1,12 com fonte de alta resolução; 1,10 se a fonte for 1080p
@@ -2359,7 +2374,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         # relativa ao ruído do carro), sem cortar a risada no meio, sem pegar a próxima fala nem passar do arquivo.
         # Vale nos dois sentidos: alonga ou encurta o fim planejado
         fim_respiro = None
-        if i == len(trechos) - 1 and palavras_vid:
+        if i == len(trechos) - 1 and palavras_vid and not juntar:      # "Só juntar": o último vídeo também vai até o fim
             try:
                 if inf.tem_audio and vid not in energias:
                     energias[vid] = pausas.energia(src)
@@ -2375,7 +2390,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         # a última imagem fica parada mais um pouco, em silêncio, até ~0,5 s depois da palavra (a próxima fala
         # nunca entra: o som do trecho acaba antes dela)
         respiro_extra = 0.0
-        if i == len(trechos) - 1 and palavras_vid:
+        if i == len(trechos) - 1 and palavras_vid and not juntar:      # "Só juntar": o último vídeo também vai até o fim
             ws_fim = [w for w in palavras_vid if a <= float(w[0]) < b]
             if ws_fim:
                 folga_fim = b - pausas._fim_real(ws_fim[-1])
@@ -2473,6 +2488,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             except Exception:
                 lumas = []
         congelar = []
+        if juntar:
+            lumas = []                # vídeo inteiro: cena escura (noite, túnel) também fica
         pretos = rostos.escuros(lumas, d)
         escuros_ = rostos.escuros(lumas, d, minimo=0.3, criterio=lambda m, *_: m < rostos.ESCURO_MEDIA)
         vad = (pausas.fala_vad(src) if inf.tem_audio else []) if (pretos or escuros_) else []
@@ -2853,7 +2870,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     # ---------- sobreposições: emojis e selo do canal ----------
     atual = "[cv]"
     emojis_usados = []
-    if ap["memes"].get("emojis") and not corte.get("sem_emojis"):
+    if memes.get("emojis") and not corte.get("sem_emojis"):
         # emoji e pop-up de dinheiro ao mesmo tempo poluem a tela: o pop-up (informação) ganha
         fim_util = total - 0.3 if (cfg.get("usar_tela_final", True) and formato == "vertical" and not previa) else total
         lista = [(tm, nome) for tm, nome in _emojis_no_tempo(corte, info_trechos, inicios)

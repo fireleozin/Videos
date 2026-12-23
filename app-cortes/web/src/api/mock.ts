@@ -870,6 +870,7 @@ function videosDaPasta(caminho: string): VideoPasta[] {
     duracao: 45 + ((i * 53) % 280), miniatura_url: null,
     // pasta com "celular" ou "em pé" no nome: vídeos gravados com o celular em pé
     vertical: /celular|em[ _-]?p[ée]/i.test(caminho),
+    gravado_em: /Vlog do/.test(c) ? null : `2026-12-22T${String(8 + ((i * 5) % 12)).padStart(2, '0')}:1${i % 10}:00`,
   })
   if (/\.(mp4|mov|mkv|webm|m4v|avi|3gp)$/i.test(caminho)) return [item(caminho, 3)]
   // a pasta de downloads do app tem os arquivos dos downloads de exemplo (os nomes batem com Download.arquivo)
@@ -933,7 +934,7 @@ function atualizarDownloads() {
       d.eta = `${resta} s`
       if (d.progresso >= 1) {
         d.estado = 'pronto'
-        d.arquivo = `D:\\CortesApp\\dados\\downloads\\${d.id}.mp4`
+        d.arquivo = `D:\\CortesApp\\dados\\downloads\\${d.id}.${d.formato ?? 'mp4'}`
         d.velocidade = null
         d.eta = null
         const prox = downloads.find((x) => x.estado === 'na_fila')
@@ -1029,6 +1030,16 @@ const identDoNome = (nome: string): IdentidadeCanal => {
 }
 const semProvisorio = (i: IdentidadeCanal): IdentidadeCanal => ({ ...i, nome: /^seu canal$/i.test(i.nome.trim()) ? '' : i.nome,
   arroba: /^@?seucanal$/i.test(i.arroba.trim()) ? '' : i.arroba, marca_dagua: /^seu canal$/i.test(i.marca_dagua.trim()) ? '' : i.marca_dagua })
+// 1.7.4, como o motor (canais.renomear): o nome no vídeo e a marca d'água que eram o nome antigo (ou estavam vazios) mudam
+// junto; o que a pessoa escreveu fica
+function renomearMock(c: CanalMock, nome: string) {
+  const antigo = c.nome
+  c.nome = nome
+  if (nome === antigo) return
+  const i = { ...IDENT_VAZIA, ...(c.identidade ?? {}) }, limpo = semProvisorio(i), curto = (n: string) => identDoNome(n).nome
+  const novo = (k: 'nome' | 'marca_dagua') => (!limpo[k].trim() || [antigo, curto(antigo)].includes(i[k].trim()) ? curto(nome) : i[k])
+  c.identidade = { ...i, nome: novo('nome'), marca_dagua: novo('marca_dagua') }
+}
 // ?tipo_canal=podcast|motorista (com ?cenario=novo-cliente): o "Meu canal" nasce com esse tipo
 const TIPO_NOVO = ((): TipoCanal => { try { const t = new URLSearchParams(window.location.search).get('tipo_canal'); return (t === 'podcast' || t === 'motorista' ? t : 'vlog') as TipoCanal } catch { return 'vlog' as TipoCanal } })()
 const canais: CanalMock[] = NOVO_CLIENTE ? [{ id: 'meu_canal', nome: 'Meu canal', tipo: TIPO_NOVO }] : [
@@ -1228,7 +1239,7 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     if (!c) throw new ErroApi(404, 'Canal não encontrado.')
     if (metodo === 'PUT') {
       const d = corpo as { nome?: string; tipo?: TipoCanal; lote?: Partial<LoteCanal>; identidade?: Partial<IdentidadeCanal> }
-      if (d.nome !== undefined) { if (!d.nome.trim()) throw new ErroApi(400, 'Dê um nome ao canal.'); c.nome = d.nome.trim().slice(0, 60) }
+      if (d.nome !== undefined) { if (!d.nome.trim()) throw new ErroApi(400, 'Dê um nome ao canal.'); renomearMock(c, d.nome.trim().slice(0, 60)) }
       if (d.tipo) c.tipo = tipoMock(d.tipo).id
       if (d.lote) { const atual = canalUi(c).lote!; c.lote = { ...atual, ...d.lote }; c.lote.longos = Math.min(c.lote.longos ?? 0, c.lote.cortes ?? 5) }
       if (d.identidade) c.identidade = { ...IDENT_VAZIA, ...(c.identidade ?? {}), ...d.identidade }
@@ -1309,7 +1320,7 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
   }
   if ((r = m(/^\/api\/canais\/([^/]+)\/nomes_liberados$/))) {
     const lista = liberadosMock(r[1])
-    if (metodo === 'POST') { const n = String((corpo as { nome?: string })?.nome ?? '').trim().replace(/\s+/g, ' ').slice(0, 40); if (!/^[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ' -]+$/.test(n)) throw new ErroApi(400, 'Nome inválido.'); if (!lista.some((x) => x.toLowerCase() === n.toLowerCase())) lista.push(n) }
+    if (metodo === 'POST') { const n = String((corpo as { nome?: string })?.nome ?? '').trim().replace(/\s+/g, ' ').slice(0, 40); if (!/^[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ' -]+$/.test(n)) throw new ErroApi(400, 'Use só letras, sem número nem símbolo. Ex.: Marlene'); if (!lista.some((x) => x.toLowerCase() === n.toLowerCase())) lista.push(n) }
     if (metodo === 'DELETE') { const n = params.get('nome') ?? ''; nomesLiberados[r[1]] = lista.filter((x) => x.toLowerCase() !== n.toLowerCase()) }
     return { nomes: [...nomesLiberados[r[1]]] }
   }
@@ -1516,6 +1527,10 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     setTimeout(() => { sistema.claude = { ...sistema.claude, claude_code_instalado: true, claude_code_logado: true } }, 6000)
     return { ok: true }
   }
+  if (rota === '/api/escolher_videos') {
+    await espera(500)
+    return { caminhos: [596, 597, 598, 599, 600].map((n) => `D:\\Videos\\viagem\\GH010${n}.MP4`) }
+  }
   if (rota === '/api/escolher_pasta') {
     await espera(500)
     return { caminho: 'D:\\Videos\\Danilo\\gopro_sabado', videos: 6, minutos: 36 }
@@ -1568,8 +1583,14 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
   }
   if (rota === '/api/miniatura_video') return null   // sem imagens no modo de demonstração (miniatura_url é null)
   if (rota === '/api/downloads' && metodo === 'GET') return downloads.map(({ _inicio, ...d }) => (void _inicio, { ...d }))
+  if (rota === '/api/downloads/consultar') {
+    const u = (corpo as { url: string }).url
+    if (/semqualidade/.test(u)) return { titulo: null, duracao: null, opcoes: [] }
+    return { titulo: 'Vlog: um dia inteiro rodando em SP', duracao: 1325, opcoes: ([[2160, 2900], [1440, 1450], [1080, 412], [720, 214], [480, 118], [360, 71]] as const)
+      .map(([q, m]) => ({ qualidade: `${q}p`, tamanho: m * 1024 ** 2 })) }
+  }
   if (rota === '/api/downloads' && metodo === 'POST') {
-    const b = corpo as { url: string }
+    const b = corpo as { url: string; formato?: Download['formato'] }
     if (!/^https?:\/\//.test(b.url)) throw new ErroApi(422, 'Esse link não parece válido. Ele precisa começar com https://')
     const id = `d${downloads.length + 1}${Math.round(Math.random() * 999)}`
     const ocupado = downloads.some((d) => d.estado === 'baixando')
@@ -1577,6 +1598,7 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
       id, url: b.url, plataforma: detectar(b.url), titulo: 'Buscando informações do vídeo…', progresso: 0,
       velocidade: ocupado ? null : '6,2 MB/s', eta: null, estado: ocupado ? 'na_fila' : 'baixando', erro: null,
       arquivo: null, duracao: null, miniatura_url: miniatura(downloads.length + 12, false), criado: Date.now() / 1000,
+      formato: b.formato ?? 'mp4', audio: !!b.formato && b.formato !== 'mp4',
       _inicio: ocupado ? undefined : segundos() + 16.8,
     })
     return { id }

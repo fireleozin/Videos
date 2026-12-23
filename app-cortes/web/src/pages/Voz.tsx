@@ -654,7 +654,7 @@ function CartaoTarefa({ t, lotes, refazer }: { t: TarefaVoz; lotes: LoteResumo[]
 
 // ------------------------------------------------------------------ página
 export default function Voz() {
-  useTrilha([{ rotulo: 'Acervo' }, { rotulo: 'Clonar voz' }])
+  useTrilha([{ rotulo: 'Extras' }, { rotulo: 'Clonar voz' }])
   const toast = useToast()
   const confirmar = useConfirmar()
   const canais = useCanais()

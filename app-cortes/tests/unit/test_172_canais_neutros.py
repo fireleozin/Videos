@@ -182,8 +182,8 @@ def test_renomear_tipo_lote_identidade(limpo, cliente):
     j = r.json()
     assert j["nome"] == "Podcast Y" and j["tipo"] == "motorista" and j["recursos"]["motorista"] is True
     assert j["lote"]["cortes"] == 6 and j["lote"]["longos"] == 6 and j["lote"]["horarios"] == ["09:00", "18:00"]
-    # 1.7.4: canal novo nasce com o nome dele na marca d'água (desligada)
-    assert j["identidade"] == {"nome": "Y", "arroba": "@y", "marca_dagua": "Podcast X", "tela_final": True}
+    # 1.7.4: canal novo nasce com o nome dele na marca d'água (desligada), e renomear leva a marca junto
+    assert j["identidade"] == {"nome": "Y", "arroba": "@y", "marca_dagua": "Podcast Y", "tela_final": True}
     assert cliente.put(f"/api/canais/{cid}", json={"tipo": "nada"}).status_code == 400
     assert cliente.put(f"/api/canais/{cid}", json={"lote": {"horarios": ["25:00"]}}).status_code == 400
     assert cliente.put(f"/api/canais/{cid}", json={"nome": "  "}).status_code == 400

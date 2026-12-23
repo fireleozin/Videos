@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useContaMudanca } from '../lib/sairSemSalvar'
 import { Link, useSearchParams } from 'react-router-dom'
 import { AlertTriangle, CheckCircle2, ChevronDown, CircleDashed, Clock, Eye, Loader2, Lock, RotateCcw, Save, Search, Settings, ShieldAlert, Target, Trash2 } from 'lucide-react'
 import { api } from '../api/client'
@@ -49,6 +50,7 @@ function CartaoRef({ r, aoMudar, aoApagar, recarregar, semIA }:
   useEffect(() => { setGuia(r.guia) }, [r.guia])
   const rodando = analisando(r)
   const mudou = guia !== r.guia
+  useContaMudanca(!!mudou)
   const erro = r.status.etapa === 'erro' ? r.status.erro : null
   const bloqueados = r.bloqueados ?? []
 
@@ -232,7 +234,7 @@ function AvisoParciais({ refs, canal, recarregar, semIA }: { refs: Referencia[];
 }
 
 export default function Referencias() {
-  useTrilha([{ rotulo: 'Ajustes' }, { rotulo: 'Referências' }])
+  useTrilha([{ rotulo: 'Extras' }, { rotulo: 'Referências' }])
   const toast = useToast()
   const [q, setQ] = useSearchParams()
   const canais = useCanais()

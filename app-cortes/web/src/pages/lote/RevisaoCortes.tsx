@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { AlertTriangle, ArrowLeft, Camera, ChevronDown, Play, CircleCheck, Clapperboard, Clock, Info, ListOrdered, Moon, Scissors, Trophy } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Camera, ChevronDown, Play, CircleCheck, Clapperboard, Clock, Info, ListOrdered, Moon, Scissors, SlidersHorizontal, Trophy } from 'lucide-react'
 import { api, urlMiniatura } from '../../api/client'
 import type { Config, Corte, Lote, PlanoCortes, Trecho } from '../../api/types'
 import { Aviso, Botao, Cartao, NotaPalavra, Placar, Segmentado, useConfirmar } from '../../components/ui'
@@ -20,7 +20,7 @@ import { CampoDinheiro, dinheiro } from '../../components/CampoDinheiro'
 import { comUnidade, dataCurta } from '../../lib/desafio'
 import { CartaoCorte, ehForte, motivoCurto, motivoSemConsentimento, rotuloCorte } from './CartaoCorte'
 import { IndicadorSalvo } from './IndicadorSalvo'
-import { MusicaDoLote } from '../../components/Musica'
+import { MusicaDoLote, useMusicaSumiu } from '../../components/Musica'
 import { LinhaDoTempo } from './LinhaDoTempo'
 import { MeusTrechos } from './editor/MeusTrechos'
 import { BuscaFala } from './BuscaFala'
@@ -58,6 +58,10 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
   const [extrasAbertos, setExtrasAbertos] = useState(false)
   /** 1.6: "Meus trechos" (corte feito à mão) e as vistas da GoPro do lote */
   const [meusTrechos, setMeusTrechos] = useState(false)
+  const [opcoesAbertas, setOpcoesAbertas] = useState(false)
+  const refOpcoes = useRef<HTMLElement>(null)
+  const abrirOpcoes = () => { setOpcoesAbertas(true); setTimeout(() => refOpcoes.current?.focus(), 0) }
+  const musicaSumiu = useMusicaSumiu(plano.musica, lote.canal)
   /** 1.6.2 (R3): pedaço vindo do "Buscar na fala" ("Criar corte daqui") */
   const [trechoBusca, setTrechoBusca] = useState<Trecho | null>(null)
   const [vistas, setVistas] = useState(false)
@@ -109,6 +113,8 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
     }
   }
   const seloLote = lote.selo_desafio
+  /** Selo por episódio: o número é gasto ao gerar, então fica à vista mesmo com as opções fechadas. */
+  const seloCurto = seloLote?.tipo === 'episodio' ? (lote.selo_serie?.texto || (seloLote.mostrar ? seloLote.texto : '')) : ''
   const [editandoEp, setEditandoEp] = useState(false)
   const [epNovo, setEpNovo] = useState<number | null>(null)
   async function salvarEp() {
@@ -239,6 +245,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
     const problemas: string[] = []
     const nLongos = lista.filter((c) => c.duracao_estimada >= longoMin).length
     if (nLongos < exigidos) problemas.push(`Só ${nLongos} dos ${exigidos} cortes longos ${nLongos === 1 ? 'passa' : 'passam'} de 1 minuto (a regra do canal pede ${exigidos}).`)
+    if (musicaSumiu) problemas.push('A música escolhida foi apagada da biblioteca: os vídeos saem sem música. Troque em “Opções do lote”.')
     // só os fortes foi escolha: os horários sem corte ficam vazios de propósito
     if (!soOsFortes) for (const h of horarios) if (!lista.some((c) => c.horario === h)) problemas.push(`O horário das ${h} ficou vazio. Use uma reserva.`)
     // horários acabaram de ser redistribuídos: não há repetidos
@@ -450,10 +457,6 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
   const comIA = (lote.opcoes?.acesso_claude ?? config?.acesso_claude ?? 'offline') !== 'offline' && lote.opcoes?.avaliador !== 'heuristica'
   return (
     <div>
-      {(plano.pedido || plano.aviso_pedido || comIA) && (
-        <div className="mb-4"><PedidoDoLote loteId={lote.id} pedido={plano.pedido ?? lote.opcoes?.pedido} aviso={plano.aviso_pedido} comIA={comIA} aoRefazer={recarregar}
-          regraLote={`${plural(metaPostar, 'corte', 'cortes')}${exigidos > 0 ? ` com ${plural(exigidos, 'longo', 'longos')}` : ''}`} /></div>
-      )}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] 2xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
         {/* esquerda: vídeo original e linha do tempo */}
         <div className="min-w-0">
@@ -533,19 +536,17 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <Segmentado tam="sm" className="flex-nowrap" valor={ordem} mudar={setOrdem} opcoes={[
-                { valor: 'nota', rotulo: <>Melhor nota</>, icone: Trophy },
-                { valor: 'video', rotulo: <>Ordem do vídeo</>, icone: ListOrdered },
+                { valor: 'nota', rotulo: <>Por nota</>, icone: Trophy },
+                { valor: 'video', rotulo: <>Por ordem</>, icone: ListOrdered },
               ]} />
               <IndicadorSalvo estado={edit.estado} tentar={edit.salvar} />
             </div>
             {/* as ações novas ficam com nome à vista; as de sempre vão para "Mais" (a barra quebra a linha se faltar espaço) */}
             <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
-              <Botao tam="sm" variante="secundario" icone={Scissors} onClick={() => setMeusTrechos(true)}
-                title={`Marque à mão os pedaços de um ou mais vídeos e crie um corte (sem IA)${canalLote?.recursos?.motorista ? '. Bom para as novelinhas' : ''}`}>Meus trechos</Botao>
-              {temGoPro && (
-                <Botao tam="sm" variante="secundario" icone={Camera} onClick={() => setVistas(true)}
-                  title={canalLote?.recursos?.motorista ? 'Escolha o recorte em pé da estrada e do interior, para as cenas sem ninguém na câmera' : 'Escolha o recorte em pé de cada vista da câmera, para as cenas sem ninguém na tela'}>Vistas da GoPro</Botao>
-              )}
+              <Botao tam="sm" variante={opcoesAbertas ? 'suave' : 'secundario'} icone={SlidersHorizontal} aria-expanded={opcoesAbertas} aria-controls="opcoes-lote"
+                title="Música, busca na fala, corte à mão, pedido e selo deste lote" onClick={() => setOpcoesAbertas((v) => !v)}>
+                Opções do lote{seloCurto && <span className="num font-normal text-texto2" title="Selo deste lote"> · {seloCurto}</span>}<ChevronDown className={cx('h-3.5 w-3.5 transition-transform', opcoesAbertas && 'rotate-180')} />
+              </Botao>
               <MenuMais itens={[
                 { icone: CircleCheck, rotulo: 'Só os aprovados pelo revisor', dica: 'Deixa de fora os que o revisor sugeriu descartar. As reservas ficam como estão.',
                   fazer: () => edit.mudar((p) => { if (p.modo === 'cortes') p.cortes.forEach((c) => { if (!c.reserva) c.aprovado = c.critica?.veredito !== 'rejeitar' }); return p }) },
@@ -554,9 +555,54 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
               ]} />
             </div>
           </div>
+          {/* tudo o que vale para o lote inteiro mora aqui, recolhido: a revisão começa pelos cortes */}
+          <section id="opcoes-lote" ref={refOpcoes} tabIndex={-1} hidden={!opcoesAbertas} aria-label="Opções do lote" className="mb-4 rounded-card border border-linha bg-painel2/30 p-3.5">
+      {(plano.pedido || plano.aviso_pedido || comIA) && (
+        <div className="mb-3"><PedidoDoLote loteId={lote.id} pedido={plano.pedido ?? lote.opcoes?.pedido} aviso={plano.aviso_pedido} comIA={comIA} aoRefazer={recarregar}
+          regraLote={`${plural(metaPostar, 'corte', 'cortes')}${exigidos > 0 ? ` com ${plural(exigidos, 'longo', 'longos')}` : ''}`} /></div>
+      )}
+          <MusicaDoLote valor={plano.musica} canal={lote.canal}
+            mudar={(m) => edit.mudar((p) => { if (p.modo === 'cortes') p.musica = m; return p })} />
           {/* 1.6.2 (R3): achar uma palavra na fala de todos os vídeos e criar um corte dali */}
           <BuscaFala loteId={lote.id} videos={lote.videos} aoTocar={tocar} className="mb-3"
             aoCriar={lote.originais_apagados ? undefined : (t) => { setTrechoBusca(t); setMeusTrechos(true) }} />
+          {(lote.selo_serie?.texto || (seloLote?.mostrar && seloLote.tipo === 'episodio')) && (
+            <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-texto2">
+              <span>{lote.selo_serie?.texto ? 'Selo do desafio neste lote:' : 'Selo deste lote (fica fixo ao gerar):'}</span>
+              <span className="num rounded-full bg-black/60 px-2.5 py-0.5 font-sans text-[13px] font-bold text-white ring-1 ring-inset ring-white/10">{lote.selo_serie?.texto || seloLote?.texto}</span>
+              {seloLote?.tipo === 'episodio' && !editandoEp && <Botao tam="sm" variante="fantasma" onClick={() => { setEpNovo(seloLote.ep ?? lote.selo_serie?.ep ?? 1); setEditandoEp(true) }}>Trocar número</Botao>}
+              {editandoEp && (
+                <span className="flex items-center gap-1.5">
+                  <label htmlFor="ep-lote" className="sr-only">Número do episódio</label>
+                  <input id="ep-lote" type="number" min={1} className="campo num h-8 w-20" value={epNovo ?? ''} onChange={(e) => setEpNovo(e.target.value === '' ? null : Number(e.target.value))}
+                    onKeyDown={(e) => { if (e.key === 'Enter') void salvarEp() }} />
+                  <Botao tam="sm" disabled={epNovo == null || epNovo < 1} onClick={salvarEp}>Usar</Botao>
+                  <Botao tam="sm" variante="fantasma" onClick={() => setEditandoEp(false)}>Cancelar</Botao>
+                </span>
+              )}
+              {lote.selo_serie?.texto && seloLote?.tipo !== 'episodio' && <Botao tam="sm" variante="fantasma" carregando={atualizandoSelo} onClick={atualizarSelo}>Atualizar</Botao>}
+              <span className="w-full text-[12px] leading-4 text-texto3">{seloLote?.tipo === 'episodio'
+                ? (lote.selo_serie?.texto ? 'Gerar de novo mantém este número.' : 'O número só é gasto quando o lote é gerado pela 1ª vez.')
+                : '“Atualizar” recalcula com os valores anotados para o dia da gravação, ao gerar os vídeos.'}</span>
+            </div>
+          )}
+              <div className="flex flex-wrap gap-2">
+              <Botao tam="sm" variante="secundario" icone={Scissors} onClick={() => setMeusTrechos(true)}
+                title={`Marque à mão os pedaços de um ou mais vídeos e crie um corte (sem IA)${canalLote?.recursos?.motorista ? '. Bom para as novelinhas' : ''}`}>Meus trechos</Botao>
+              {temGoPro && (
+                <Botao tam="sm" variante="secundario" icone={Camera} onClick={() => setVistas(true)}
+                  title={canalLote?.recursos?.motorista ? 'Escolha o recorte em pé da estrada e do interior, para as cenas sem ninguém na câmera' : 'Escolha o recorte em pé de cada vista da câmera, para as cenas sem ninguém na tela'}>Vistas da GoPro</Botao>
+              )}
+              </div>
+          </section>
+          {!opcoesAbertas && musicaSumiu && (
+            <Aviso tipo="alerta" className="mb-3" titulo="Os vídeos vão sair sem música"
+              acao={<Botao tam="sm" onClick={abrirOpcoes}>Escolher outra</Botao>}>A faixa escolhida para este lote foi apagada da biblioteca.</Aviso>
+          )}
+          {!opcoesAbertas && plano.aviso_pedido && (
+            <Aviso tipo="alerta" className="mb-3" titulo="Sobre o seu pedido"
+              acao={<Botao tam="sm" onClick={abrirOpcoes}>Ver o pedido</Botao>}>{plano.aviso_pedido}</Aviso>
+          )}
           {(poucosFortes || (soFortes && fortes.length < metaPostar)) && (
             <Aviso tipo={poucosFortes ? 'alerta' : 'info'} icone={poucosFortes ? AlertTriangle : Info} className="mb-3"
               titulo={<span className="num">{textoFortes} <span className="font-normal text-texto2">— a regra pede {metaPostar}{exigidos > 0 && ` e ${plural(exigidos, 'longo', 'longos')}`}</span></span>}>
@@ -623,28 +669,6 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
               Este lote foi gravado depois do fim: o selo mostra o último dia{seloLote.texto ? ` (“${seloLote.texto}”)` : ''}. Comece um novo ciclo ou deixe o selo como está.
             </Aviso>
           )}
-          {(lote.selo_serie?.texto || (seloLote?.mostrar && seloLote.tipo === 'episodio')) && (
-            <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-texto2">
-              <span>{lote.selo_serie?.texto ? 'Selo do desafio neste lote:' : 'Selo deste lote (fica fixo ao gerar):'}</span>
-              <span className="num rounded-full bg-black/60 px-2.5 py-0.5 font-sans text-[13px] font-bold text-white ring-1 ring-inset ring-white/10">{lote.selo_serie?.texto || seloLote?.texto}</span>
-              {seloLote?.tipo === 'episodio' && !editandoEp && <Botao tam="sm" variante="fantasma" onClick={() => { setEpNovo(seloLote.ep ?? lote.selo_serie?.ep ?? 1); setEditandoEp(true) }}>Trocar número</Botao>}
-              {editandoEp && (
-                <span className="flex items-center gap-1.5">
-                  <label htmlFor="ep-lote" className="sr-only">Número do episódio</label>
-                  <input id="ep-lote" type="number" min={1} className="campo num h-8 w-20" value={epNovo ?? ''} onChange={(e) => setEpNovo(e.target.value === '' ? null : Number(e.target.value))}
-                    onKeyDown={(e) => { if (e.key === 'Enter') void salvarEp() }} />
-                  <Botao tam="sm" disabled={epNovo == null || epNovo < 1} onClick={salvarEp}>Usar</Botao>
-                  <Botao tam="sm" variante="fantasma" onClick={() => setEditandoEp(false)}>Cancelar</Botao>
-                </span>
-              )}
-              {lote.selo_serie?.texto && seloLote?.tipo !== 'episodio' && <Botao tam="sm" variante="fantasma" carregando={atualizandoSelo} onClick={atualizarSelo}>Atualizar</Botao>}
-              <span className="w-full text-[12px] leading-4 text-texto3">{seloLote?.tipo === 'episodio'
-                ? (lote.selo_serie?.texto ? 'Gerar de novo mantém este número.' : 'O número só é gasto quando o lote é gerado pela 1ª vez.')
-                : '“Atualizar” recalcula com os valores anotados para o dia da gravação, ao gerar os vídeos.'}</span>
-            </div>
-          )}
-          <MusicaDoLote valor={plano.musica} canal={lote.canal}
-            mudar={(m) => edit.mudar((p) => { if (p.modo === 'cortes') p.musica = m; return p })} />
           <div className="space-y-3">
             {paraPostar.map((c, i) => (
               <Fragment key={c.id}>

@@ -1,12 +1,12 @@
 {
-  "versao": "1.7.3",
-  "commit": "a88d1b10b880f648f12b788665d9fff3da89f0fb",
-  "data": "2026-12-21",
+  "versao": "1.7.9",
+  "commit": "001c4d66d26449426750d3437433f649cf3ebaae",
+  "data": "2026-12-23",
   "novidades": [
-    "O Estúdio de Cortes agora se chama Destaq: na próxima abertura o nome e o ícone mudam. É o mesmo app, com os seus lotes e canais.",
-    "Placa borrada desde o primeiro quadro em que aparece, inclusive placa grande perto da câmera e trechos longos de estrada.",
-    "Desafio do canal (antes \"Meta do ano\"): selo DIA, EP ou meta, com prévia no celular. O do Danilo continua igual e continua contando.",
-    "Estilo Podcast novo (coral); quem usava o roxo continua com ele como \"Podcast roxo\".",
-    "A primeira geração de cada lote depois de atualizar pode demorar um pouco mais (o app refaz a busca de placas)."
+    "Destaq baixa vídeo ou só o áudio: em Baixar mídia, cole o link e escolha Vídeo (MP4) ou áudio em MP3, M4A ou WAV.",
+    "Veja as qualidades que cada vídeo tem, com o tamanho. Corrigido: 4K vinha em 1080p, e vídeo em pé (Shorts, Reels) vinha abaixo da qualidade pedida.",
+    "Player no app, em Música e em Baixar mídia: ouça, arraste para qualquer ponto e volte ou avance 10 segundos.",
+    "Botões \"Ver na biblioteca\", na busca de músicas, e \"Mostrar na pasta\", em cada download e em cada música.",
+    "Mais segurança: programa disfarçado de vídeo é recusado, e as falas de Clonar voz não são mais apagadas pela limpeza automática."
   ]
 }

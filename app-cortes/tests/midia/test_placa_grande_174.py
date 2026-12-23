@@ -19,6 +19,16 @@ pytestmark = pytest.mark.midia
 FONTES = ("BebasNeue-Regular.ttf", "Inter-Bold.otf")
 
 
+@pytest.fixture
+def busca_grande(monkeypatch):
+    """A busca da placa grande do detector simples está desligada na 1.7.4 (errava em filmagem de verdade); o código fica para quando voltar."""
+    monkeypatch.setattr(placas, "ESCALAS_GRANDE", (1 / 2, 1 / 3, 1 / 5, 1 / 8))
+
+
+def test_busca_grande_do_detector_simples_fica_desligada():
+    assert placas.ESCALAS_GRANDE == ()
+
+
 def _placa(fonte: str, pw: int, texto: str = "FTV1D23") -> np.ndarray:
     """Placa Mercosul desenhada: faixa azul, fundo claro, letras escuras e moldura fina."""
     ph = int(pw * 0.325)
@@ -61,7 +71,7 @@ def _cobre(caixas, caixa, esc: float) -> bool:
 @pytest.mark.parametrize("fonte", FONTES)
 @pytest.mark.parametrize("W,H,larguras", [(1920, 1080, (160, 240, 300, 380, 480, 640, 760)),
                                           (1080, 1920, (120, 200, 280, 340, 430))])
-def test_detector_simples_acha_da_placa_pequena_a_grande(fonte, W, H, larguras, carro):
+def test_detector_simples_acha_da_placa_pequena_a_grande(fonte, W, H, larguras, carro, busca_grande):
     lh = int(placas.LARGURA * H / W) // 2 * 2
     perdidas = []
     for pw in larguras:
@@ -76,7 +86,7 @@ def test_detector_simples_acha_da_placa_pequena_a_grande(fonte, W, H, larguras, 
     assert not perdidas, f"(largura, vezes) não achadas em {W}x{H} ({fonte}): {perdidas}"
 
 
-def test_placa_pequena_continua_com_a_mesma_caixa(monkeypatch):
+def test_placa_pequena_continua_com_a_mesma_caixa(monkeypatch, busca_grande):
     """A busca nas imagens reduzidas só acrescenta a placa grande: a pequena sai com a caixa de sempre."""
     img, _ = _cena(1920, 1080, 160, FONTES[1])
     q = cv2.resize(img, (960, 540), interpolation=cv2.INTER_AREA)
@@ -85,7 +95,7 @@ def test_placa_pequena_continua_com_a_mesma_caixa(monkeypatch):
     assert agora and agora == placas.detectar_quadro(q)
 
 
-def test_texto_grande_de_tela_nao_vira_placa():
+def test_texto_grande_de_tela_nao_vira_placa(busca_grande):
     """Tela de celular e letreiro: linhas de texto grandes, preto no branco e branco no escuro."""
     for textos, tam in ((("GANHOS DE HOJE", "R$ 214,80", "12 viagens"), 110), (("PROMOÇÃO DO DIA", "LEVE 3 PAGUE 2"), 130),
                         (("Bom dia, tudo bem?", "Chego em 5 minutos", "Pode esperar na porta"), 80)):
@@ -101,7 +111,29 @@ def test_texto_grande_de_tela_nao_vira_placa():
             assert not grandes, (textos, fundo, grandes)
 
 
-def test_placa_grande_vista_uma_vez_so_nao_borra_nada():
+def test_letreiro_grande_quase_nunca_vira_placa(busca_grande):
+    """O Windows arredonda diferente e um único letreiro no limite passava: aqui são 40, de tamanhos e lugares variados. A busca da placa
+    grande não pode apontar mais do que a busca normal já aponta."""
+    import random
+    sorte, novos = random.Random(174), 0
+    frases = (("PROMOÇÃO DO DIA", "LEVE 3 PAGUE 2"), ("GANHOS DE HOJE", "R$ 214,80", "12 viagens"), ("CORRIDA 99", "R$ 32,50"),
+              ("Bom dia, tudo bem?", "Chego em 5 minutos"), ("SAÍDA 27B", "CENTRO"))
+    for _ in range(40):
+        textos, tam, (fundo, tinta) = sorte.choice(frases), sorte.randint(70, 150), sorte.choice(((245, 20), (255, 0), (230, 40), (25, 235)))
+        im = Image.new("RGB", (1080, 1920), (90, 90, 90))
+        d = ImageDraw.Draw(im)
+        x0, y0 = sorte.randint(40, 80), sorte.randint(250, 340)
+        d.rounded_rectangle((x0, y0, 1080 - x0, y0 + 1200), sorte.choice((0, 30, 60)), fill=(fundo,) * 3)
+        f = ImageFont.truetype(str(config.FONTES / sorte.choice(FONTES)), tam)
+        for k, t in enumerate(textos):
+            d.text((x0 + 50, y0 + 100 + k * int(tam * 1.9)), t, font=f, fill=(tinta,) * 3)
+        q = cv2.resize(cv2.cvtColor(np.array(im), cv2.COLOR_RGB2BGR), (960, 1706), interpolation=cv2.INTER_AREA)
+        normal = placas._procurar(cv2.cvtColor(q, cv2.COLOR_BGR2GRAY), placas.LARG_FRAC[1], placas.ALT_FRAC)[:4]
+        novos += len(placas.detectar_quadro(q)) > len(normal)
+    assert novos <= 2, f"{novos} de 40 letreiros viraram placa grande"
+
+
+def test_placa_grande_vista_uma_vez_so_nao_borra_nada(busca_grande):
     """Um reflexo ou um pedaço de volante pode parecer placa num quadro; a placa grande de verdade aparece em vários."""
     img, _ = _cena(1920, 1080, 640, FONTES[1])
     q = cv2.resize(img, (960, 540), interpolation=cv2.INTER_AREA)
@@ -163,7 +195,7 @@ def _legiveis(arq, grafo: str, pasta, cenas: list) -> list:
 
 
 @pytest.mark.parametrize("W,H,pw", [(1280, 720, 430), (720, 1280, 280)])
-def test_trecho_que_comeca_com_a_placa_grande_sai_ilegivel_do_primeiro_ao_ultimo_quadro(app_isolado, tmp_path, monkeypatch,
+def test_trecho_que_comeca_com_a_placa_grande_sai_ilegivel_do_primeiro_ao_ultimo_quadro(app_isolado, tmp_path, monkeypatch, busca_grande,
                                                                                        W, H, pw):
     monkeypatch.setattr(placas, "detector_em_uso", lambda: "cv")
     arq = tmp_path / "GH010174.mp4"
@@ -176,7 +208,7 @@ def test_trecho_que_comeca_com_a_placa_grande_sai_ilegivel_do_primeiro_ao_ultimo
     assert not ruins, ruins[:10]
 
 
-def test_narracao_borra_a_placa_ate_o_ultimo_quadro_do_arquivo(app_isolado, tmp_path, monkeypatch):
+def test_narracao_borra_a_placa_ate_o_ultimo_quadro_do_arquivo(app_isolado, tmp_path, monkeypatch, busca_grande):
     """Na narração o borrão vem antes do filtro de quadros por segundo, com os tempos do arquivo: o último pedaço de borrão
     acabava um quadro antes do vídeo e a placa aparecia nítida no fim (e esse quadro ainda era repetido por 0,5 s)."""
     monkeypatch.setattr(placas, "detector_em_uso", lambda: "cv")

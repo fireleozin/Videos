@@ -1,6 +1,6 @@
 import type {
   Aparencia, Atividade, Canal, Config, CustoIA, ListaCanais, TemaReferencia, UsoIA, CorteBiblioteca, Download, EdicaoBiblioteca, EstiloPronto, Lote, LoteResumo,
-  Atualizacao, Evento, LinhaDoTempo, NovoDownload, NovoLote, Plano, PreviaLimpeza, Referencia, ResultadoLimpeza, Regras, Sistema, Transcricao, Upload, VideoPasta,
+  Atualizacao, ConsultaLink, Evento, LinhaDoTempo, NovoDownload, NovoLote, Plano, PreviaLimpeza, Referencia, ResultadoLimpeza, Regras, Sistema, Transcricao, Upload, VideoPasta,
   BibliotecaMemes, EdicaoMeme, FilaMemes, Meme, NovoMemeLink,
   CidadeClima, Clima, OpcoesAparencia, SeloSerie, Desafio, DesafioUI, TipoCanal, LoteCanal, IdentidadeCanal,
 } from './types'
@@ -239,6 +239,8 @@ export const api = {
   salvarChaveGithub: (chave: string) => pedir<Atualizacao>('PUT', '/api/atualizacao/chave', { chave }),
   escolherPasta: (para?: 'downloads') =>
     pedir<{ caminho: string; videos: number; minutos?: number }>('POST', `/api/escolher_pasta${para ? `?para=${para}` : ''}`),
+  /** 1.8.1: janela do Windows que mostra os vídeos (um ou vários); vazio se cancelar */
+  escolherVideos: () => pedir<{ caminhos: string[] }>('POST', '/api/escolher_videos'),
   reagendar: (id: string) => pedir<{ ok: boolean; plano: Plano }>('POST', `/api/lotes/${encodeURIComponent(id)}/reagendar`),
   editarLote: (id: string, d: { nome?: string; postar_em?: string }) =>
     pedir<LoteResumo>('PUT', `/api/lotes/${encodeURIComponent(id)}`, d),
@@ -251,6 +253,9 @@ export const api = {
   limpeza: (incluirCartao = false) => pedir<PreviaLimpeza>('GET', `/api/limpeza${incluirCartao ? '?incluir_cartao=true' : ''}`),
   limpar: (incluirCartao = false) => pedir<ResultadoLimpeza>('POST', `/api/limpeza${incluirCartao ? '?incluir_cartao=true' : ''}`),
 
+  consultarLink: (url: string) => pedir<ConsultaLink>('POST', '/api/downloads/consultar', { url }),
+  /** 1.7.8: abre o Explorador com o arquivo baixado já selecionado */
+  mostrarDownload: (id: string) => pedir<{ ok: boolean; caminho?: string }>('POST', '/api/abrir_pasta', { alvo: 'download', id }),
   /** Abre a pasta no Explorador de Arquivos do Windows (no PC onde o app roda). */
   abrirPasta: (alvo: 'prontos' | 'downloads' | 'dados' | 'arquivo', lote?: string, caminho?: string) =>
     pedir<{ ok: boolean; caminho: string }>('POST', '/api/abrir_pasta', { alvo, ...(lote ? { lote } : {}), ...(caminho ? { caminho } : {}) }),
