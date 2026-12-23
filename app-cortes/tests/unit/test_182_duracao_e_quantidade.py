@@ -100,8 +100,9 @@ def test_placa_de_letra_clara_continua_borrada_parada_ou_andando():
     def trilha(passo, cara, n=20):
         return [{"t": i * 0.17, "x": 0.3 + passo * i, "y": 0.5, "w": 0.1, "h": 0.03, "nota": 0.65, "cara": cara} for i in range(n)]
     assert placas._firmeza(trilha(0.0, "tela7"), 0.7, True) == "firme" and placas._firmeza(trilha(0.0, "tela7"), 0.9, False) == "firme"
-    assert placas._firmeza(trilha(0.0, "tela7", 4), 0.7, True) == "fraca"
+    assert placas._firmeza(trilha(0.0, "tela7", 2), 0.7, True) == "fraca"
     assert placas._firmeza(trilha(0.02, "tela"), 0.7, True) == "fraca"                 # celular na mão
     assert placas._firmeza(trilha(0.0005, "tela"), 0.7, True) is None                  # celular no suporte
-    assert placas._firmeza(trilha(0.0, "tela7")[:8] + trilha(0.0, "tela"), 0.7, True) is None
+    assert placas._firmeza(trilha(0.0, "tela7")[:1] + trilha(0.0, "tela"), 0.7, True) == "fraca"      # à noite, longe: lê 7 só às vezes
+    assert placas._firmeza(trilha(0.0, "tela7") + trilha(0.0, "etiqueta")[:1], 0.7, True) == "firme"  # uma leitura solta não derruba
     assert placas._firmeza(trilha(0.0, "tela7")[:10] + trilha(0.0, "etiqueta")[:10], 0.7, True) is None

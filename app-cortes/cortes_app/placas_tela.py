@@ -75,7 +75,7 @@ def _analise(img: np.ndarray, caixa: tuple, folga: tuple):
 
 FOLGAS_CV = ((0.04, 0.08), (0.2, 0.3))     # a caixa do detector simples às vezes corta as letras: lê também com folga
 NITIDA = 6.5                               # ver etiqueta
-LETRAS_DA_PLACA = 7                        # ABC1D23, ABC 1234: "R$ 27,40", "UBER X" e "12:47" não têm 7
+LETRAS_DA_PLACA = 7                        # ABC1D23, ABC 1234: "R$ 27,40" e "UBER X" não têm 7 ("ACEITAR" e "R$ 127,40" têm)
 GRANDE_LARG = 0.45                         # caixa mais larga que isso (fração do quadro): leitura mais exigente
 
 
