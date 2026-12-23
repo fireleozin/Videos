@@ -1018,7 +1018,7 @@ def escolher_pasta(para: str = ""):
     config.salvar(cfg)
     if para in ("downloads", "exportar"):
         return {"caminho": pasta, "videos": 0}
-    arquivos = [x for x in Path(pasta).rglob("*") if x.suffix.lower() in pipeline.EXT_VIDEO]
+    arquivos = [x for x in Path(pasta).rglob("*") if x.suffix.lower() in pipeline.EXT_VIDEO and not pipeline._de_passagem(x)]
     segundos = 0.0
     for x in arquivos[:200]:          # duração total (para estimar o custo da IA)
         try:

@@ -59,18 +59,52 @@ def test_mesmo_video_em_outra_qualidade_na_mesma_pasta(app_isolado, tmp_path, si
     assert b[0].endswith(" (2).mp4") and sorted(str(p) for p in (tmp_path / "d").iterdir()) == sorted(a + b)
 
 
-def test_internet_que_cai_continua_so_na_pasta_do_app(app_isolado, tmp_path, monkeypatch):
+def test_internet_que_cai_continua_so_no_lote(app_isolado, tmp_path, monkeypatch):
     from cortes_app import config
 
     def cai(link, destino, qualidade, progresso=None):
         (destino / "v.mp4.part").write_bytes(b"x")
         raise RuntimeError("caiu")
     monkeypatch.setattr(pipeline, "_baixar_ytdlp", cai)
-    for pasta, sobra in ((config.DADOS / "downloads" / "k", 1), (tmp_path / "da pessoa", 0)):
+    for pasta, sobra in ((config.LOTES / "L1" / "entrada", 1), (config.DADOS / "downloads" / "k", 0), (tmp_path / "da pessoa", 0)):
         for _ in range(2):                                     # de novo: usa a mesma pasta de passagem
             with pytest.raises(RuntimeError, match="caiu"):
                 pipeline.baixar_link("https://exemplo.com/v", pasta)
         assert len(list(pasta.iterdir())) == sobra
+
+
+@pytest.mark.parametrize("quem", ["mp3", "1080p"])
+def test_lista_com_um_removido_traz_os_outros(app_isolado, tmp_path, monkeypatch, quem):
+    ext = "mp3" if quem == "mp3" else "mp4"
+
+    def falso(link, destino, qualidade, progresso=None):
+        for nome in (f"a.{ext}", f"vlog.parte2.{ext}", f"c.f137.{ext}", f"d.temp.{ext}", f"e.{ext}.part"):
+            (destino / nome).write_bytes(b"x")
+        raise RuntimeError("O vídeo não está disponível")
+    monkeypatch.setattr(pipeline, "_baixar_ytdlp", falso)
+    arqs = pipeline.baixar_link("https://exemplo.com/lista", tmp_path / "d", quem)
+    assert sorted(a.replace("\\", "/").rsplit("/", 1)[-1] for a in arqs) == [f"a.{ext}", f"vlog.parte2.{ext}"]
+    assert len(list((tmp_path / "d").iterdir())) == 2
+
+
+@pytest.mark.parametrize("solta", [True, False])
+def test_arquivo_preso_nunca_apaga_o_que_baixou(app_isolado, tmp_path, monkeypatch, solta):
+    monkeypatch.setattr(pipeline, "_baixar_ytdlp", lambda link, destino, q, p=None: (destino / "v.mp4").write_bytes(b"x"))
+    monkeypatch.setattr(pipeline, "ESPERA_ARQUIVO_PRESO_S", 5 if solta else 0.1)
+    vezes, original = [], pipeline.os.rename
+
+    def preso(a, b):
+        vezes.append(1)
+        if not solta or len(vezes) < 3:
+            raise PermissionError("em uso")
+        original(a, b)
+    monkeypatch.setattr(pipeline.os, "rename", preso)
+    if solta:
+        assert pipeline.baixar_link("https://exemplo.com/v", tmp_path / "d")[0].endswith("v.mp4")
+    else:
+        with pytest.raises(RuntimeError, match="Ele ficou em"):
+            pipeline.baixar_link("https://exemplo.com/v", tmp_path / "d")
+        assert len(list((tmp_path / "d").rglob("v.mp4"))) == 1
 
 
 def test_limpeza_guarda_o_mp3_que_um_lote_usa_como_narracao(app_isolado):

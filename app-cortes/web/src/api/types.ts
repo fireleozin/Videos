@@ -945,7 +945,7 @@ export type FormatoBaixar = 'mp4' | 'mp3' | 'm4a' | 'wav'
 /** O que o link tem (POST /api/downloads/consultar); opcoes vazias = não deu para saber */
 export interface ConsultaLink { titulo: string | null; duracao: number | null; opcoes: { qualidade: string; /** o nome que o site usa (1920x804 é "1080p") */ nome?: string; tamanho: number | null; h264?: boolean }[]
   /** por que não veio nenhuma */
-  motivo?: 'login' | 'indisponivel' | 'playlist' | 'sem_info' | null }
+  motivo?: 'login' | 'login_recusado' | 'indisponivel' | 'playlist' | 'sem_info' | null }
 
 export interface NovoDownload {
   url: string

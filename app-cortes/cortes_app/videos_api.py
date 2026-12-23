@@ -25,7 +25,7 @@ def _erro(status: int, msg: str):
 
 def _eh_video(p: Path) -> bool:
     # ".parcial" = cópia/junção pela metade; "._" = lixo do macOS em cartões e pendrives
-    return p.suffix.lower() in pipeline.EXT_VIDEO and ".parcial" not in p.name and not p.name.startswith("._")
+    return p.suffix.lower() in pipeline.EXT_VIDEO and ".parcial" not in p.name and not p.name.startswith("._") and not pipeline._de_passagem(p)
 
 
 def _caminho_valido(caminho: str) -> Path:

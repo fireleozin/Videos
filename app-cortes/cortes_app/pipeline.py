@@ -696,6 +696,7 @@ def _rodar_ytdlp(args: list, progresso=None, timeout: float | None = None, cance
 TIPOS_AUDIO = ("mp3", "m4a", "wav")
 
 
+ESPERA_ARQUIVO_PRESO_S = 20
 _passagens: set = set()          # pastas de passagem em uso agora (dois downloads iguais ao mesmo tempo)
 _trava_passagens = threading.Lock()
 
@@ -722,20 +723,39 @@ def _baixar_do_site(link: str, destino: Path, qualidade: str, progresso=None) ->
         passagem.mkdir(parents=True, exist_ok=True)
         try:
             _baixar_ytdlp(link, passagem, qualidade, progresso)
-        except Exception:
-            # na pasta do app o pedaço fica para a próxima tentativa; na pasta da pessoa não sobra nada
-            guardar = config.DADOS in passagem.parents and any(".part" in p.name for p in passagem.iterdir())
-            raise
-        prontos = ordem_natural(p for p in passagem.iterdir() if p.suffix.lower() in exts and ".part" not in p.name)
+            falha = None
+        except Exception as e:  # noqa: BLE001
+            falha = e
+        # "x.f137.mp4" (imagem ou som sozinho) e "x.temp.mp4" (junção) são pedaços, não o vídeo
+        prontos = ordem_natural(p for p in passagem.iterdir()
+                                if p.suffix.lower() in exts and not re.search(r"\.(f[\w-]+|temp)\.\w+$", p.name))
+        if falha and not prontos:
+            # num lote, "tentar de novo" usa a mesma pasta: o pedaço fica e o download continua de onde caiu
+            guardar = config.LOTES in passagem.parents and any(p.suffix.startswith(".part") for p in passagem.iterdir())
+            raise falha
+        if falha:       # lista com um item removido ou privado: os que vieram valem
+            evento("download", "Um ou mais vídeos da lista não vieram",
+                   f"{len(prontos)} baixado{'s' if len(prontos) != 1 else ''}. O resto deu erro: {str(falha)[:160]}", nivel="erro")
         if not prontos:
             raise RuntimeError("Este vídeo não tem som para salvar." if qualidade in TIPOS_AUDIO else
                                f"Nenhum vídeo veio de {link}. O link é público (qualquer pessoa com o link)?")
         finais = []
         for p in map(Path, prontos):
             final, n = destino / p.name, 2
-            while final.exists():
-                final, n = destino / f"{p.stem} ({n}){p.suffix}", n + 1
-            os.rename(p, final)
+            fim = time.monotonic() + ESPERA_ARQUIVO_PRESO_S
+            while True:
+                while final.exists():
+                    final, n = destino / f"{p.stem} ({n}){p.suffix}", n + 1
+                try:
+                    os.rename(p, final)
+                    break
+                except FileExistsError:           # outro download igual terminou neste instante
+                    continue
+                except OSError as e:              # antivírus ou indexador do Windows lendo o arquivo recém-gravado
+                    if time.monotonic() > fim:
+                        guardar = True            # nunca apaga o que já baixou
+                        raise RuntimeError(f"O download terminou, mas outro programa está segurando o arquivo. Ele ficou em: {p}") from e
+                    time.sleep(0.5)
             finais.append(str(final))
         return finais
     finally:
@@ -862,7 +882,8 @@ def _consultar_link(link: str, cancelar) -> dict:
             sumiu = any(k in texto for k in ("video unavailable", "removed", "404", "not exist"))
             return dict(vazio, motivo="indisponivel" if sumiu else "sem_info")
     else:
-        return dict(vazio, motivo="login")
+        cfg = config.carregar()
+        return dict(vazio, motivo="login_recusado" if cfg.get("cookies_navegador") or cfg.get("cookies_arquivo") else "login")
     try:
         d = json.loads(next(x for x in reversed(linhas) if x.startswith("{")))
     except (StopIteration, ValueError):

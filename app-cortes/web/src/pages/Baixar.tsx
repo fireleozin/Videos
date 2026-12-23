@@ -34,6 +34,7 @@ const AVISO_SEM_LISTA = {
   sem_info: 'Não deu para ver as qualidades deste link: vem a maior até a escolhida.',
   playlist: 'Este link é uma lista: vêm todos os vídeos dela.',
   login: 'Este site pediu login. Escolha em Configurações › Downloads o navegador em que a sua conta está aberta.',
+  login_recusado: 'O site recusou o login do navegador escolhido. Abra este vídeo no navegador, com a sua conta, e tente de novo.',
   indisponivel: 'Este vídeo parece ter sido removido ou é privado.',
 }
 const rotuloQualidade = (q: string) => (q === '2160p' ? '4K (2160p)' : q === '1080p' ? '1080p (recomendado)' : q)
@@ -80,7 +81,7 @@ export default function Baixar() {
   const opcoes = doLink?.r?.opcoes.length ? doLink.r.opcoes : null
   // a escolha é um teto: vale a maior que o vídeo tem até ela (ou a menor de todas)
   const lado = (q: string) => (q === 'melhor' ? 9999 : parseInt(q, 10))
-  const escolhida = opcoes ? (opcoes.find((o) => lado(o.qualidade) <= lado(qualidade)) ?? opcoes[opcoes.length - 1]).qualidade
+  const escolhida = opcoes ? (opcoes.find((o) => lado(o.nome ?? o.qualidade) <= lado(qualidade)) ?? opcoes[opcoes.length - 1]).qualidade
     : QUALIDADES.includes(qualidade) ? qualidade : lado(qualidade) > 1440 ? 'melhor' : '1080p'
   const pesado = lado(escolhida) > 1080 && !opcoes?.find((o) => o.qualidade === escolhida)?.h264
   const semLista = doLink?.r && !opcoes ? AVISO_SEM_LISTA[doLink.r.motivo ?? 'sem_info'] : null
@@ -228,7 +229,7 @@ export default function Baixar() {
             {semLista && doLink?.r?.motivo !== 'sem_info' && <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">{semLista}</p>}
           </div> : <div>
             <label className="rotulo" htmlFor="qual">Qualidade</label>
-            <Selecao id="qual" value={escolhida} onChange={(e) => setQualidade(e.target.value)} className="w-[340px]">
+            <Selecao id="qual" value={escolhida} onChange={(e) => setQualidade(opcoes?.find((o) => o.qualidade === e.target.value)?.nome ?? e.target.value)} className="w-[340px]">
               {opcoes ? opcoes.map((o) => (
                 <option key={o.qualidade} value={o.qualidade}>{rotuloQualidade(o.nome ?? o.qualidade)}{o.tamanho ? ` · cerca de ${gb(o.tamanho)}` : ''}</option>
               )) : [['melhor', 'A melhor disponível (até 4K)'], ...QUALIDADES.slice(1).map((q) => [q, `Até ${rotuloQualidade(q)}`])].map(([v, t]) => (
