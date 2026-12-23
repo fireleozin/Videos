@@ -766,6 +766,10 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
   // G7 (1.4.1): previsão aprendida com as últimas execuções neste PC (sem histórico: a estimativa grosseira)
   const { dados: previsaoPC } = useDados(() => (minutosConhecidos > 0 ? apiDia.previsao(minutosConhecidos, modo) : Promise.resolve(undefined)),
     [Math.round(minutosConhecidos), modo])
+  /** 1.7.7 "Só juntar os vídeos": sem escolha de cenas, o tamanho é a soma dos vídeos e a IA não entra */
+  const soJuntar = modo === 'edicao' && audioEd.fonte === 'video' && audioEd.tipo === 'juntar'
+  const tamanhoLongo = soJuntar ? (minutosConhecidos > 0 ? `~${duracaoLonga(minutosConhecidos * 60)}` : 'todos os vídeos inteiros')
+    : `${config?.duracao_edicao_min ?? 8}–${config?.duracao_edicao_max ?? 15} min`
   const tempoEstimado = useMemo(() => {
     // 1.6.2: "Os dois" gera também a versão curta (até 2:59): o render dela cresce com o vídeo pronto, então é a
     // fração 3 min / duração da longa do render medido; sem histórico, ~1 min por minuto de vídeo pronto (~3 min)
@@ -790,8 +794,8 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
     : audioEd.destino === 'curto'
       ? `1 vídeo de até 2:59 · ${curtaEmPe ? '9:16' : '16:9'} · ${qualidade}`
       : audioEd.destino === 'os_dois'
-        ? `1 vídeo de ${config?.duracao_edicao_min ?? 8}–${config?.duracao_edicao_max ?? 15} min (${formatoEdicao === 'horizontal' ? '16:9' : '9:16'}) + versão de até 2:59 (${curtaEmPe ? '9:16' : '16:9'}) · ${qualidade}`
-        : `1 vídeo de ${config?.duracao_edicao_min ?? 8}–${config?.duracao_edicao_max ?? 15} min · ${formatoEdicao === 'horizontal' ? '16:9' : '9:16'} · ${qualidade}`
+        ? `1 vídeo de ${tamanhoLongo} (${formatoEdicao === 'horizontal' ? '16:9' : '9:16'}) + versão de até 2:59 (${curtaEmPe ? '9:16' : '16:9'}) · ${qualidade}`
+        : `1 vídeo de ${tamanhoLongo} · ${formatoEdicao === 'horizontal' ? '16:9' : '9:16'} · ${qualidade}`
 
   return (
     <Pagina larga titulo="Estúdio" descricao="Escolha os vídeos do dia, diga o que quer e o app encontra os melhores momentos. Nada sai do seu PC, só a análise com o Claude (se ligada)."
@@ -1078,7 +1082,8 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                   <p className="mb-3 text-[13px] text-texto2">{audioEd.destino === 'curto'
                     ? `O vídeo final fica com até 2:59 (Reels, TikTok e Shorts): o app tira os trechos mais fracos, sem acelerar a fala${formatoEdicao === 'horizontal' && curtaEmPe ? '. Sai em pé (9:16), seguindo o rosto' : ''}.`
                     : audioEd.destino === 'os_dois'
-                      ? `O vídeo longo fica entre ${config?.duracao_edicao_min ?? 8} e ${config?.duracao_edicao_max ?? 15} minutos; a versão curta, até 2:59${formatoEdicao === 'horizontal' && curtaEmPe ? ', em pé (9:16)' : ''}.`
+                      ? `${soJuntar ? 'O vídeo longo tem todos os vídeos somados' : `O vídeo longo fica entre ${config?.duracao_edicao_min ?? 8} e ${config?.duracao_edicao_max ?? 15} minutos`}; a versão curta, até 2:59${formatoEdicao === 'horizontal' && curtaEmPe ? ', em pé (9:16)' : ''}.`
+                      : soJuntar ? 'O vídeo final tem o tamanho de todos os vídeos somados. Nada é cortado.'
                       : `O vídeo final fica entre ${config?.duracao_edicao_min ?? 8} e ${config?.duracao_edicao_max ?? 15} minutos (muda em Configurações).`}</p>
                   <Segmentado valor={qualidade} mudar={setQualidade} opcoes={[{ valor: '720p', rotulo: '720p' }, { valor: '1080p', rotulo: '1080p' }, { valor: '1440p', rotulo: '1440p' }]} />
                   {qualidade === '1440p' && <AvisoQualidade pcFraco={pcFraco} />}
@@ -1253,8 +1258,8 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                 ['Canal', canais.nomeDe(canal) || '—'],
                 ['Saída', resumoSaida],
                 ...(modo === 'edicao' ? [['Tipo do vídeo', resumoEscolha(audioEd)]] : []),
-                ['Legendas', `${whisper === 'small' ? 'Rápida' : 'Precisa'} · PT-BR`],
-                ['Avaliação', claudeIndisponivel && situacao ? situacao.texto : acesso === 'offline' ? 'Sem IA (offline)' : `Claude (${acesso === 'api' ? 'chave' : 'assinatura'})${config?.critico_editorial === false ? '' : ' + revisor'}`],
+                ['Legendas', soJuntar ? 'Desligada (dá para ligar na revisão)' : `${whisper === 'small' ? 'Rápida' : 'Precisa'} · PT-BR`],
+                ['Avaliação', soJuntar ? 'Não usa IA' : claudeIndisponivel && situacao ? situacao.texto : acesso === 'offline' ? 'Sem IA (offline)' : `Claude (${acesso === 'api' ? 'chave' : 'assinatura'})${config?.critico_editorial === false ? '' : ' + revisor'}`],
                 ['Vídeos', resumoVideos],
                 ['Privacidade', desfocar && placas ? `${recursos.motorista ? 'Passageiros' : 'Rostos'} e placas desfocados` : desfocar ? (recursos.motorista ? 'Passageiros desfocados' : 'Rostos desfocados') : placas ? 'Placas desfocadas' : 'Nada desfocado'],
                 ...(nomesSemBipeCanal ? [['Nomes', 'Sem bipe (padrão do canal)']] : encenada ? [['Nomes', recursos.motorista ? 'Sem bipe (cena encenada)' : 'Sem bipe (gente conhecida)']] : []),
@@ -1262,8 +1267,8 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                 ...(aNoite ? [['Quando', `Vai ${aNoiteGerar ? 'analisar e gerar' : 'rodar'} à noite (${config?.fila_noite_hora || '01:00'})`]] : []),
               ].map(([k, v]) => (
                 <div key={k} className="flex justify-between gap-4"><dt className="text-texto3">{k}</dt>
-                  <dd className={cx('text-right', k === 'Avaliação' && claudeIndisponivel ? 'text-atencao' : 'text-texto')}>
-                    {k === 'Avaliação' && claudeIndisponivel && <AlertTriangle className="mr-1 inline h-3.5 w-3.5 -translate-y-px" />}{v}</dd></div>
+                  <dd className={cx('text-right', k === 'Avaliação' && claudeIndisponivel && !soJuntar ? 'text-atencao' : 'text-texto')}>
+                    {k === 'Avaliação' && claudeIndisponivel && !soJuntar && <AlertTriangle className="mr-1 inline h-3.5 w-3.5 -translate-y-px" />}{v}</dd></div>
               ))}
             </dl>
             {claudeIndisponivel && situacao && (

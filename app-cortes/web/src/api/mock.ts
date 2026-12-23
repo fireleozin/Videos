@@ -864,6 +864,7 @@ function videosDaPasta(caminho: string): VideoPasta[] {
     duracao: 45 + ((i * 53) % 280), miniatura_url: null,
     // pasta com "celular" ou "em pé" no nome: vídeos gravados com o celular em pé
     vertical: /celular|em[ _-]?p[ée]/i.test(caminho),
+    gravado_em: /Vlog do/.test(c) ? null : `2026-12-22T${String(8 + ((i * 5) % 12)).padStart(2, '0')}:1${i % 10}:00`,
   })
   if (/\.(mp4|mov|mkv|webm|m4v|avi|3gp)$/i.test(caminho)) return [item(caminho, 3)]
   // a pasta de downloads do app tem os arquivos dos downloads de exemplo (os nomes batem com Download.arquivo)

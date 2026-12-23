@@ -985,6 +985,8 @@ export interface VideoPasta {
   miniatura_url: string | null
   /** 1.6.3: o vídeo já é em pé (celular em pé; considera a rotação). Ausente no motor antigo: o Estúdio tenta pela miniatura. */
   vertical?: boolean
+  /** 1.7.7: hora local da gravação (ISO, sem fuso); null quando o arquivo não diz */
+  gravado_em?: string | null
 }
 
 // ------------------------------------------------------------------ Referências

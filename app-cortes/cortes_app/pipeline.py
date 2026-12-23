@@ -1788,6 +1788,9 @@ def renderizar(lote: str, ids: list | None = None) -> None:
     prontos = pasta(lote) / "prontos"
     prontos.mkdir(exist_ok=True)
     edicao = plano.get("modo") == "edicao"
+    if edicao and not (plano.get("edicao") or {}).get("trechos"):      # 1.7.7: roteiro vazio (lotes de antes): diz o que fazer
+        raise RuntimeError("O roteiro deste vídeo está vazio: o app não achou fala nos vídeos. Abra “Ajustar e gerar de novo” e, em “Áudio "
+                           "e tipo do vídeo”, escolha “Só juntar os vídeos”.")
     if not edicao:
         registrar_decisoes(lote, plano, "gerar", dados)
     # 1.6.1: "+curta" = só a versão curta ("Gerar versão curta" do Publicar); a longa pronta é reaproveitada

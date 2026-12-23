@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Captions, Check, Clapperboard, Loader2, Moon, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { AlertTriangle, Captions, Check, ChevronDown, ChevronUp, Clapperboard, Loader2, Moon, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { api, urlMiniatura } from '../../api/client'
 import type { Edicao, Enquadramento, Lote, PlanoEdicao, Transcricao, Trecho } from '../../api/types'
 import { Botao, BotaoIcone, Cartao, Interruptor, Segmentado, Selecao } from '../../components/ui'
@@ -323,6 +323,11 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarSeguro, 
                         começa em {mmss(iniciosCena[i] ?? 0)} no vídeo final · trecho de {mmss(t.fim - t.inicio)}
                       </span>
                     </span>
+                    {/* 1.7.7: "Só juntar os vídeos" muda a ordem aqui também */}
+                    {narr?.tipo === 'juntar' && <span className="flex shrink-0">
+                      <BotaoIcone icone={ChevronUp} rotulo={`Cena ${k + 1}: mais cedo`} disabled={i === 0} onClick={() => mudar((x) => { x.trechos.splice(i - 1, 0, ...x.trechos.splice(i, 1)) })} />
+                      <BotaoIcone icone={ChevronDown} rotulo={`Cena ${k + 1}: mais tarde`} disabled={i === e.trechos.length - 1} onClick={() => mudar((x) => { x.trechos.splice(i + 1, 0, ...x.trechos.splice(i, 1)) })} />
+                    </span>}
                     <BotaoIcone icone={Trash2} rotulo="Apagar cena" disabled={e.trechos.length <= 1} onClick={() => mudar((x) => { x.trechos.splice(i, 1) })} />
                   </div>
                 ))}

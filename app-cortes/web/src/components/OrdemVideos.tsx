@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import type { DragEvent } from 'react'
-import { ChevronDown, ChevronUp, GripVertical, Loader2 } from 'lucide-react'
+import { ChevronDown, ChevronUp, Clock, GripVertical, Loader2 } from 'lucide-react'
 import type { VideoPasta } from '../api/types'
 import { Miniatura } from './Midia'
 import { Botao, BotaoIcone } from './ui'
@@ -77,6 +77,14 @@ export function OrdemVideos({ videos, mudar, carregando }:
     setAlvo(null)
   }
 
+  /** 1.7.7: celular e GoPro misturados saem fora de ordem pelo nome; pela hora, saem como o dia aconteceu. Sem hora: no fim, como estavam. */
+  const comHora = videos.filter((v) => v.gravado_em).length
+  const semHora = videos.length - comHora
+  function porHora() {
+    mudar((l) => l.map((v, i) => ({ v, i })).sort((a, b) => (a.v.gravado_em ?? '9').localeCompare(b.v.gravado_em ?? '9') || a.i - b.i).map((x) => x.v))
+    setAnuncio(`Vídeos na ordem em que foram gravados${semHora ? `; ${semHora} sem hora no fim` : ''}`)
+  }
+
   const marcarTodos = (m: boolean) => mudar((l) => l.map((v) => ({ ...v, marcado: m })))
 
   return (
@@ -89,6 +97,7 @@ export function OrdemVideos({ videos, mudar, carregando }:
         </span>
         {carregando && <Loader2 className="h-3.5 w-3.5 animate-spin text-primario-claro" aria-label="Lendo a pasta" />}
         <span className="ml-auto flex gap-1">
+          {comHora > 1 && <Botao tam="sm" variante="fantasma" icone={Clock} onClick={porHora} title={semHora ? `${semHora} sem hora no arquivo vão para o fim` : undefined}>Ordenar pela hora da gravação</Botao>}
           <Botao tam="sm" variante="fantasma" disabled={marcados.length === videos.length} onClick={() => marcarTodos(true)}>Marcar todos</Botao>
           <Botao tam="sm" variante="fantasma" disabled={!marcados.length} onClick={() => marcarTodos(false)}>Desmarcar todos</Botao>
         </span>
@@ -125,7 +134,7 @@ export function OrdemVideos({ videos, mudar, carregando }:
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className={cx('block truncate text-[14px]', v.marcado ? 'text-texto' : 'text-texto3')} title={v.caminho}>{v.nome}</span>
-                  <span className="num block text-[12px] text-texto3">{mmss(v.duracao)} · {bytes(v.tamanho)}</span>
+                  <span className="num block text-[12px] text-texto3">{mmss(v.duracao)} · {bytes(v.tamanho)}{v.gravado_em && ` · gravado ${v.gravado_em.slice(8, 10)}/${v.gravado_em.slice(5, 7)} às ${v.gravado_em.slice(11, 16)}`}</span>
                 </span>
               </label>
               <span className="flex shrink-0">
