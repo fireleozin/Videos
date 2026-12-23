@@ -352,7 +352,7 @@ def test_revisao_comeca_pelos_cortes_e_menu_curto():
 
 def test_ajuda_ao_lado_do_sino_e_tela_de_atualizacao():
     menu = _fonte("components/Layout.tsx")
-    assert re.search(r"<ChipAtualizacao />\s*<AjudaTopo />\s*<BotaoClaroEscuro />\s*<Notificacoes />", menu) and "<TelaAtualizando />" in menu
+    assert re.search(r"<ChipAtualizacao />\s*<AjudaTopo />\s*<BotaoClaroEscuro />\s*<ErrosGuardados />\s*<Notificacoes />", menu) and "<TelaAtualizando />" in menu
     assert "mostrarAtualizando({ versao, atual })" in _fonte("components/Atualizacao.tsx")
     tela = _fonte("components/TelaAtualizando.tsx")
     assert "fetch('/api/saude'" in tela and "'estudio-de-cortes'" in tela and "window.location.reload()" in tela and "Não clique no atalho" in tela
