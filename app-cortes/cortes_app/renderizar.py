@@ -2298,7 +2298,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                     popups_orig += [(t_["video"], tp) for tp, _ in efeitos.achar_dinheiro(ws_, espaco=espaco_valor)]
                     if memes.get("popup_numeros", True):
                         popups_orig += [(t_["video"], tp) for tp, _, _ in efeitos.achar_numeros(
-                            ws_, 15.0, __import__("cortes_app.canais", fromlist=["x"]).eh_motorista(
+                            ws_, espaco_valor, __import__("cortes_app.canais", fromlist=["x"]).eh_motorista(
                                 cfg, cfg.get("canal") or corte.get("canal")))]
             coment_orig = []
             if memes.get("comentarios", True):

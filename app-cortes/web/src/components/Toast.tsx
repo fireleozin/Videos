@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react'
 import { cx } from '../lib/formato'
@@ -21,11 +21,15 @@ interface ErrosApi { erros: ErroGuardado[]; verTodos: () => void; tirar: (texto?
 const CtxErros = createContext<ErrosApi>({ erros: [], verTodos: () => {}, tirar: () => {} })
 export const useErrosGuardados = () => useContext(CtxErros)
 const MAX_ERROS = 20
+const CHAVE_ERROS = 'erros-guardados'      // recarregar a janela não perde; fechar o app limpa
 
 let seq = 0
 export function ProvedorToast({ children }: { children: ReactNode }) {
   const [itens, setItens] = useState<Item[]>([])
-  const [erros, setErros] = useState<ErroGuardado[]>([])
+  const [erros, setErros] = useState<ErroGuardado[]>(() => {
+    try { const l = JSON.parse(sessionStorage.getItem(CHAVE_ERROS) ?? '[]'); return Array.isArray(l) ? l : [] } catch { return [] }
+  })
+  useEffect(() => { try { sessionStorage.setItem(CHAVE_ERROS, JSON.stringify(erros)) } catch { /* sem armazenamento */ } }, [erros])
   const relogios = useRef(new Map<number, ReturnType<typeof setTimeout>>())
   const tirar = useCallback((id: number) => {
     clearTimeout(relogios.current.get(id))
@@ -64,9 +68,14 @@ export function ProvedorToast({ children }: { children: ReactNode }) {
     }),
     [por],
   )
+  useEffect(() => {
+    const avisar = () => por('info', 'Abri no seu navegador. Se não apareceu, veja na barra de tarefas.')
+    window.addEventListener('abriu-no-navegador', avisar)
+    return () => window.removeEventListener('abriu-no-navegador', avisar)
+  }, [por])
   const guardados = useMemo<ErrosApi>(() => ({
     erros,
-    verTodos: () => setErros((l) => (l.some((e) => !e.visto) ? l.map((e) => ({ ...e, visto: true })) : l)),
+    verTodos: () => { setItens((l) => l.filter((i) => i.tipo !== 'erro')); setErros((l) => (l.some((e) => !e.visto) ? l.map((e) => ({ ...e, visto: true })) : l)) },      // o balão não fica por cima da lista
     tirar: (texto) => setErros((l) => (texto === undefined ? [] : l.filter((e) => e.texto !== texto))),
   }), [erros])
   return (

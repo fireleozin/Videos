@@ -220,6 +220,12 @@ def teto_por_video(duracao: float) -> int:
     return 1 if d < 300 else max(2, int(d // 360) + 1)
 
 
+def teto_folgado(duracao: float, a_cada: float = 55.0) -> int:
+    """1.8.2 (pedido da dona: 4 min e meio deram 1 corte só): o teto de cima é para um vídeo não tomar o lote de vários. Quando falta corte
+    para o lote, e nas "Outras sugestões", cabe 1 a cada `a_cada` s (mais, se a pessoa pediu cortes compridos)."""
+    return max(teto_por_video(duracao), int(float(duracao or 0) // a_cada))
+
+
 # palavras que SÓ quem trabalha com app de corrida fala (o "auto" só liga o tema com elas; "meta", "corrida",
 # "viagem", "mapa", "nota", "black", "toca" aparecem em qualquer canal: jogo, culinária, vlog)
 TEMA_EXCLUSIVO = {
@@ -1414,10 +1420,10 @@ def _parecido(c: dict, e: dict) -> float:
 
 
 # ---------------------------------------------------------------- escolha
-def escolher(videos: list, cfg: dict, sugestoes: list | None = None) -> list:
+def escolher(videos: list, cfg: dict, sugestoes: list | None = None, ocupados: list | None = None) -> list:
     """Os n + reservas cortes do lote. Se `sugestoes` (lista) for passada, recebe até sugestoes_total - n (15, ou até 20 com
     "Mais sugestões" ligado no canal) candidatos a mais, em
-    ordem, para a tela "Outras sugestões"."""
+    ordem, para a tela "Outras sugestões". `ocupados` = cortes que já estão no lote (os do Claude): só acha em volta deles."""
     n_post = int(cfg.get("cortes_por_lote", 5))
     n = n_post + int(cfg.get("cortes_reserva", 2))
     n_longos = int(cfg.get("cortes_longos", 2))
@@ -1506,21 +1512,34 @@ def escolher(videos: list, cfg: dict, sugestoes: list | None = None) -> list:
         c["_t_dia"] = v["hora_ini"].timestamp() + c["a"] if v and v.get("hora_ini") else None
         _perfil(c, tema, fim_do_dia)
 
+    folga = {"teto": teto_por_video}
+    dur_alvo = float(cfg.get("duracao_alvo") or 0)       # 1.8.2: "Duração de cada corte" escolhida no Estúdio
+
+    def do_lote(dur):
+        return teto_folgado(dur, max(40.0, dur_alvo * 1.3) if dur_alvo else 55.0)
+    if ocupados:
+        folga["teto"] = do_lote
+        cands = [c for c in cands if not any(x["video"] == t["video"] and x["inicio"] < t["fim"] + 5 and t["inicio"] < x["fim"] + 5
+                                             for o in ocupados for x in o.get("trechos") or [] for t in c["trechos"])]
+
     def livre(c, escolhidos):
+        vao = 20 if folga["teto"] is teto_por_video else 3
         for t in c["trechos"]:
             mesmo = [e for e in escolhidos if any(x["video"] == t["video"] for x in e["trechos"])]
             v = por_id.get(t["video"]) or {}
-            teto = teto_por_video(v.get("duracao") or 0)        # proporcional: 1 corte a cada ~6 min
+            teto = folga["teto"](v.get("duracao") or 0)        # proporcional: 1 corte a cada ~6 min (ver teto_folgado)
             if len(mesmo) >= teto:
                 return False
             for e in mesmo:
                 for x in e["trechos"]:
-                    if x["video"] == t["video"] and not (t["fim"] + 20 <= x["inicio"] or t["inicio"] >= x["fim"] + 20):
+                    if x["video"] == t["video"] and not (t["fim"] + vao <= x["inicio"] or t["inicio"] >= x["fim"] + vao):
                         return False
         return True
 
     def ajustado(c, escolhidos, rigor):
         p = c["pontos"]
+        if dur_alvo:                            # longe da duração pedida perde feio, mas ainda entra se não houver outro
+            p -= 3.0 * max(0.0, abs(c["liquida"] - dur_alvo) - 0.12 * dur_alvo)
         if rigor >= 1:
             mesmo_frame = sum(1 for e in escolhidos if c["_frame"] and e["_frame"] == c["_frame"])
             p *= (0.6 if rigor >= 2 else 0.8) ** mesmo_frame
@@ -1548,11 +1567,11 @@ def escolher(videos: list, cfg: dict, sugestoes: list | None = None) -> list:
             return False
         return True
 
-    def montar(rigor, total):
-        esc = []
+    def montar(rigor, total, ja=()):
+        esc = list(ja)
         for quer_longo, alvo in ((True, n_longos), (False, total)):
             while (sum(e["longo"] for e in esc) < alvo) if quer_longo else (len(esc) < alvo):
-                opc = [c for c in cands if c["longo"] == quer_longo and c not in esc and pode(c, esc, rigor)]
+                opc = [c for c in cands if (c["longo"] == quer_longo or (dur_alvo >= 66 and not quer_longo)) and c not in esc and pode(c, esc, rigor)]
                 if not opc:
                     break
                 esc.append(max(opc, key=lambda c: ajustado(c, esc, rigor)))
@@ -1589,6 +1608,11 @@ def escolher(videos: list, cfg: dict, sugestoes: list | None = None) -> list:
         if len(escolhidos) >= min(n_post, len(cands)) and sum(e["longo"] for e in escolhidos) >= \
                 min(n_longos, sum(c["longo"] for c in cands)):
             break
+    if len(escolhidos) < n_post:             # pouco vídeo: completa sem mexer no que já foi escolhido, ainda sem repetir assunto
+        folga["teto"] = do_lote
+        for rigor in (2, 1):
+            escolhidos = montar(rigor, n_post, escolhidos)
+    folga["teto"] = lambda dur: do_lote(dur) + teto_folgado(dur, 40.0)      # "Outras sugestões": a pessoa é que escolhe
     extras = []
     if sugestoes is not None:
         alvo_total = max(int(cfg.get("sugestoes_total") or 15), n)     # 1.7.2: "Mais sugestões" do canal (até 20)

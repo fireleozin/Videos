@@ -139,7 +139,7 @@ function ContaElevenLabs({ est, mudou }: { est: EstadoEleven; mudou: (e: EstadoE
   const entrar = () => acao('entrar', async () => {
     const { url } = await apiVoz.entrar()
     await abrirSite(url)
-    toast.info('Entre na sua conta no navegador que abriu. Depois é só voltar para cá.')
+    toast.info('Entre na sua conta no navegador que abriu (se não apareceu, veja na barra de tarefas). Depois é só voltar para cá.')
     clearInterval(espera.current)
     const ate = Date.now() + 5 * 60_000
     espera.current = setInterval(async () => {
@@ -731,13 +731,13 @@ export default function Voz() {
   const vsEst = dados.voicestudio
   const pronto = provedor === 'local' ? !!motorUsado : provedor === 'voicestudio' ? vsEst.configurado
     : (el.tem_chave || el.logado) && !!perfilSel?.elevenlabs
-  const motivo = !perfilSel ? 'Crie ou escolha uma voz.' : !texto.trim() ? 'Escreva o texto.'
+  const faltaCriar = provedor === 'elevenlabs' && (el.tem_chave || el.logado) && !!perfilSel && !perfilSel.elevenlabs
+  const motivo = !perfilSel ? 'Crie ou escolha uma voz.'
+    : faltaCriar ? `Falta criar a voz “${perfilSel.nome}” na ElevenLabs (só na primeira vez).` : !texto.trim() ? 'Escreva o texto.'
     : provedor === 'local' && !motorUsado ? 'Instale um modelo de voz (ao lado).'
     : provedor === 'voicestudio' && !vsEst.configurado ? 'Instale o VoiceStudio (ao lado) ou conecte um que já esteja aberto.'
-    : provedor === 'elevenlabs' && !(el.tem_chave || el.logado) ? 'Entre com a ElevenLabs ou cole sua chave (ao lado).'
-    : provedor === 'elevenlabs' && !perfilSel.elevenlabs ? `Falta criar a voz “${perfilSel.nome}” na ElevenLabs (só na primeira vez).` : null
+    : provedor === 'elevenlabs' && !(el.tem_chave || el.logado) ? 'Entre com a ElevenLabs ou cole sua chave (ao lado).' : null
 
-  const faltaCriar = provedor === 'elevenlabs' && (el.tem_chave || el.logado) && !!perfilSel && !perfilSel.elevenlabs
 
   const mudarProvedor = (p: Provedor) => { setProvedor(p); apiVoz.preferencias({ provedor: p }).catch(() => {}) }
   const gerar = async (confirmado = false, cienteLicenca = false) => {

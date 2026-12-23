@@ -346,6 +346,14 @@ def cfg_do_lote(dados: dict) -> dict:
     canal_opcoes.aplicar(cfg, cfg["canal"])
     if op.get("quantidade"):
         cfg["cortes_por_lote"] = int(op["quantidade"])
+    try:                                   # 1.8.2: "Duração de cada corte" do Estúdio (a tela mandava e ninguém lia)
+        alvo = float(op.get("duracao_alvo_s") or 0)
+    except (TypeError, ValueError):
+        alvo = 0.0
+    if 10 <= alvo <= 180:
+        cfg["duracao_alvo"] = alvo
+        if alvo < 66:                      # a pessoa pediu curto: o lote não cobra cortes de mais de 1 min
+            cfg["cortes_longos"] = 0
     from . import pedido                   # 1.4.1: "O que você quer neste vídeo?" (só vale com o Claude)
     cfg["pedido"] = pedido.do_lote(op.get("pedido"), canais.eh_motorista(cfg, cfg["canal"]))
     for k in ("desfocar_placas", "bipe_palavrao"):     # a escolha feita no lote (Estúdio) vale mais que a do canal
@@ -1337,6 +1345,11 @@ def _analisar_cortes(lote: str, dados: dict, videos: list, cfg: dict, regras: st
         except Exception as e:  # noqa: BLE001
             log(lote, f"Modo sem IA (reserva) falhou: {e}")
         validos = [c for c in cortes if c.get("aprovado", True)]
+        if len(validos) + sum(not _sobrepoe(c, validos) for c in reserva_h) < int(cfg.get("cortes_por_lote", 5)):
+            try:                    # 1.8.2: pouco vídeo e poucos cortes: procura de novo só no que o Claude deixou livre
+                reserva_h += heuristica.escolher(videos, cfg, ocupados=validos + reserva_h)
+            except Exception as e:  # noqa: BLE001
+                log(lote, f"Completar no que sobrou do vídeo falhou: {e}")
         for c in reserva_h:
             if len(validos) >= n_total:
                 break

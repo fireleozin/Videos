@@ -499,6 +499,18 @@ def escolher(videos: list, cfg: dict, regras: str) -> list:
               f"Pelo menos {longos} devem ter mais de {minimo:.0f} s de conteúdo somando os trechos depois de tirar as "
               f"pausas (se o material permitir, sem encher linguiça); os demais entre 20 e 60 s.\n\n"
               + _transcricoes(videos, cfg))
+    alvo = float(cfg.get("duracao_alvo") or 0)
+    if alvo:
+        pedido += (f"\n\nDURAÇÃO PEDIDA PELA PESSOA (vale mais que as durações acima): TODOS os cortes com cerca de {alvo:.0f} s de conteúdo, "
+                   f"entre {alvo * 0.85:.0f} e {alvo * 1.2:.0f} s, somando os trechos e já sem as pausas. Para chegar lá, comece antes (o contexto) e "
+                   "termine depois (a reação e o desfecho), ou junte trechos do mesmo assunto; nunca silêncio nem repetição. Mais curto, só se "
+                   "o assunto não render mesmo, e diga isso em \"motivo\".")
+    minutos = sum(float((v.get("transcricao") or {}).get("duracao") or 0) for v in videos) / 60
+    esperado = min(n + reservas, max(1, int(minutos * 60 / max(70.0, alvo * 1.25))))
+    if esperado < n + reservas:              # 1.8.2: pouco material não é motivo para desistir cedo (4 min e meio davam 2)
+        pedido += (f"\n\nSão {minutos:.1f} min de material: percorra o vídeo INTEIRO, do começo ao fim, e procure por volta de {esperado} "
+                   "momento(s) diferente(s): cada assunto, reação, valor ou virada pode ser um corte. A pessoa quer ter opções para escolher: "
+                   "devolva também os medianos, com a nota honesta. Só devolva menos se não houver mesmo outro momento.")
     from . import pedido as _pedido          # 1.4.1: "O que você quer neste vídeo?" (prioridade de conteúdo)
     extra = _pedido.bloco(cfg.get("pedido", ""))
 
@@ -515,6 +527,8 @@ def escolher(videos: list, cfg: dict, regras: str) -> list:
         res = chamar(pedido + "\n\nATENÇÃO: a resposta anterior veio sem nenhum corte aproveitável. Devolva pelo menos 1: o melhor momento do "
                      "material, mesmo que o vídeo seja curto ou o corte não chegue à duração pedida (dê a nota que ele merece). Em \"trechos\", "
                      f"use só estes vídeos: {', '.join(v['id'] for v in videos)}; e os tempos em segundos, como na transcrição.")
+        if extra:
+            cfg["_aviso_pedido"] = _pedido.ler_aviso(res)
         cortes = _cortes_validos(res, videos)
     for c in cortes:
         c["forca"] = forca(c)
@@ -714,6 +728,9 @@ def criticar(cortes: list, videos: list, cfg: dict, regras: str) -> dict:
                  {"duracao_s": c.get("duracao"), "fala_chave": c.get("fala_chave", "")} for c in cortes]
     pedido = ("PROPOSTAS DE CORTE:\n" + json.dumps(propostas, ensure_ascii=False, indent=1)
               + "\n\nTRANSCRIÇÃO ORIGINAL:\n" + _transcricoes(videos, cfg))
+    if cfg.get("duracao_alvo"):
+        pedido += (f"\n\nA pessoa pediu cortes de cerca de {float(cfg['duracao_alvo']):.0f} s: não rejeite por ser comprido nem encurte para "
+                   "menos de 85% disso.")
     from . import pedido as _pedido
     res = chamar_claude(cfg, prompt_critico(cfg) + regras + _pedido.bloco(cfg.get("pedido", ""), critico=True), pedido,
                         SCHEMA_CRITICA)
