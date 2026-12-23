@@ -229,3 +229,30 @@ def test_o_que_mais_ocupa(bib):
     _baixar("v1", 5000)
     r = bib.get("/api/acervo/ocupacao").json()
     assert r["partes"][0]["tamanho"] >= 5000 and sum(p["tamanho"] for p in r["partes"]) == r["total"]
+
+
+def test_limpeza_nao_apaga_no_escuro(bib, monkeypatch):
+    v = _baixar("v1", velho=True)
+    lid = "2026-12-20_100000"
+    _lote(lid, "revisao", videos=[{"id": "V1", "caminho": str(v)}])
+    cfg = dict(config.carregar(), limpeza_ativa=True)
+    lj = config.LOTES / lid / "lote.json"
+    inteiro = lj.read_text(encoding="utf-8")
+    for estrago in ('{"id": "x", "vid', inteiro[:-3]):            # cortado antes e depois dos caminhos
+        lj.write_text(estrago, encoding="utf-8")
+        limpeza.executar(cfg=cfg)
+        assert v.exists()
+        assert bib.post("/api/acervo/apagar", json={"id": "download:v1"}).status_code == 409 and v.exists()
+
+
+def test_download_com_uma_parte_em_uso_fica_inteiro(bib):
+    v = _baixar("p1", velho=True)
+    narr = v.with_name("n.m4a")
+    narr.write_bytes(b"x")
+    servidor._dl_estado["p1"]["audios"] = [str(narr)]
+    _lote("2026-01-01_100000", "pronto", videos=[{"id": "V1", "caminho": str(v)}])
+    st = config.LOTES / "2026-01-01_100000" / "status.json"
+    st.write_text(json.dumps(dict(json.loads(st.read_text(encoding="utf-8")), atualizado=1e9)), encoding="utf-8")
+    _lote("2026-12-20_100000", "revisao", opcoes={"narracao": str(narr)})
+    limpeza.executar(cfg=dict(config.carregar(), limpeza_ativa=True))
+    assert v.exists() and narr.exists() and _itens(bib)["download:p1"]["some_em_dias"] is None

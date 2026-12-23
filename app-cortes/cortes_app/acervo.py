@@ -122,6 +122,8 @@ def _ler_textos(arq: Path) -> set:
                 _colher(json.loads(f'"{x}"'), achados)
             except ValueError:
                 continue
+        if arq.name == "lote.json" and not any(os.path.isabs(x) for x in achados):
+            raise OSError("lote estragado: não dá para saber o que ele usa") from None
     return achados
 
 
@@ -331,6 +333,8 @@ def caminho(chave: str) -> Path:
 
 def apagar(chave: str) -> dict:
     """Apaga do PC (ou tira da lista, se o arquivo está na pasta da pessoa). Lote que ainda vai usar o arquivo impede."""
+    if chave.startswith("voz:"):            # a cópia na ElevenLabs pode demorar; nenhuma limpeza mexe nas vozes
+        return _apagar(chave)
     with TRAVA:
         return _apagar(chave)
 
@@ -345,7 +349,8 @@ def _apagar(chave: str) -> dict:
     if presos and not so_lista:
         raise NaoPode(f"O lote “{presos[0]}” ainda usa este arquivo e não foi gerado. Gere ou apague o lote antes.")
     if lista["lotes_ilegiveis"] and not so_lista:
-        raise NaoPode(f"Não consegui conferir agora se o lote “{lista['lotes_ilegiveis'][0]}” usa este arquivo. Tente de novo em instantes.")
+        raise NaoPode(f"Não consegui conferir agora se o lote “{lista['lotes_ilegiveis'][0]}” usa este arquivo. Tente de novo em instantes; se "
+                      "continuar assim, o lote está estragado: apague ele em Meus lotes.")
     tipo, _, x = chave.partition(":")
     aviso = None
     if tipo == "download":

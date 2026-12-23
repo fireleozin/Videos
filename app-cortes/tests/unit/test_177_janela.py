@@ -58,3 +58,24 @@ def test_fechar_o_app_fecha_todas_as_janelas_e_nunca_trava(monkeypatch):
     assert janela.fechar_todas() == 2 and foi == [1, 2]
     monkeypatch.setattr(janela, "janelas_do_app", lambda: 1 / 0)
     assert janela.fechar_todas() == 0
+
+
+def test_atualizar_nao_fecha_a_janela_e_fechar_fecha(monkeypatch):
+    """Achado do crítico: a atualização também encerra o app, e a janela com o andamento sumia."""
+    from cortes_app import atualizacao, servidor
+    foi, agendado = [], []
+    monkeypatch.setattr(janela, "fechar_todas", lambda: foi.append(1))
+    monkeypatch.setattr(servidor, "fechar_janela", False)
+    monkeypatch.setattr(servidor, "ao_encerrar", lambda: inicio._fechar_janela_se_pedido(servidor))
+    monkeypatch.setattr(servidor.threading, "Timer", lambda s, f, *a, **k: type("T", (), {"start": lambda self: agendado.append(f)})())
+    monkeypatch.setattr(atualizacao, "iniciar", lambda *a, **k: {"ok": True})
+    monkeypatch.setattr(servidor.fila, "parar_vigia", lambda *a, **k: True, raising=False)
+    servidor._atualizar_agora()
+    for f in agendado:
+        f()
+    assert agendado and not foi
+    agendado.clear()
+    servidor.sair_do_app()
+    for f in agendado:
+        f()
+    assert foi == [1]

@@ -38,6 +38,7 @@ from .janela import abrir_janela  # noqa: E402,F401
 
 VERSAO = atualizacao.instalada().get("versao") or "dev"
 ao_encerrar = None            # definido por inicio.py: fecha o app (usado pela atualização)
+fechar_janela = False         # 1.8.0: a pessoa clicou em Fechar/Sair: a janela fecha junto (inicio._fechar_janela_se_pedido)
 depois_de_fechar = None       # algo a fazer depois que o servidor fechou
 _ultimo_sinal = time.time()
 # 1.7.6: o ícone perto do relógio (a setinha do Windows) está lá? "" = ainda não tentou. Vai no diagnóstico
@@ -1492,7 +1493,7 @@ def _downloads_lista() -> list:
         _dl_carregar()
         for d in _dl_estado.values():   # arquivo apagado pela limpeza (ou pela usuária)
             if d.get("estado") == "pronto" and d.get("arquivo") and not Path(d["arquivo"]).exists():
-                resta = next((a for a in d.get("arquivos") or [] if Path(a).exists()), None)
+                resta = next((a for a in [*(d.get("arquivos") or []), *(d.get("audios") or [])] if Path(a).exists()), None)
                 if resta:                # 1.8.0: vieram vários e só alguns saíram
                     d["arquivo"] = resta
                     continue
@@ -2084,6 +2085,8 @@ def sair_do_app():
         pass
 
     def _fechar():
+        global fechar_janela
+        fechar_janela = True
         if ao_encerrar is not None:
             ao_encerrar()
         else:                      # aberto pelo .bat antigo (sem inicio.py): encerra o processo

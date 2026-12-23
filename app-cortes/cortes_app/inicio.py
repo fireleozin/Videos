@@ -465,6 +465,13 @@ def _abrir_e_fechar_antigas(url: str, servidor) -> None:
             servidor.marcar_sinal()
 
 
+def _fechar_janela_se_pedido(servidor) -> None:
+    """1.8.0: só quando a PESSOA mandou fechar (menu ou ícone). Na atualização o app também encerra, mas a janela fica, mostrando o andamento."""
+    if servidor.fechar_janela:
+        from cortes_app import janela
+        janela.fechar_todas()
+
+
 def main() -> None:
     global _SILENCIOSO
     _SILENCIOSO = bool(os.environ.pop("CORTES_ATUALIZANDO", None))
@@ -521,9 +528,7 @@ def main() -> None:
         if not trava_fim.acquire(blocking=False):
             return
         try:
-            if not servidor.depois_de_fechar:          # atualizando: a janela fica, mostrando o andamento
-                from cortes_app import janela
-                janela.fechar_todas()
+            _fechar_janela_se_pedido(servidor)
             srv.should_exit = True
             fio.join(timeout=15)
             print("Destaq fechado.", flush=True)
@@ -545,6 +550,8 @@ def main() -> None:
                          "Downloads param; o que já estava sendo analisado ou gerado termina sozinho em segundo "
                          "plano.", pergunta=True):
                 return
+        if perguntar:                      # "Sair" do ícone perto do relógio
+            servidor.fechar_janela = True
         encerrando.set()
         srv.should_exit = True
         t = threading.Thread(target=finalizar, name="finalizar", daemon=True)   # sai mesmo se a bandeja travar
