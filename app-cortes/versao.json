@@ -1,12 +1,11 @@
 {
-  "versao": "1.8.1",
-  "commit": "950b686eb5f694faad1074a004d4c85ea9257621",
+  "versao": "1.8.2",
+  "commit": "93caee4676a567bff7f54d1c7d1112748e4351ef",
   "data": "2026-12-23",
   "novidades": [
-    "Destaq com modo claro e modo escuro: troque num clique, no sol ou na lua ao lado do sino.",
-    "O borrão das placas não sai mais com faixas verdes e roxas nos PCs mais fortes.",
-    "No Estúdio, \"Escolher vídeos\" mostra os arquivos e você pega um só ou vários. Trocar o modelo do Claude abre ali mesmo.",
-    "Erro não some mais: a mensagem fica guardada no \"!\" ao lado do sino. Logins e links abrem no navegador que você já usa.",
-    "Cartão de valor com plim também na \"Narração por cima\". Em Clonar voz, as falas continuam na lista e dá para excluir."
+    "Destaq respeita a duração que você escolhe: pediu cortes de 90 segundos, eles saem perto disso quando o assunto rende.",
+    "Vídeo curto rende mais: o app procura no vídeo inteiro e traz mais opções de corte.",
+    "O desfoque de placas erra muito menos com a tela do celular e o painel, e o borrão ficou do tamanho da placa.",
+    "Ao abrir um site, o app avisa onde olhar. A lista de erros do \"!\" não some ao recarregar a janela."
   ]
 }
