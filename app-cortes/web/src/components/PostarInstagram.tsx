@@ -9,7 +9,7 @@ import { diaISO, rotuloDia } from '../lib/formato'
 import { useDados } from '../lib/hooks'
 import { Miniatura } from './Midia'
 import { useToast } from './Toast'
-import { Aviso, Botao, Modal } from './ui'
+import { Aviso, Botao, Modal, useConfirmar } from './ui'
 
 const ANDANDO = ['enviando', 'processando', 'publicando']
 export const NA_FILA = ['aguardando', 'enviando', 'processando', 'pronto', 'publicando']
@@ -124,8 +124,8 @@ function Conectar({ canal, fechar, pronto }: { canal: string; fechar: () => void
   )
 }
 
-function Aprovar({ c, conta, texto, dia, canal, fechar, pronto }:
-  { c: CorteBiblioteca; conta: ContaRede; texto: string; dia: string; canal: string; fechar: () => void; pronto: () => void }) {
+function Aprovar({ c, conta, texto, dia, canal, fechar, pronto, trocar, desconectar }:
+  { trocar: () => void; desconectar: () => void; c: CorteBiblioteca; conta: ContaRede; texto: string; dia: string; canal: string; fechar: () => void; pronto: () => void }) {
   const toast = useToast()
   const sugerido = c.horario ? `${dia}T${c.horario}` : ''
   const [quando, setQuando] = useState(sugerido && new Date(sugerido).getTime() > Date.now() + 10 * 60000 ? sugerido : '')
@@ -159,6 +159,9 @@ function Aprovar({ c, conta, texto, dia, canal, fechar, pronto }:
       {passou && <p className="mt-1 text-[12px] text-erro">Esse horário já passou.</p>}
       <p className="mt-2 text-[13px] leading-5 text-texto2">Para agendar, o PC precisa estar <b className="text-texto">ligado e com o Destaq aberto</b> na hora. O app não deixa o Windows suspender sozinho nesse dia. Vai estar com o PC desligado?{' '}
         <a href="https://business.facebook.com/latest/reels_composer" target="_blank" rel="noreferrer" className="text-primario-claro hover:underline">Agende no site da Meta</a> e marque “Já postei” aqui.</p>
+      <p className="mt-3 flex gap-4 border-t border-linha pt-3 text-[12px] text-texto3">Conta de postar: @{conta.usuario}
+        <button type="button" className="text-texto2 hover:text-texto hover:underline" onClick={trocar}>Trocar</button>
+        <button type="button" className="text-texto2 hover:text-texto hover:underline" onClick={desconectar}>Desconectar</button></p>
     </Modal>
   )
 }
@@ -167,6 +170,8 @@ function Aprovar({ c, conta, texto, dia, canal, fechar, pronto }:
 export function PostarInstagram({ c, texto, dia, canal, redes, atualizar, antes, jaPostado }:
   { c: CorteBiblioteca; jaPostado: boolean; texto: string; dia: string; canal: string; redes: EstadoRedes | undefined; atualizar: () => void; antes: () => Promise<unknown> }) {
   const [tela, setTela] = useState<'conectar' | 'aprovar' | null>(null)
+  const confirmar = useConfirmar()
+  const toast = useToast()
   if (!redes) return null
   const conta = redes.contas[canal]
   const p = postDoVideo(redes, c)
@@ -190,7 +195,13 @@ export function PostarInstagram({ c, texto, dia, canal, redes, atualizar, antes,
         </div>
       )}
       {tela === 'conectar' && <Conectar canal={canal} fechar={() => setTela(null)} pronto={() => { atualizar(); setTela(p ? null : 'aprovar') }} />}
-      {tela === 'aprovar' && conta && <Aprovar c={c} conta={conta} texto={texto} dia={dia} canal={canal} fechar={() => setTela(null)} pronto={() => { setTela(null); atualizar() }} />}
+      {tela === 'aprovar' && conta && <Aprovar c={c} conta={conta} texto={texto} dia={dia} canal={canal} fechar={() => setTela(null)} pronto={() => { setTela(null); atualizar() }}
+        trocar={() => setTela('conectar')} desconectar={async () => {
+          const n = redes.postagens.filter((x) => x.canal === canal && NA_FILA.includes(x.estado)).length
+          if (!(await confirmar({ titulo: `Desconectar @${conta.usuario}?`, texto: n ? `${n === 1 ? 'O vídeo agendado não vai' : `Os ${n} vídeos agendados não vão`} sair sozinho${n === 1 ? '' : 's'}.` : 'O Destaq apaga a chave deste PC. Nada muda no Instagram.', confirmar: 'Desconectar', perigo: true }))) return
+          try { await apiRedes.sair(canal); setTela(null) } catch (e) { toast.erro(e) } finally { atualizar() }
+        }} />}
+
     </div>
   )
 }
