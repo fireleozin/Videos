@@ -152,7 +152,8 @@ def resolvido_a_mao(lote: str, item: str, saiu: bool, versao: str | None = None)
             if (i["lote"], i["item_id"]) != (lote, item) or i["estado"] not in VIVOS or (versao and i["versao"] != versao):
                 continue
             if i["estado"] == "publicando":
-                achou = "tarde"
+                achou = "tarde"                              # não dá para segurar o que já foi pedido, mas dá para nunca pedir de novo
+                _mexer(i["id"], decisao="ja_postei" if saiu else "desisti")
                 continue
             if saiu:
                 _mexer(i["id"], estado="publicado", a_mao=True, era=i["estado"], erro=None, envio=None)
@@ -166,6 +167,8 @@ def desmarcado_a_mao(lote: str, item: str) -> None:
     """Desfez o "Já postei": o vídeo pode ser aprovado de novo, a não ser que o app não soubesse se ele saiu (aí a pergunta volta)."""
     with _mudando():
         for i in _ler()["itens"]:
+            if (i["lote"], i["item_id"]) == (lote, item) and i.get("decisao") == "ja_postei" and i["estado"] == "publicando":
+                _mexer(i["id"], decisao=None)
             if (i["lote"], i["item_id"]) == (lote, item) and i["estado"] == "publicado" and i.get("a_mao"):
                 _mexer(i["id"], estado="duvida" if i.get("era") == "duvida" else "cancelado", a_mao=False)
 
@@ -217,8 +220,30 @@ def _publicado(i: dict, post: str | None, url: str | None) -> None:
         _avisar(j)
 
 
+def _encerrar_na_duvida(i: dict, porque: str) -> None:
+    if _decisao(i) == "ja_postei":
+        _mexer(i["id"], ("publicando",), estado="publicado", a_mao=True, era="duvida", erro=None)
+    else:
+        _mexer(i["id"], ("publicando",), estado="duvida", erro=porque)
+
+
+def _decisao(i: dict) -> str | None:
+    """O que a pessoa disse ENQUANTO o app conferia (lido agora: `i` pode ser de antes do clique)."""
+    return next((x.get("decisao") for x in _ler()["itens"] if x["id"] == i["id"]), None)
+
+
 def _nao_saiu(i: dict) -> None:
     """A rede confirmou, várias vezes, que o vídeo não foi publicado. Só aqui dá para seguir em frente."""
+    with _mudando():                       # nenhum clique entra entre olhar a decisão e devolver para a fila
+        d = _decisao(i)
+        if d:
+            _mexer(i["id"], ("publicando",), envio=None, **({"estado": "publicado", "a_mao": True, "era": "cancelado", "erro": None} if d == "ja_postei"
+                                                           else {"estado": "cancelado", "erro": "Você tirou da fila de postagem."}))
+            return
+        _devolver(i)
+
+
+def _devolver(i: dict) -> None:
     e = base.ErroRede(i.get("recusa") or "O Instagram não publicou o vídeo.", i.get("recusa_tipo") or "passa")
     _falhou({**i, "perguntas": 0}, e, "pronto")
 
@@ -235,16 +260,17 @@ def _descobrir(i: dict) -> None:
         if e.tipo in ("passa", "limite") and n < 12:
             _mexer(i["id"], ("publicando",), perguntas=n + 1, proxima_em=base.agora() + 120, erro="Conferindo no Instagram se este vídeo saiu…")
         else:
-            _mexer(i["id"], ("publicando",), estado="duvida", erro=str(e))
+            _encerrar_na_duvida(i, str(e))
         return
+    n_nao = int(i.get("negativas") or 0)
     if s == "publicado":
         _publicado(i, (achou or {}).get("id"), (achou or {}).get("url"))
-    elif s == "pronto" and not achou and n >= 3:        # quatro respostas iguais, com minutos entre elas: não saiu
+    elif s == "pronto" and not achou and n_nao >= 3:    # quatro confirmações, com minutos entre elas: não saiu (falta de resposta não conta)
         _nao_saiu(i)
     elif n >= (5 if achou else 12):                      # as duas respostas discordam (outro post com o mesmo texto?), ou ela não sabe dizer
-        _mexer(i["id"], ("publicando",), estado="duvida", erro="O Instagram não soube dizer se este vídeo saiu.")
+        _encerrar_na_duvida(i, "O Instagram não soube dizer se este vídeo saiu.")
     else:
-        _mexer(i["id"], ("publicando",), perguntas=n + 1, proxima_em=base.agora() + 120, erro="Conferindo no Instagram se este vídeo saiu…")
+        _mexer(i["id"], ("publicando",), perguntas=n + 1, negativas=n_nao + 1 if s == "pronto" and not achou else 0, proxima_em=base.agora() + 120, erro="Conferindo no Instagram se este vídeo saiu…")
 
 
 def _passo(i: dict) -> None:
@@ -288,7 +314,7 @@ def _passo(i: dict) -> None:
             if agora - i["enviado_em"] > VALE_S:
                 raise base.ErroRede("O envio venceu.", "passa")
             # a partir daqui não tem volta: primeiro grava (nas duas cópias) que vai publicar, depois publica
-            j = _mexer(i["id"], ("pronto",), estado="publicando", publicando_em=agora, perguntas=0, proxima_em=0)
+            j = _mexer(i["id"], ("pronto",), estado="publicando", publicando_em=agora, perguntas=0, negativas=0, decisao=None, proxima_em=0)
             if j is None:
                 return
             try:

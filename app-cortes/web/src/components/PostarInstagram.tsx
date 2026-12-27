@@ -14,8 +14,9 @@ import { Aviso, Botao, BotaoCopiar, Modal, useConfirmar } from './ui'
 const ANDANDO = ['enviando', 'processando', 'publicando']
 export { NA_FILA }
 
-export function useRedes() {
-  return useDados<EstadoRedes>(apiRedes.estado, [], (d) => (d?.postagens.some((p) => ANDANDO.includes(p.estado)) ? 3000 : 20000))
+/** `ligado`: a função está ligada neste app (config postar_instagram). Desligada, a tela nem pergunta. */
+export function useRedes(ligado: boolean) {
+  return useDados<EstadoRedes>(() => (ligado ? apiRedes.estado() : Promise.resolve({ contas: {}, postagens: [] })), [ligado], (d) => !ligado ? 0 : (d?.postagens.some((p) => ANDANDO.includes(p.estado)) ? 3000 : 20000))
 }
 
 /** O post vivo (ou já publicado) deste vídeo; cancelado não conta. */

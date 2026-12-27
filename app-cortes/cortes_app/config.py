@@ -19,6 +19,7 @@ REGRAS = BASE / "regras.md"
 CONFIG_FILE = DADOS / "config.json"
 
 PADRAO = {
+    "postar_instagram": False,                 # 1.8.3: postar pela API da Meta (pede Página do Facebook e PC ligado na hora); guardado, sem botão
     # Claude (escolha dos momentos). Sem chave aqui, o SDK usa ANTHROPIC_API_KEY
     # ou o login feito com `ant auth login`.
     # 1.7.2: instalação nova começa "Sem IA" (IA paga é um plus); quem já usava sem ter escolhido continua na

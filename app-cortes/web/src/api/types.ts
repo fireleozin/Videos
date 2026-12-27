@@ -61,6 +61,8 @@ export type Esforco = 'low' | 'medium' | 'high' | 'xhigh'
 export type ModeloWhisper = 'large-v3-turbo' | 'small'
 
 export interface Config {
+  /** 1.8.3: postar no Instagram pela API da Meta (guardado, desligado de fábrica) */
+  postar_instagram?: boolean
   tem_chave: boolean
   /** 1.7.2: só os 4 últimos caracteres da chave guardada (a chave inteira nunca vem) */
   chave_final?: string

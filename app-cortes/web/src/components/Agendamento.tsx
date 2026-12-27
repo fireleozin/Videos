@@ -89,7 +89,8 @@ export function LembreteDaHora({ hoje, agora, horarios, porHorario, completo }:
 // ------------------------------------------------------------------ H7: guia de agendar o dia (ferramentas grátis)
 const GUIA = [
   { rede: 'TikTok', onde: 'TikTok Studio no computador (tiktok.com/tiktokstudio/upload)', como: 'Suba o vídeo, cole o texto, ligue “Agendar” e escolha o horário (até 10 dias à frente).', url: 'https://www.tiktok.com/tiktokstudio/upload' },
-  { rede: 'Instagram e Facebook', onde: 'Meta Business Suite (business.facebook.com), grátis', como: 'Criar Reel › suba o vídeo › cole o texto › marque Instagram e Facebook › “Programar” no horário.', url: 'https://business.facebook.com/latest/reels_composer' },
+  { rede: 'Instagram', onde: 'No próprio Instagram, pelo celular (conta profissional, sem Facebook)', como: 'Mande o dia para o celular (botão “Mandar o dia para o celular”, na tela Hoje) e baixe os vídeos. No Instagram: novo Reel › cole o texto › Configurações avançadas › “Programar” › escolha o horário (até 75 dias à frente).', url: 'https://help.instagram.com/439971288310029' },
+  { rede: 'Facebook', onde: 'Meta Business Suite (business.facebook.com), grátis', como: 'Criar Reel › suba o vídeo › cole o texto › “Programar” no horário.', url: 'https://business.facebook.com/latest/reels_composer' },
   { rede: 'YouTube Shorts', onde: 'YouTube Studio (studio.youtube.com)', como: 'Criar › Enviar vídeos › cole título e descrição › Visibilidade › “Programar”.', url: 'https://studio.youtube.com' },
 ]
 
@@ -102,12 +103,12 @@ export function GuiaAgendar({ className }: { className?: string }) {
         <CalendarPlus className="h-5 w-5 shrink-0 text-texto2" />
         <span className="min-w-0 flex-1 text-[13px] leading-5">
           <span className="block font-medium text-texto">Agendar o dia inteiro de uma vez</span>
-          <span className="text-texto2">Guia rápido das ferramentas grátis de cada rede (TikTok Studio, Meta Business Suite, YouTube Studio).</span>
+          <span className="text-texto2">Guia rápido das ferramentas grátis de cada rede (TikTok, Instagram, Facebook e YouTube).</span>
         </span>
         <ArrowRight className="h-4 w-4 shrink-0 text-texto3" />
       </button>
       <Modal aberto={aberto} fechar={() => setAberto(false)} titulo="Agendar o dia nas redes" largura="max-w-lg">
-        <p className="-mt-1 text-[13px] leading-5 text-texto2">Em uns 15 minutos dá para deixar os cortes do dia programados. Para cada vídeo: abra a ferramenta, suba o arquivo (Meus cortes › Mostrar no Explorador), use “Copiar tudo” em Publicar e escolha o horário sugerido.</p>
+        <p className="-mt-1 text-[13px] leading-5 text-texto2">Em uns 15 minutos dá para deixar os cortes de amanhã programados: eles saem na hora certa com o PC desligado. Para cada vídeo: abra a ferramenta, suba o arquivo (Meus cortes › Mostrar no Explorador), use “Copiar tudo” em Publicar e escolha o horário sugerido.</p>
         <ol className="mt-4 space-y-3">
           {GUIA.map((g, i) => (
             <li key={g.rede} className="flex gap-3 rounded-xl border border-linha bg-painel2 px-3.5 py-3">

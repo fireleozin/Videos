@@ -31,7 +31,7 @@ export default function Publicar() {
   const [q, setQ] = useSearchParams()
   const nav = useNavigate()
   const { dados, carregando, erro, recarregar, setDados } = useDados(() => api.cortes({ ordem: 'recentes' }))
-  const { dados: redesPost, erro: erroRedes, recarregar: atualizarRedes } = useRedes()
+  const { dados: redesPost, erro: erroRedes, recarregar: atualizarRedes } = useRedes(!!config?.postar_instagram)
   const [titulo, setTitulo] = useState('')
   const [descricao, setDescricao] = useState('')
   const [tags, setTags] = useState<string[]>([])
@@ -368,7 +368,7 @@ export default function Publicar() {
                             {ok ? 'Postado' : 'Já postei'}
                           </button>
                         </div>
-                        {r === 'reels' && !atual.descartado && (
+                        {r === 'reels' && !atual.descartado && config?.postar_instagram && (
                           <PostarInstagram key={chave(atual)} c={atual} texto={tudo} dia={diaDe(atual)} canal={atual.canal || config?.canais?.[0]?.id || ''}
                             redes={redesPost} erro={erroRedes} jaPostado={ok}
                             atualizar={() => { atualizarRedes(); recarregar() }} antes={salvarTextos} />

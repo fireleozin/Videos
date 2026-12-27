@@ -359,6 +359,11 @@ def pagina_dia(ln: dict, base: str) -> str:
     blocos = []
     for k, x in enumerate(ln["itens"]):
         textos = []
+        tudo = "\n\n".join(v for v in (str(x.get(c) or "").strip() for c in ("titulo", "descricao", "hashtags")) if v)
+        if tudo:                                    # Instagram e TikTok têm um campo só: um toque copia tudo
+            textos.append(f"<textarea id='t{k}_tudo' readonly aria-label='Texto completo' style='position:absolute;left:-9999px'>{html.escape(tudo)}</textarea>"
+                          f"<button onclick=\"copiar('t{k}_tudo',this)\" style='width:100%;margin-top:10px;padding:14px;border-radius:12px;"
+                          "border:1px solid #4a5160;background:#2d3340;color:#fff;font-size:16px;font-weight:600'>Copiar tudo</button>")
         for rot, chave in (("Legenda do post", "descricao"), ("Hashtags", "hashtags"), ("Comentário para fixar", "comentario")):
             v = str(x.get(chave) or "").strip()
             if not v:
@@ -383,11 +388,15 @@ def pagina_dia(ln: dict, base: str) -> str:
             "background:#16181d;color:#f2f2f2'><div style='padding:16px;max-width:560px;margin:auto'>"
             f"<h2 style='font-size:19px'>Vídeos do dia {html.escape(str(ln.get('dia') or ''))}</h2>"
             "<p style='color:#aaa;font-size:14px'>O link só funciona enquanto o QR estiver aberto no PC.</p>"
+            "<details style='background:#1d2027;border-radius:14px;padding:12px 14px;font-size:14px;line-height:1.5;color:#ccc'>"
+            "<summary style='color:#fff;font-weight:600'>Deixar tudo agendado no Instagram</summary>1. Baixe o vídeo e toque em “Copiar tudo”.<br>"
+            "2. No Instagram, crie o Reel e cole o texto.<br>3. Toque em “Configurações avançadas”, ligue “Programar” e escolha o horário que aparece "
+            "em amarelo aqui.<br>Ele sai na hora certa mesmo com o PC e o celular longe. Precisa de conta profissional.</details>"
             + "".join(blocos) +
             "</div><script>function copiar(id,b){var t=document.getElementById(id);t.select();"
             "t.setSelectionRange(0,99999);var ok=false;try{ok=document.execCommand('copy')}catch(e){}"
             "if(!ok&&navigator.clipboard){navigator.clipboard.writeText(t.value);ok=true}"
-            "b.textContent=ok?'Copiado!':'Segure e copie';setTimeout(function(){b.textContent='Copiar'},1800)}"
+            "var r=b.dataset.r||(b.dataset.r=b.textContent);b.textContent=ok?'Copiado!':'Segure e copie';setTimeout(function(){b.textContent=r},1800)}"
             "</script></body></html>")
 
 

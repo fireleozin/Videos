@@ -554,3 +554,35 @@ def test_dois_processos_nao_publicam_o_mesmo(rede, monkeypatch):
     monkeypatch.setattr("cortes_app.config.trava.__init__.__defaults__", (0.1, 30.0))
     with pytest.raises(base.ErroRede, match="ocupada"):
         postagens._mexer(i["id"], estado="parado")
+
+
+@pytest.mark.parametrize("saiu, fim", [(True, "publicado"), (False, "cancelado")])
+def test_marcou_a_mao_enquanto_o_app_conferia(rede, saiu, fim):
+    """Crítico, 2ª rodada: o app confirmava que o DELE não saiu e publicava por cima do que a pessoa já tinha postado."""
+    i = _ate_publicando(rede)
+    assert postagens.resolvido_a_mao("lote1", "C1", saiu) == "tarde"
+    assert _girar(rede, i["id"])["estado"] == fim and not rede.posts
+    rede.agora += 9999
+    postagens.rodada()
+    assert not rede.posts
+
+
+def test_marcou_a_mao_e_a_rede_nao_sabe(rede):
+    i = _ate_publicando(rede)
+    postagens.resolvido_a_mao("lote1", "C1", True)
+    rede.containers["c1"]["status"] = "EXPIRED"
+    fim = _girar(rede, i["id"], ate=("publicado", "duvida", "parado"))
+    assert fim["estado"] == "publicado" and fim["a_mao"]
+    postagens.desmarcado_a_mao("lote1", "C1")
+    assert _um(i["id"])["estado"] == "duvida"
+
+
+def test_falta_de_resposta_nao_conta_como_confirmacao(rede):
+    i = _ate_publicando(rede)
+    rede.cair = {"antes", "status"}
+    for _ in range(4):
+        postagens.rodada()
+        rede.agora += 130
+    rede.cair = {"antes"}
+    postagens.rodada()
+    assert _um(i["id"])["estado"] == "publicando"

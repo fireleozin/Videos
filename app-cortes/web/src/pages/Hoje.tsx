@@ -108,7 +108,7 @@ export default function Hoje() {
     return { redes, n: redes.filter((r) => em[r]).length, em }
   }
   const completo = (c: CorteBiblioteca) => c.postado || feitas(c).n === feitas(c).redes.length
-  const { dados: redesPost, erro: erroRedes } = useRedes()
+  const { dados: redesPost, erro: erroRedes } = useRedes(!!config?.postar_instagram)
   /** o Instagram sai sozinho e não falta mais nenhuma rede: sem "Hora de postar" */
   const soFaltaInstagram = (c: CorteBiblioteca) => {
     const p = postDoVideo(redesPost, c)
