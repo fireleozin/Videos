@@ -82,12 +82,12 @@ export async function responderDia(metodo: string, caminho: string, corpo?: unkn
     const lista = (await responderMock('GET', '/api/cortes')) as { dia?: string; descartado?: boolean; titulo: string; descricao?: string; hashtags?: string; comentario_fixar?: string; horario?: string }[]
     const doDia = lista.filter((c) => c.dia === data && !c.descartado).sort((a, b) => (a.horario || '99').localeCompare(b.horario || '99'))
     if (doDia.length) return {
-      token: 'exemplo-dia', url: 'http://192.168.0.12:8767/v/Dz81q…', qr_svg: qrFalso(), expira_em: Date.now() / 1000 + 900, ip: '192.168.0.12', porta: 8767,
+      token: 'exemplo-dia', url: 'http://192.168.0.12:8767/v/Dz81q…', qr_svg: qrFalso(), expira_em: Date.now() / 1000 + 3600, ip: '192.168.0.12', porta: 8767,
       itens: doDia.map((c) => ({ horario: c.horario ?? '', titulo: c.titulo, descricao: c.descricao ?? '', hashtags: c.hashtags ?? '', comentario: c.comentario_fixar ?? '', video_url: '', falta: ['reels', 'tiktok'], lote: 'x', item_id: 'C1' })),
     }
   }
   if (rota === '/api/celular/dia') return {
-    token: 'exemplo-dia', url: 'http://192.168.0.12:8767/v/Dz81q…', qr_svg: qrFalso(), expira_em: Date.now() / 1000 + 900, ip: '192.168.0.12', porta: 8767,
+    token: 'exemplo-dia', url: 'http://192.168.0.12:8767/v/Dz81q…', qr_svg: qrFalso(), expira_em: Date.now() / 1000 + 3600, ip: '192.168.0.12', porta: 8767,
     itens: [
       { horario: '09:00', titulo: 'O passageiro que pediu pra parar no drive-thru', descricao: 'Parada rápida que virou 20 minutos 😂', hashtags: '#uber #motoristadeapp #corrida', comentario: 'Você pararia? 👇', video_url: '' },
       { horario: '12:00', titulo: 'Quanto rende uma manhã de sexta', descricao: 'Das 6h ao meio-dia rodando em Campinas.', hashtags: '#meta30k #uber99', comentario: 'Chuta aí: quanto eu fiz? 👇', video_url: '' },

@@ -80,7 +80,7 @@ def _limpar_expirados(agora: float | None = None) -> None:
     with _trava:
         for tok in list(_links):
             ln = _links[tok]
-            if agora > ln["expira"] or agora - ln["sinal"] > SEM_SINAL_S:
+            if agora > ln["expira"] or agora - ln["sinal"] > ln.get("sem_sinal", SEM_SINAL_S):
                 _links.pop(tok, None)
         vazio = not _links
     if vazio:
@@ -335,7 +335,8 @@ def abrir_dia(itens: list, dia: str) -> dict:
                                   Path(x["arquivo"]))
     with _trava:
         _links[tok] = {"itens": validos, "dia": dia, "criado": agora, "sinal": agora,
-                       "expira": agora + VALIDADE_DIA_S, "baixou": False}
+                       "expira": agora + VALIDADE_DIA_S, "baixou": False,
+                       "sem_sinal": 150}        # janela minimizada: o navegador só avisa cerca de uma vez por minuto
     try:
         porta = _subir(ip)
     except ErroCelular:
