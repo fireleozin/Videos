@@ -1367,16 +1367,23 @@ def biblioteca(busca: str = "", filtro: str = "todos", ordem: str = "recentes"):
 @app.put("/api/cortes/{lote}/{item}")
 def editar_corte(lote: str, item: str, d: dict = Body(...)):
     _lote_existe(lote)
+    # 1.8.4: marcou à mão um vídeo agendado no Instagram: ele sai da fila ANTES (se não der para tirar, não diz que marcou)
+    from .redes import base as _redes_base, postagens
+    em = d.get("postado_em")
+    reels = d.get("postado", em.get("reels") if isinstance(em, dict) else None)
+    ag = None
+    try:
+        if reels:
+            ag = postagens.resolvido_a_mao(lote, item, True)
+        elif d.get("descartado"):
+            ag = postagens.resolvido_a_mao(lote, item, False, "curta" if d.get("versao") == "curta" else "unica")
+        elif reels is not None:
+            postagens.desmarcado_a_mao(lote, item)
+    except (_redes_base.ErroRede, OSError):
+        erro(503, "Não consegui mexer na fila do Instagram agora. Tente de novo, para o vídeo não sair duas vezes.")
     with config.trava(config.LOTES / lote / "plano.json"):
         r = _editar_corte_travado(lote, item, d)
-    saiu = bool(d.get("postado") or (d.get("postado_em") or {}).get("reels"))
-    if saiu or d.get("descartado"):        # 1.8.4: marcou à mão um vídeo agendado no Instagram: não pode sair de novo
-        from .redes import base as _redes_base, postagens
-        try:
-            r["agendamento"] = postagens.resolvido_a_mao(lote, item, saiu)
-        except _redes_base.ErroRede:
-            pass
-    return r
+    return {**r, "agendamento": ag} if ag else r
 
 
 def _editar_corte_travado(lote: str, item: str, d: dict):
@@ -2116,9 +2123,18 @@ def pagina_fechou() -> bool:
 def manter_aberto() -> bool:
     """Trabalho em andamento ou lote esperando a fila da noite (1.6.1): a janela fechou, mas o app fica."""
     try:
-        return trabalho_ativo() or fila.tem_pendentes()
+        return trabalho_ativo() or fila.tem_pendentes() or posts_marcados()
     except Exception:
         return trabalho_ativo()
+
+
+def posts_marcados() -> bool:
+    """1.8.4: há post agendado no Instagram (só sai com o app aberto)."""
+    try:
+        from .redes import postagens
+        return postagens.tem_marcado()
+    except Exception:
+        return False
 
 
 def trabalho_ativo() -> bool:

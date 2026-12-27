@@ -47,9 +47,11 @@ def escolher(canal: str, conta: str) -> dict:
     return _publica(nova)
 
 
-def recusou(canal: str) -> None:
+def recusou(canal: str, conta: str) -> None:
+    """Só marca se a conta do canal ainda é aquela (um post da conta antiga não estraga a nova)."""
     def marca(d):
         c = ((d or {}).get("instagram") or {}).get(canal)
+        c = c if c and c.get("conta") == conta else None
         return {**d, "instagram": {**d["instagram"], canal: {**c, "recusada": True}}} if c else (d or {})
     segredos.atualizar(SEGREDO, marca)
 
@@ -60,7 +62,10 @@ def sair(canal: str) -> None:
 
 def com_chave(canal: str, conta: str) -> str:
     """A chave da conta em que a pessoa APROVOU postar. Trocou de conta depois? Não posta na outra."""
-    c = _todas().get(canal)
+    try:
+        c = _todas().get(canal)
+    except segredos.ErroSegredos:                 # preso pelo antivírus por um instante: tenta de novo daqui a pouco
+        raise base.ErroRede("O Windows não deixou ler a chave do Instagram agora.", "passa") from None
     if not c or c.get("conta") != conta:
         raise base.ErroRede("A conta em que este vídeo ia sair não está mais conectada.", "conta")
     return c["token_pagina"]

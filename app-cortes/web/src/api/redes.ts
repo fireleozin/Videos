@@ -3,7 +3,11 @@ import { MOCK, pedir } from './client'
 
 export interface ContaRede { conta: string; usuario: string; nome_pagina: string; foto?: string | null; desde?: number; recusada?: boolean }
 export type EstadoPost = 'aguardando' | 'enviando' | 'processando' | 'pronto' | 'publicando' | 'publicado' | 'duvida' | 'parado' | 'cancelado'
+/** estados em que o vídeo ainda vai sair sozinho */
+export const NA_FILA = ['aguardando', 'enviando', 'processando', 'pronto', 'publicando']
 export interface PostRede {
+  /** a pessoa marcou "Já postei" */
+  a_mao?: boolean
   id: string; canal: string; conta: string; usuario: string; lote: string; item_id: string; versao: 'unica' | 'curta'; titulo: string
   legenda: string; quando: number; estado: EstadoPost; erro: string | null; url: string | null; progresso: number | null
 }

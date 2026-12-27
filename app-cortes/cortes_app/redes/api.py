@@ -65,6 +65,8 @@ def _video(lote: str, item: str, versao: str) -> tuple:
     if not arq or not Path(arq).is_file():
         erro(404, "O vídeo pronto não foi encontrado. Gere de novo o lote.")
     canal = canais.canal_do_lote(pipeline.ler(lote, "lote.json", {}) or {}, config.carregar())
+    if (c.get("postado_em") or {}).get("reels") or c.get("postado") or c.get("descartado_curta" if versao == "curta" else "descartado"):
+        erro(409, "Este vídeo já está marcado como postado ou fora da fila. Desmarque antes de postar.")
     return canal, arq, str(c.get("titulo") or c.get("titulo_gancho") or "")
 
 

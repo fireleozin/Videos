@@ -550,6 +550,9 @@ def main() -> None:
                          "Downloads param; o que já estava sendo analisado ou gerado termina sozinho em segundo "
                          "plano.", pergunta=True):
                 return
+        elif perguntar and servidor.posts_marcados():
+            if not aviso("Tem vídeo agendado para o Instagram, e ele só sai com o Destaq aberto.\n\nSair mesmo assim?", pergunta=True):
+                return
         if perguntar:                      # "Sair" do ícone perto do relógio
             servidor.fechar_janela = True
         encerrando.set()
@@ -585,6 +588,8 @@ def main() -> None:
                     try:
                         icone.notify("A janela foi fechada, mas ainda tem vídeo sendo processado. O app fecha "
                                      "sozinho quando terminar." if servidor.trabalho_ativo() else
+                                     "A janela foi fechada. O app continua aberto (perto do relógio) porque tem vídeo agendado "
+                                     "para o Instagram." if servidor.posts_marcados() else
                                      "A janela foi fechada. O app continua aberto (perto do relógio) para a fila "
                                      "da noite.", "Destaq")
                     except Exception:

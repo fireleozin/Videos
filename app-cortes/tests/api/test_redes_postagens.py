@@ -381,7 +381,11 @@ def test_marcar_a_mao_tira_da_fila_para_nao_sair_duas_vezes(rede, cliente, marca
     i = cliente.post("/api/redes/instagram/postagens", json={"lote": "l1", "item_id": "C1", "legenda": "oi", "conta": "77"}).json()
     r = cliente.put("/api/cortes/l1/C1", json=marca)
     assert r.json()["agendamento"] == "cancelado"
-    assert _girar(rede, i["id"])["estado"] == "cancelado" and not rede.posts
+    assert _girar(rede, i["id"])["estado"] == ("cancelado" if "descartado" in marca else "publicado") and not rede.posts
+    pedido = {"lote": "l1", "item_id": "C1", "legenda": "oi", "conta": "77"}
+    assert cliente.post("/api/redes/instagram/postagens", json=pedido).status_code == 409, "tela velha aberta não aprova vídeo já postado"
+    cliente.put("/api/cortes/l1/C1", json={k: ({"reels": False} if k == "postado_em" else False) for k in marca})
+    assert cliente.post("/api/redes/instagram/postagens", json=pedido).status_code == 200, "desmarcou: pode de novo"
     assert cliente.put("/api/cortes/l1/C1", json={"titulo": "x"}).json() == {"ok": True}
 
 
@@ -402,3 +406,151 @@ def test_diagnostico_esconde_os_acessos_das_redes():
               f'"access_token": "{x}"', f"token_pagina={x}"):
         assert x not in diagnostico.redigir(t), t
     assert diagnostico.redigir("O corte saiu com 45 segundos") == "O corte saiu com 45 segundos"
+
+
+# ---------------------------------------------------------------- o que o crítico quebrou
+@pytest.mark.parametrize("cod", [4, -1, 200, 9])
+def test_meta_publica_e_responde_erro_nao_sai_duas_vezes(rede, cod):
+    orig, n = rede.tratar, []
+
+    def tratar(metodo, partes, q, corpo, cab):
+        if partes[-1] == "media_publish":
+            n.append(1)
+            if rede.containers[q["creation_id"]]["status"] == "FINISHED":
+                orig(metodo, partes, q, corpo, cab)
+            return 400, {"error": {"code": cod}}, False
+        return orig(metodo, partes, q, corpo, cab)
+    rede.tratar = tratar
+    i = _aprovar(rede)
+    assert _girar(rede, i["id"])["estado"] == "publicado" and len(rede.posts) == 1 and len(n) == 1
+
+
+def test_recusa_de_verdade_para_com_o_motivo_e_limite_espera(rede):
+    """A rede confirma que NÃO saiu: recusa vira parado; limite espera uma hora e tenta o mesmo envio."""
+    orig, cod = rede.tratar, [100]
+
+    def tratar(metodo, partes, q, corpo, cab):
+        if partes[-1] == "media_publish" and cod[0]:
+            return 400, {"error": {"code": cod[0], "error_user_msg": "Texto proibido"}}, False
+        return orig(metodo, partes, q, corpo, cab)
+    rede.tratar = tratar
+    i = _aprovar(rede)
+    fim = _girar(rede, i["id"])
+    assert fim["estado"] == "parado" and "Texto proibido" in fim["erro"] and not rede.posts
+    cod[0] = 4
+    j = _aprovar(rede, item="C2")
+    for _ in range(14):
+        postagens.rodada()
+        rede.agora += 130
+    assert _um(j["id"])["estado"] == "pronto" and "esperar" in _um(j["id"])["erro"]
+    cod[0] = 0
+    assert _girar(rede, j["id"])["estado"] == "publicado" and len(rede.posts) == 1
+
+
+def _ate_publicando(rede):
+    i = _aprovar(rede)
+    rede.cair = {"antes"}
+    while _um(i["id"])["estado"] != "publicando":
+        postagens.rodada()
+        rede.agora += 20
+    rede.cair = set()
+    rede.agora += 100
+    return i
+
+
+def test_chaves_presas_ou_erro_estranho_nao_matam_a_fila(rede, monkeypatch):
+    i = _ate_publicando(rede)
+    ler = segredos.ler
+
+    def preso(*a, **k):
+        raise segredos.ErroArquivoPreso("preso")
+    monkeypatch.setattr(segredos, "ler", preso)
+    postagens.rodada()
+    assert _um(i["id"])["estado"] == "publicando"
+    monkeypatch.setattr(segredos, "ler", ler)
+    voltas = []
+    monkeypatch.setattr(postagens, "rodada", lambda: voltas.append(1) or (_ for _ in ()).throw(ValueError("estranho")))
+    monkeypatch.setattr(postagens, "_thread", None)
+    monkeypatch.setattr(postagens._parar, "wait", lambda t: time.sleep(0.01))
+    monkeypatch.setattr(postagens._acorda, "wait", lambda t: time.sleep(0.01))
+    postagens.iniciar()
+    time.sleep(0.4)
+    assert postagens._thread.is_alive() and len(voltas) > 2
+    postagens.parar()
+    postagens._thread.join(5)
+    postagens._parar.clear()
+
+
+def test_post_da_conta_antiga_nao_estraga_a_nova(rede):
+    i = _aprovar(rede)
+    rede.paginas[0]["instagram_business_account"] = {"id": "88", "username": "outra"}
+    contas.olhar_chave("c1", CHAVE)
+    contas.escolher("c1", "88")
+    assert _girar(rede, i["id"])["estado"] == "parado" and not contas.estado("c1")["recusada"]
+    _aprovar(rede, item="C9")
+
+
+def test_fechar_a_janela_nao_encerra_com_post_marcado(rede, cliente):
+    from cortes_app import servidor
+    assert not servidor.manter_aberto()
+    i = _aprovar(rede, em=40 * 3600)
+    assert servidor.manter_aberto() and servidor.posts_marcados() and not servidor.trabalho_ativo()
+    postagens.cancelar(i["id"])
+    assert not servidor.manter_aberto()
+
+
+def test_duvida_marcada_a_mao_e_desmarcada_volta_a_ser_duvida(rede, cliente):
+    i = cliente.post("/api/redes/instagram/postagens", json={"lote": "l1", "item_id": "C1", "legenda": "oi", "conta": "77"}).json()
+    postagens._mexer(i["id"], estado="duvida")
+    cliente.put("/api/cortes/l1/C1", json={"postado_em": {"reels": True}})
+    assert _um(i["id"])["estado"] == "publicado"
+    cliente.put("/api/cortes/l1/C1", json={"postado_em": {"reels": False}})
+    assert _um(i["id"])["estado"] == "duvida"
+
+
+def test_nao_vou_postar_vale_so_para_aquela_versao(rede):
+    a, b = _aprovar(rede, versao="curta"), _aprovar(rede, versao="unica")
+    postagens.resolvido_a_mao("lote1", "C1", False, "unica")
+    assert (_um(a["id"])["estado"], _um(b["id"])["estado"]) == ("aguardando", "cancelado")
+    c = _aprovar(rede, versao="unica")
+    postagens.resolvido_a_mao("lote1", "C1", True)
+    assert {_um(a["id"])["estado"], _um(c["id"])["estado"]} == {"publicado"}
+
+
+def test_fila_ilegivel_nao_deixa_dizer_que_marcou(rede, cliente, monkeypatch):
+    cliente.post("/api/redes/instagram/postagens", json={"lote": "l1", "item_id": "C1", "legenda": "oi", "conta": "77"})
+    monkeypatch.setattr(base, "ler_firme", lambda *a: (_ for _ in ()).throw(base.ErroRede("não abriu")))
+    assert cliente.put("/api/cortes/l1/C1", json={"postado_em": {"reels": True}}).status_code == 503
+    assert cliente.get("/api/redes/instagram").status_code == 400, "a tela mostra o erro"
+    assert cliente.put("/api/cortes/l1/C1", json={"titulo": "x"}).status_code == 200
+
+
+def test_outro_post_com_o_mesmo_texto_vira_duvida_e_nao_certeza(rede):
+    i = _ate_publicando(rede)
+    rede.posts.append({"id": "outro", "caption": "Meu corte #a", "permalink": "u",
+                       "timestamp": datetime.fromtimestamp(rede.agora, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S+0000")})
+    assert _girar(rede, i["id"])["estado"] == "duvida"
+
+
+def test_relogio_do_pc_que_volta_nao_congela_a_fila(rede):
+    i = _ate_publicando(rede)
+    postagens._mexer(i["id"], proxima_em=rede.agora + 120)
+    rede.agora -= 30 * 86400
+    postagens.rodada()
+    assert _um(i["id"])["perguntas"] == 1
+
+
+def test_dois_processos_nao_publicam_o_mesmo(rede, monkeypatch):
+    i = _aprovar(rede)
+    while _um(i["id"])["estado"] != "pronto":
+        postagens.rodada()
+        rede.agora += 20
+    velho = next(dict(x) for x in postagens._ler()["itens"])
+    postagens.rodada()
+    postagens._passo(velho)                                  # o outro processo tinha lido "pronto" antes
+    assert len(rede.posts) == 1 and _um(i["id"])["estado"] == "publicado"
+    trava = Path(str(postagens._arq()) + ".trava")
+    trava.write_text("de outro processo")
+    monkeypatch.setattr("cortes_app.config.trava.__init__.__defaults__", (0.1, 30.0))
+    with pytest.raises(base.ErroRede, match="ocupada"):
+        postagens._mexer(i["id"], estado="parado")

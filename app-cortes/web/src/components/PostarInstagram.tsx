@@ -2,17 +2,17 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AlertTriangle, CheckCircle2, Clock, ExternalLink, Instagram, Loader2, Send } from 'lucide-react'
-import { apiRedes } from '../api/redes'
+import { apiRedes, NA_FILA } from '../api/redes'
 import type { ContaRede, EstadoRedes, PostRede } from '../api/redes'
 import type { CorteBiblioteca } from '../api/types'
 import { diaISO, rotuloDia } from '../lib/formato'
 import { useDados } from '../lib/hooks'
 import { Miniatura } from './Midia'
 import { useToast } from './Toast'
-import { Aviso, Botao, Modal, useConfirmar } from './ui'
+import { Aviso, Botao, BotaoCopiar, Modal, useConfirmar } from './ui'
 
 const ANDANDO = ['enviando', 'processando', 'publicando']
-export const NA_FILA = ['aguardando', 'enviando', 'processando', 'pronto', 'publicando']
+export { NA_FILA }
 
 export function useRedes() {
   return useDados<EstadoRedes>(apiRedes.estado, [], (d) => (d?.postagens.some((p) => ANDANDO.includes(p.estado)) ? 3000 : 20000))
@@ -58,7 +58,7 @@ export function BotoesPost({ p, aoMudar, semConta }: { p: PostRede; aoMudar: () 
     </>
   }
   return <>
-    {p.estado === 'parado' && !semConta && <Botao tam="sm" variante="primario" carregando={ocupado} onClick={() => fazer(() => apiRedes.tentar(p.id))}>Postar agora</Botao>}
+    {p.estado === 'parado' && !semConta && <Botao tam="sm" variante="primario" carregando={ocupado} onClick={() => fazer(() => apiRedes.tentar(p.id))}>{p.quando * 1000 > Date.now() ? 'Voltar para a fila' : 'Postar agora'}</Botao>}
     {p.estado !== 'publicando' && <Botao tam="sm" variante="fantasma" disabled={ocupado} onClick={() => fazer(() => apiRedes.cancelar(p.id), 'Cancelado. Este vídeo não vai sair sozinho.')}>Cancelar</Botao>}
   </>
 }
@@ -109,6 +109,7 @@ function Conectar({ canal, fechar, pronto }: { canal: string; fechar: () => void
               <li key={t} className="flex gap-3 text-[13px] leading-5">
                 <span className="num flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-painel3 text-[12px] font-semibold">{i + 1}</span>
                 <span className="min-w-0"><b className="font-medium text-texto">{t}.</b> <span className="text-texto2">{d}</span>{' '}
+                  {i === 2 && <BotaoCopiar tam="sm" texto="instagram_basic, instagram_content_publish, pages_show_list, business_management" rotulo="Copiar as permissões" className="mr-2" />}
                   {url && <a href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primario-claro hover:underline">Abrir<ExternalLink className="h-3 w-3" /></a>}</span>
               </li>
             ))}
@@ -167,15 +168,16 @@ function Aprovar({ c, conta, texto, dia, canal, fechar, pronto, trocar, desconec
 }
 
 /** Entra embaixo da linha "Instagram Reels" da tela Publicar. */
-export function PostarInstagram({ c, texto, dia, canal, redes, atualizar, antes, jaPostado }:
-  { c: CorteBiblioteca; jaPostado: boolean; texto: string; dia: string; canal: string; redes: EstadoRedes | undefined; atualizar: () => void; antes: () => Promise<unknown> }) {
+export function PostarInstagram({ c, texto, dia, canal, redes, atualizar, antes, jaPostado, erro }:
+  { erro?: string | null; c: CorteBiblioteca; jaPostado: boolean; texto: string; dia: string; canal: string; redes: EstadoRedes | undefined; atualizar: () => void; antes: () => Promise<unknown> }) {
   const [tela, setTela] = useState<'conectar' | 'aprovar' | null>(null)
   const confirmar = useConfirmar()
   const toast = useToast()
+  if (erro) return <Aviso tipo="erro" className="w-full" titulo="Não consegui abrir a fila do Instagram">{erro} Enquanto isso, nada sai sozinho.</Aviso>
   if (!redes) return null
   const conta = redes.contas[canal]
   const p = postDoVideo(redes, c)
-  if (jaPostado && p?.estado !== 'publicado') return null
+  if (jaPostado && (p?.estado !== 'publicado' || p.a_mao)) return null
   const semConta = p?.estado === 'parado' && (!conta || conta.recusada)
   const mudou = p && ['aguardando', 'pronto', 'processando'].includes(p.estado) && p.legenda.trim() !== texto.trim()
   return (
@@ -207,7 +209,8 @@ export function PostarInstagram({ c, texto, dia, canal, redes, atualizar, antes,
 }
 
 /** Tela Hoje: o que precisa da pessoa (parado ou em dúvida) e quantos saem sozinhos hoje. */
-export function PostsDoInstagram({ redes }: { redes: EstadoRedes | undefined }) {
+export function PostsDoInstagram({ redes, erro }: { redes: EstadoRedes | undefined; erro?: string | null }) {
+  if (erro) return <Aviso tipo="erro" icone={Instagram} titulo="Não consegui abrir a fila do Instagram">{erro} Enquanto isso, nada sai sozinho.</Aviso>
   const vivos = redes?.postagens ?? []
   const pedem = vivos.filter((p) => p.estado === 'parado' || p.estado === 'duvida')
   const hoje = vivos.filter((p) => NA_FILA.includes(p.estado) && diaISO(new Date(p.quando * 1000)) === diaISO()).sort((a, b) => a.quando - b.quando)

@@ -5,6 +5,7 @@ dizer, para e pergunta à pessoa.
 Estados: aguardando > enviando > processando > pronto > publicando > publicado. Fora do caminho: duvida, parado, cancelado."""
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import threading
@@ -12,7 +13,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from .. import midia
+from .. import config, midia, segredos
 from . import base, contas, copia_envio, meta
 
 PREPARAR_ANTES_S = 40 * 60       # o vídeo preparado vale 24 h; 40 min dão folga para internet lenta e para o Instagram processar
@@ -38,6 +39,15 @@ def _ler() -> dict:
     return base.ler_firme(_arq(), {"versao": 1, "itens": []})
 
 
+@contextlib.contextmanager
+def _mudando():
+    """Ler-alterar-gravar a fila, também entre processos (o app novo e o antigo durante uma atualização). Sem a trava, não mexe."""
+    with base.TRAVA, config.trava(_arq()) as tr:
+        if not tr.minha:
+            raise base.ErroRede("A fila de postagens está ocupada. Tente de novo.", "passa")
+        yield
+
+
 def listar(canal: str = "") -> list:
     with base.TRAVA:
         itens = _ler()["itens"]
@@ -47,7 +57,7 @@ def listar(canal: str = "") -> list:
 
 def _mexer(ident: str, de: tuple | None = None, **muda) -> dict | None:
     """Muda um post e grava as duas cópias. `de`: só se ele ainda estiver num destes estados (a pessoa pode ter cancelado no meio)."""
-    with base.TRAVA:
+    with _mudando():
         d = _ler()
         i = next((x for x in d["itens"] if x["id"] == ident), None)
         if i is None or (de and i["estado"] not in de):
@@ -104,7 +114,7 @@ def aprovar(canal: str, lote: str, item: str, versao: str, arquivo: str, titulo:
             "item_id": item, "versao": versao, "titulo": titulo, "legenda": legenda, "quando": quando, "arquivo": _impressao(arq), "estado": "aguardando",
             "aprovado_em": agora, "tentativas": 0, "proxima_em": 0, "envio": None, "erro": None, "url": None, "historico": [[round(agora), "aguardando"]]}
     novo["resumo"] = _resumo(novo)
-    with base.TRAVA:
+    with _mudando():
         d = _ler()
         for x in d["itens"]:
             if (x["lote"], x["item_id"], x["versao"], x["rede"]) == (lote, item, versao, "instagram") and x["estado"] in (*VIVOS, "publicado"):
@@ -133,16 +143,37 @@ def responder(ident: str, saiu: bool) -> dict:
     return i
 
 
-def resolvido_a_mao(lote: str, item: str, saiu: bool) -> str | None:
-    """A pessoa marcou "Já postei" ou "Não vou postar": o agendamento sai da fila (senão o vídeo sairia duas vezes). "tarde" = já está saindo."""
+def resolvido_a_mao(lote: str, item: str, saiu: bool, versao: str | None = None) -> str | None:
+    """A pessoa marcou "Já postei" (vale para o vídeo nas duas versões) ou "Não vou postar" (só aquela versão): o agendamento sai da fila, senão o
+    vídeo sairia duas vezes. "tarde" = já está saindo. Levanta ErroRede se não deu para tirar: quem chama não pode dizer que deu certo."""
+    achou = None
+    with _mudando():
+        for i in _ler()["itens"]:
+            if (i["lote"], i["item_id"]) != (lote, item) or i["estado"] not in VIVOS or (versao and i["versao"] != versao):
+                continue
+            if i["estado"] == "publicando":
+                achou = "tarde"
+                continue
+            if saiu:
+                _mexer(i["id"], estado="publicado", a_mao=True, era=i["estado"], erro=None, envio=None)
+            else:
+                _mexer(i["id"], estado="cancelado", erro="Você tirou da fila de postagem.")
+            achou = achou or "cancelado"
+    return achou
+
+
+def desmarcado_a_mao(lote: str, item: str) -> None:
+    """Desfez o "Já postei": o vídeo pode ser aprovado de novo, a não ser que o app não soubesse se ele saiu (aí a pergunta volta)."""
+    with _mudando():
+        for i in _ler()["itens"]:
+            if (i["lote"], i["item_id"]) == (lote, item) and i["estado"] == "publicado" and i.get("a_mao"):
+                _mexer(i["id"], estado="duvida" if i.get("era") == "duvida" else "cancelado", a_mao=False)
+
+
+def tem_marcado() -> bool:
+    """Há post esperando a hora: fechar a janela não encerra o app (como na fila da noite)."""
     with base.TRAVA:
-        i = next((x for x in _ler()["itens"] if (x["lote"], x["item_id"]) == (lote, item) and x["estado"] in VIVOS), None)
-        if i is None:
-            return None
-        if i["estado"] == "publicando":
-            return "tarde"
-        _mexer(i["id"], estado="cancelado", erro="Você marcou como já postado." if saiu else "Você tirou da fila de postagem.")
-        return "cancelado"
+        return any(i["estado"] in ("aguardando", "enviando", "processando", "pronto", "publicando") for i in _ler()["itens"])
 
 
 def segurar_acordado() -> bool:
@@ -172,9 +203,10 @@ def _avisar(i: dict) -> None:
 def _falhou(i: dict, e: base.ErroRede, volta: str) -> None:
     n = int(i.get("tentativas") or 0)
     if e.tipo == "conta":
-        contas.recusou(i["canal"])
+        with contextlib.suppress(segredos.ErroSegredos):               # a marca na tela é o de menos; o post já fica parado com o motivo
+            contas.recusou(i["canal"], i["conta"])
     if e.tipo in ("passa", "limite") and n < len(ESPERAS):
-        _mexer(i["id"], (i["estado"],), estado=volta, tentativas=n + 1, proxima_em=base.agora() + (3600 if e.tipo == "limite" else ESPERAS[n]), erro=str(e))
+        _mexer(i["id"], (i["estado"],), estado=volta, perguntas=0, tentativas=n + 1, proxima_em=base.agora() + (3600 if e.tipo == "limite" else ESPERAS[n]), erro=str(e))
     else:
         _mexer(i["id"], (i["estado"],), estado="parado", erro=str(e))
 
@@ -185,10 +217,18 @@ def _publicado(i: dict, post: str | None, url: str | None) -> None:
         _avisar(j)
 
 
-def _descobrir(i: dict, chave: str) -> None:
-    """Estava "publicando" e a resposta não chegou. Pergunta à rede; NUNCA manda publicar de novo sem prova de que não saiu."""
+def _nao_saiu(i: dict) -> None:
+    """A rede confirmou, várias vezes, que o vídeo não foi publicado. Só aqui dá para seguir em frente."""
+    e = base.ErroRede(i.get("recusa") or "O Instagram não publicou o vídeo.", i.get("recusa_tipo") or "passa")
+    _falhou({**i, "perguntas": 0}, e, "pronto")
+
+
+def _descobrir(i: dict) -> None:
+    """Estava "publicando" e a resposta não veio, ou veio com erro (a rede pode publicar e MESMO ASSIM responder erro). Pergunta; NUNCA manda
+    publicar de novo sem prova de que não saiu."""
     n = int(i.get("perguntas") or 0)
     try:
+        chave = contas.com_chave(i["canal"], i["conta"])
         s = meta.situacao(i["envio"], chave)
         achou = meta.procurar(i["conta"], chave, i["legenda"], i["publicando_em"], {x.get("post") for x in listar()})
     except base.ErroRede as e:
@@ -197,11 +237,11 @@ def _descobrir(i: dict, chave: str) -> None:
         else:
             _mexer(i["id"], ("publicando",), estado="duvida", erro=str(e))
         return
-    if achou or s == "publicado":
+    if s == "publicado":
         _publicado(i, (achou or {}).get("id"), (achou or {}).get("url"))
-    elif s == "pronto" and n >= 3:                      # quatro respostas iguais, com minutos entre elas: não saiu
-        _mexer(i["id"], ("publicando",), estado="pronto", perguntas=0, tentativas=int(i.get("tentativas") or 0) + 1, proxima_em=0, erro=None)
-    elif n >= 12:
+    elif s == "pronto" and not achou and n >= 3:        # quatro respostas iguais, com minutos entre elas: não saiu
+        _nao_saiu(i)
+    elif n >= (5 if achou else 12):                      # as duas respostas discordam (outro post com o mesmo texto?), ou ela não sabe dizer
         _mexer(i["id"], ("publicando",), estado="duvida", erro="O Instagram não soube dizer se este vídeo saiu.")
     else:
         _mexer(i["id"], ("publicando",), perguntas=n + 1, proxima_em=base.agora() + 120, erro="Conferindo no Instagram se este vídeo saiu…")
@@ -211,12 +251,7 @@ def _passo(i: dict) -> None:
     """UM passo de um post."""
     agora = base.agora()
     if i["estado"] == "publicando":
-        try:
-            chave = contas.com_chave(i["canal"], i["conta"])
-        except base.ErroRede as e:
-            _mexer(i["id"], ("publicando",), estado="duvida", erro=str(e))
-            return
-        return _descobrir(i, chave)
+        return _descobrir(i)
     try:
         if agora > i["quando"] + ATRASO_MAX_S and not i.get("atrasado_ok"):
             raise base.ErroRede("Passou da hora: o PC estava desligado ou sem internet. Quer postar agora?")
@@ -258,12 +293,11 @@ def _passo(i: dict) -> None:
                 return
             try:
                 post = meta.publicar(j["conta"], chave, j["envio"])
-            except base.ErroRede as e:
-                if e.tipo == "passa":                                 # sem resposta: pode ter saído
-                    _mexer(j["id"], ("publicando",), proxima_em=base.agora() + 60, erro="Conferindo no Instagram se este vídeo saiu…")
-                    return
-                i = j
-                raise
+            except Exception as e:  # noqa: BLE001 - qualquer erro aqui pode ter vindo DEPOIS de o vídeo sair: pergunta, não repete
+                rede = isinstance(e, base.ErroRede)
+                _mexer(j["id"], ("publicando",), proxima_em=base.agora() + 60, erro="Conferindo no Instagram se este vídeo saiu…",
+                       recusa=str(e) if rede else None, recusa_tipo=e.tipo if rede else None)
+                return
             url = None
             try:
                 url = meta.link(post, chave)
@@ -271,12 +305,10 @@ def _passo(i: dict) -> None:
                 pass                                                  # saiu; só falta o endereço
             _publicado(j, post, url)
     except base.ErroRede as e:
-        _falhou(i, e, "pronto" if i["estado"] == "publicando" else "aguardando" if i["estado"] != "processando" or "venceu" in str(e) else "processando")
+        _falhou(i, e, "aguardando" if i["estado"] != "processando" or "venceu" in str(e) else "processando")
     except Exception as e:  # noqa: BLE001 - um post com defeito não derruba a fila
         print(f"[redes] {type(e).__name__} no post {i['id']} ({i['estado']})", flush=True)
-        if i["estado"] == "publicando":
-            _mexer(i["id"], ("publicando",), proxima_em=base.agora() + 60)
-        else:
+        if i["estado"] != "publicando":
             _mexer(i["id"], (i["estado"],), estado="parado", erro="Não deu para preparar este vídeo para o Instagram.")
 
 
@@ -286,7 +318,7 @@ def _estado(ident: str) -> str | None:
 
 
 def _na_vez(i: dict, agora: float) -> bool:
-    if (i.get("proxima_em") or 0) > agora:
+    if agora < (i.get("proxima_em") or 0) < agora + 2 * 3600:         # mais que isso: o relógio do PC voltou; não congela a fila
         return False
     if i["estado"] in ("aguardando", "enviando", "processando"):
         return agora >= i["quando"] - PREPARAR_ANTES_S
@@ -325,7 +357,7 @@ def _laco() -> None:
         except base.ErroRede as e:
             print(f"[redes] {e}", flush=True)
             _parar.wait(60)
-        except OSError as e:
+        except Exception as e:  # noqa: BLE001 - a fila nunca morre calada
             print(f"[redes] fila: {type(e).__name__}", flush=True)
             _parar.wait(60)
         _acorda.wait(10)

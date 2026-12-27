@@ -108,7 +108,7 @@ export default function Hoje() {
     return { redes, n: redes.filter((r) => em[r]).length, em }
   }
   const completo = (c: CorteBiblioteca) => c.postado || feitas(c).n === feitas(c).redes.length
-  const { dados: redesPost } = useRedes()
+  const { dados: redesPost, erro: erroRedes } = useRedes()
   /** o Instagram sai sozinho e não falta mais nenhuma rede: sem "Hora de postar" */
   const soFaltaInstagram = (c: CorteBiblioteca) => {
     const p = postDoVideo(redesPost, c)
@@ -238,7 +238,7 @@ export default function Hoje() {
           <SugestaoPcLeve />
           <ChecklistPrimeirosPassos passos={passos} experiente={experiente} />
           <PainelAjuda aberto={comoGravar} fechar={() => setComoGravar(false)} titulo="Como gravar para o app"><ComoGravar /></PainelAjuda>
-          <PostsDoInstagram redes={redesPost} />
+          <PostsDoInstagram redes={redesPost} erro={erroRedes} />
           {cortes.dados && <LembreteDaHora hoje={relogio.data} agora={relogio.hhmm} horarios={horarios} porHorario={porHorario} completo={(c) => completo(c) || soFaltaInstagram(c)} />}
           {/* ------------------------------------------------ o que postar hoje */}
           <Cartao className="overflow-hidden">

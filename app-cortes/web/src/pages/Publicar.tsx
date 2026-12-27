@@ -31,7 +31,7 @@ export default function Publicar() {
   const [q, setQ] = useSearchParams()
   const nav = useNavigate()
   const { dados, carregando, erro, recarregar, setDados } = useDados(() => api.cortes({ ordem: 'recentes' }))
-  const { dados: redesPost, recarregar: atualizarRedes } = useRedes()
+  const { dados: redesPost, erro: erroRedes, recarregar: atualizarRedes } = useRedes()
   const [titulo, setTitulo] = useState('')
   const [descricao, setDescricao] = useState('')
   const [tags, setTags] = useState<string[]>([])
@@ -140,10 +140,12 @@ export default function Publicar() {
     setDescartando(true)
     const alvo = chave(atual)
     try {
-      await api.editarCorte(atual.lote, atual.item_id, { descartado: v, ...(atual.versao === 'curta' ? { versao: 'curta' as const } : {}) })
+      const r = await api.editarCorte(atual.lote, atual.item_id, { descartado: v, ...(atual.versao === 'curta' ? { versao: 'curta' as const } : {}) })
       setDados((d) => d?.map((c) => (chave(c) === alvo ? { ...c, descartado: v } : c)))
       if (v) {
-        toast.info('Tirado da fila de postagem.')
+        if (r?.agendamento) atualizarRedes()
+        if (r?.agendamento === 'tarde') toast.info('Este vídeo já estava saindo no Instagram pelo Destaq. Se não era para sair, apague lá.')
+        else toast.info(r?.agendamento ? 'Tirado da fila. O agendamento no Instagram foi cancelado.' : 'Tirado da fila de postagem.')
         const prox = pendentes.find((c) => chave(c) !== alvo && !c.descartado && !completo(c))
         if (prox) escolher(prox)
         else setQ({}, { replace: true })
@@ -368,7 +370,7 @@ export default function Publicar() {
                         </div>
                         {r === 'reels' && !atual.descartado && (
                           <PostarInstagram key={chave(atual)} c={atual} texto={tudo} dia={diaDe(atual)} canal={atual.canal || config?.canais?.[0]?.id || ''}
-                            redes={redesPost} jaPostado={ok}
+                            redes={redesPost} erro={erroRedes} jaPostado={ok}
                             atualizar={() => { atualizarRedes(); recarregar() }} antes={salvarTextos} />
                         )}
                       </li>
