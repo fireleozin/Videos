@@ -677,6 +677,12 @@ def env_navegador() -> dict:
 
 
 def _rodar_ytdlp(args: list, progresso=None, timeout: float | None = None, cancelar=None) -> tuple:
+    from . import contas_sites
+    with contas_sites.com_conta(args) as prontos:       # 1.8.3: "conta:youtube" vira um arquivo que só existe enquanto roda
+        return _rodar_ytdlp_pronto(prontos, progresso, timeout, cancelar)
+
+
+def _rodar_ytdlp_pronto(args: list, progresso=None, timeout: float | None = None, cancelar=None) -> tuple:
     """yt-dlp com progresso pela saída. timeout (s) e cancelar() (função que devolve True para parar) encerram o
     yt-dlp e os filhos dele (ffmpeg); aí a última linha diz "ERROR: tempo esgotado" ou "ERROR: cancelado"."""
     import threading
@@ -809,9 +815,10 @@ def _formato_ytdlp(qualidade: str) -> list:
     return ["-f", "bv*+ba/b", "-S", f"res:{altura_da_qualidade(qualidade)},vcodec:h264,acodec:aac", "--merge-output-format", "mp4"]
 
 
-def _logins_ytdlp(cfg: dict) -> list:
-    """Sem login e, se o site pedir, com o login que a pessoa escolheu nas Configurações."""
-    tentativas = [[]]
+def _logins_ytdlp(cfg: dict, link: str = "") -> list:
+    """Sem login e, se o site pedir, com a conta conectada no app ("Conecte suas contas") ou o login escolhido nas Configurações."""
+    from . import contas_sites
+    tentativas = [[], *contas_sites.tentativa(link)]
     if cfg.get("cookies_arquivo") and Path(cfg["cookies_arquivo"]).exists():
         tentativas.append(["--cookies", cfg["cookies_arquivo"]])
     if cfg.get("cookies_navegador"):
@@ -864,6 +871,12 @@ _consulta_agora: dict = {"link": None, "vez": 0, "fim": None}
 _trava_consulta = threading.Lock()
 
 
+def esquecer_consultas() -> None:
+    """A pessoa entrou ou saiu de uma conta: o que o link "não deixava ver" pode ter mudado."""
+    with _trava_consulta:
+        _consultas.clear()
+
+
 def consultar_link(link: str) -> dict:
     """1.7.9: título, duração e qualidades que o link tem, sem baixar nada. Sem `opcoes`, `motivo` diz por quê (login, indisponivel,
     playlist, sem_info). Uma por vez: link novo cancela a consulta do anterior; o mesmo link espera a que já está rodando."""
@@ -901,7 +914,7 @@ def _consultar_link(link: str, cancelar) -> dict:
     if "drive.google.com" in link or "docs.google.com" in link:
         return vazio
     linhas: list = []
-    for extra in _logins_ytdlp(config.carregar()):
+    for extra in _logins_ytdlp(config.carregar(), link):
         codigo, linhas = _rodar_ytdlp(["--no-playlist", "--playlist-items", "1", "--no-warnings", "--cache-dir", str(config.CACHE / "yt-dlp"),
                                        "--retries", "1", "--socket-timeout", "15", "-J"] + extra + ["--", link], timeout=45, cancelar=cancelar)
         if codigo == 0:
@@ -912,7 +925,7 @@ def _consultar_link(link: str, cancelar) -> dict:
             return dict(vazio, motivo="indisponivel" if sumiu else "sem_info")
     else:
         cfg = config.carregar()
-        return dict(vazio, motivo="login_recusado" if cfg.get("cookies_navegador") or cfg.get("cookies_arquivo") else "login")
+        return dict(vazio, motivo="login_recusado" if len(_logins_ytdlp(cfg, link)) > 1 else "login")
     try:
         d = json.loads(next(x for x in reversed(linhas) if x.startswith("{")))
     except (StopIteration, ValueError):
@@ -924,6 +937,10 @@ def _consultar_link(link: str, cancelar) -> dict:
             "opcoes": ops, "motivo": None if ops else "sem_info"}
 
 
+class PedeLogin(RuntimeError):
+    """O site só entrega este vídeo a quem tem conta (a tela oferece entrar e tentar de novo)."""
+
+
 def _baixar_ytdlp(link: str, destino: Path, qualidade: str, progresso=None) -> None:
     """Baixa com o yt-dlp. Se o site pedir login/verificação, tenta de novo com o login do navegador escolhido
     nas Configurações (cookies), e explica o que fazer quando não der."""
@@ -931,7 +948,7 @@ def _baixar_ytdlp(link: str, destino: Path, qualidade: str, progresso=None) -> N
     base = ["--no-playlist", "--restrict-filenames", "--newline", "--cache-dir", str(config.CACHE / "yt-dlp"),
             "--retries", "5", "--fragment-retries", "10", *_formato_ytdlp(qualidade),
             "-o", str(destino / "%(title).70s_%(id)s.%(ext)s")]
-    tentativas = _logins_ytdlp(cfg)
+    tentativas = _logins_ytdlp(cfg, link)
     ultimas = []
     for extra in tentativas:
         codigo, ultimas = _rodar_ytdlp(base + extra + ["--", link], progresso)
@@ -942,11 +959,8 @@ def _baixar_ytdlp(link: str, destino: Path, qualidade: str, progresso=None) -> N
             break                      # erro que login não resolve (link errado, vídeo removido…)
     texto = " ".join(ultimas).lower()
     if any(k in texto for k in _PEDE_LOGIN):
-        dica = ("O site pediu login/verificação. Em Configurações → Downloads, escolha o navegador em que a sua conta "
-                "está aberta (Edge, Chrome ou Firefox) e tente de novo." if not cfg.get("cookies_navegador") else
-                "Mesmo com o login do navegador o site recusou. Abra o vídeo no navegador uma vez, com a sua conta "
-                "aberta, e tente de novo; se continuar, use outro navegador nas Configurações → Downloads.")
-        raise RuntimeError(f"Não consegui baixar {link}. {dica}")
+        from . import contas_sites
+        raise PedeLogin(f"O site pediu login ou verificação e não deixou baixar {link}. {contas_sites.dica(link, cfg)}")
     if qualidade in TIPOS_AUDIO and "audio codec" in texto:
         raise RuntimeError("Este vídeo não tem som para salvar.")
     if "unsupported url" in texto:

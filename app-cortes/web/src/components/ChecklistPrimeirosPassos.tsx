@@ -32,6 +32,7 @@ export function reabrirPrimeirosPassos() {
   gravarGuardado(CHAVE_ESCONDIDO_ANTIGA, false)
   gravarGuardado(CHAVE_PULADOS, [])
   gravarGuardado('primeiros-passos-privacidade', false)
+  gravarGuardado('primeiros-passos-contas', false)
 }
 
 /** Primeiros passos na tela Hoje: some sozinho quando tudo estiver feito (ou com o X). 1.6.2: cada passo tem o

@@ -149,7 +149,7 @@ def test_ytdlp_com_tempo_maximo_e_cancelar(app_isolado, yt_falso):
 
 def test_musica_cancelar_download(app_isolado, yt_falso, monkeypatch):
     yt_falso("import time\ntime.sleep(60)\n")
-    monkeypatch.setattr(musica_yt, "_tentativas_login", lambda: [[]], raising=False)
+    monkeypatch.setattr(musica_yt, "_tentativas_login", lambda *a: [[]], raising=False)
     fid = musica_yt.baixar("abcdefghijk", "Teste")
     time.sleep(1.0)
     assert musica_yt.apagar(fid) is True                 # ainda baixando: cancela

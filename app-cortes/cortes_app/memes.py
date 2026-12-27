@@ -613,6 +613,12 @@ def _link_morto(texto: str) -> bool:
 
 
 def _rodar_yt(args: list, timeout: int = 240) -> tuple[int, str]:
+    from . import contas_sites
+    with contas_sites.com_conta(args) as prontos:
+        return _rodar_yt_pronto(prontos, timeout)
+
+
+def _rodar_yt_pronto(args: list, timeout: int = 240) -> tuple[int, str]:
     from .links_seguros import conferir_args
     from .pipeline import env_navegador
     try:
@@ -652,9 +658,10 @@ def _matar_arvore(p: subprocess.Popen) -> None:
         pass
 
 
-def _tentativas_login() -> list[list]:
+def _tentativas_login(link: str = "https://www.youtube.com/") -> list[list]:
+    from . import contas_sites
     cfg = config.carregar()
-    tent = [[]]
+    tent = [[], *contas_sites.tentativa(link)]
     if cfg.get("cookies_arquivo") and Path(cfg["cookies_arquivo"]).exists():
         tent.append(["--cookies", cfg["cookies_arquivo"]])
     if cfg.get("cookies_navegador"):
@@ -673,7 +680,7 @@ def baixar_trecho(url: str, inicio: float, fim: float, tipo: str, destino: Path)
     if tipo != "som":
         base += ["--merge-output-format", "mp4"]
     texto = ""
-    for extra in _tentativas_login():
+    for extra in _tentativas_login(url):
         for velho in destino.glob("bruto.*"):
             velho.unlink(missing_ok=True)
         codigo, texto = _rodar_yt(base + extra + ["--", url])
@@ -689,9 +696,8 @@ def baixar_trecho(url: str, inicio: float, fim: float, tipo: str, destino: Path)
         raise ErroDownload("morto", "Esse vídeo saiu do YouTube (removido ou privado).", ultima)
     if any(k in baixo for k in _PEDE_LOGIN):
         cfg = config.carregar()
-        dica = ("Em Configurações › Downloads, escolha o navegador em que a sua conta do YouTube está aberta e tente de novo."
-                if not cfg.get("cookies_navegador") else
-                "Abra o YouTube no navegador uma vez, com a sua conta aberta, espere uns minutos e tente de novo.")
+        from . import contas_sites
+        dica = contas_sites.dica(url, cfg)
         raise ErroDownload("login", f"O YouTube pediu login ou verificação. {dica}", ultima)
     if "tempo esgotado" in baixo:
         raise ErroDownload("outro", "O download demorou demais. Confira a internet e tente de novo.", ultima)

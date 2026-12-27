@@ -978,6 +978,10 @@ export interface Download {
   miniatura_url: string | null
   criado: number
   formato?: FormatoBaixar
+  /** 1.8.3: o site pediu login: entrar nesta conta e tentar de novo */
+  pede_login?: 'youtube' | 'instagram' | null
+  pedido?: Pick<NovoDownload, 'qualidade' | 'depois' | 'modo'>
+  pasta?: string | null
   /** veio só som (MP3 ou narração do Drive) */
   audio?: boolean
   /** EXTRA: lote criado automaticamente quando depois = "criar_lote". */

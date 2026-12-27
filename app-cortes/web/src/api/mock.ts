@@ -910,7 +910,7 @@ const downloads: (Download & { _inicio?: number })[] = NOVO_CLIENTE ? [] : [
   },
   {
     id: 'd5', url: 'https://www.instagram.com/reel/Cx0', plataforma: 'instagram', titulo: 'Reel privado',
-    progresso: 0, velocidade: null, eta: null, estado: 'erro', erro: 'O Instagram pediu login para este reel. Escolha o navegador em que você já entrou no Instagram e tente de novo.',
+    progresso: 0, velocidade: null, eta: null, estado: 'erro', erro: 'O site pediu login ou verificação e não deixou baixar este reel. Entre na sua conta do Instagram em “Entrar nas suas contas” e tente de novo.', pede_login: 'instagram',
     arquivo: null, duracao: null, miniatura_url: null, criado: AGORA - 30 * H,
   },
 ]

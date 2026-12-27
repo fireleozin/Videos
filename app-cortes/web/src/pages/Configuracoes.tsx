@@ -7,6 +7,7 @@ import { api, apiClima } from '../api/client'
 import type { AcessoClaude, Atualizacao, CidadeClima, Config } from '../api/types'
 import { BotaoEntrarClaude, OPCOES_ACESSO, StatusClaude } from '../components/AcessoClaude'
 import { useTrilha } from '../components/Layout'
+import { abrirContas } from '../components/EntrarContas'
 import { useToast } from '../components/Toast'
 import { Abas, Aviso, BarraSalvar, Botao, Cartao, ErroCarregar, Esqueleto, Interruptor, Pagina, Segmentado, Selecao, useConfirmar } from '../components/ui'
 import { recursosDo, useApp, useCanais } from '../lib/contexto'
@@ -955,9 +956,14 @@ export default function Configuracoes() {
             </Secao>
 
             <Secao id="downloads" titulo="Downloads" descricao="Para baixar vídeos em Baixar mídia.">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <p className="max-w-[560px] text-[13px] leading-5 text-texto2">Quando o YouTube (“não sou um robô”) ou o Instagram pedir login, o app usa a conta que você conectar aqui.</p>
+                <Botao variante="secundario" icone={LogIn} onClick={() => abrirContas()}>Entrar nas suas contas</Botao>
+              </div>
+              <details className="group"><summary className="cursor-pointer text-[13px] font-medium text-texto2 hover:text-texto">Outro jeito: login do navegador ou arquivo cookies.txt</summary><div className="pt-3">
               <div className="grid grid-cols-2 gap-x-6 gap-y-4">
                 <div>
-                  <label className="rotulo" htmlFor="cookies-nav">Quando o site pedir login (YouTube “não sou um robô”, Instagram), usar o login do navegador:</label>
+                  <label className="rotulo" htmlFor="cookies-nav">Usar o login do navegador quando o site pedir:</label>
                   <Selecao id="cookies-nav" value={c.cookies_navegador ?? ''} onChange={(e) => set('cookies_navegador', e.target.value as Config['cookies_navegador'])}>
                     <option value="">Nenhum</option><option value="edge">Microsoft Edge</option><option value="chrome">Google Chrome</option><option value="firefox">Firefox</option>
                   </Selecao>
@@ -970,6 +976,7 @@ export default function Configuracoes() {
               </div>
               <p className="mt-2 text-[12px] leading-[18px] text-texto2">Recomendado: Firefox ou um arquivo cookies.txt. O Chrome e o Edge novos às vezes bloqueiam a leitura do login.</p>
               <p className="mt-1 text-[12px] leading-[18px] text-texto3">Entre no site pelo navegador escolhido uma vez e feche o navegador antes de baixar. O app só usa o login para baixar; nada é enviado para fora do PC.</p>
+              </div></details>
             </Secao>
 
             <Secao id="app" titulo="Cores do app" descricao="Só muda as cores destas telas. O visual dos vídeos fica em Estilo dos vídeos.">

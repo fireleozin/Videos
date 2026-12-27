@@ -28,6 +28,7 @@ import { chaveVideo, linkPublicar, rotuloVersao } from '../lib/publicar'
 import { SeloEtapa } from './lote/LotePagina'
 import { AVISO_NOMES } from '../components/BoasVindas'
 import { CartaoMeta } from '../components/CartaoMeta'
+import { abrirContas } from '../components/EntrarContas'
 import { ChecklistPrimeirosPassos } from '../components/ChecklistPrimeirosPassos'
 import { ComoGravar, LinkComoGravar } from '../components/AjudaTelas'
 import { BotaoCelularDia } from '../components/EnviarCelular'
@@ -84,7 +85,7 @@ function useAgora(intervalo = 30000) {
 export default function Hoje() {
   useTrilha([{ rotulo: 'Hoje' }])
   const nav = useNavigate()
-  const { config, sistema } = useApp()
+  const { config } = useApp()
   const horarios = useHorarios()
   const cortes = useDados(() => api.cortes({ ordem: 'recentes' }), [], 60000)
   const lotes = useDados(api.lotes, [], (d) => (d?.some((l) => andamento(l.etapa)) ? 3000 : 15000))
@@ -148,6 +149,7 @@ export default function Hoje() {
   const [viuComoGravar, setViuComoGravar] = useGuardado('primeiros-passos-como-gravar', false)
   const [comoGravar, setComoGravar] = useState(false)
   const [viuPrivacidade, setViuPrivacidade] = useGuardado('primeiros-passos-privacidade', false)
+  const [viuContas, setViuContas] = useGuardado('primeiros-passos-contas', false)
   const confirmarVc = useConfirmar()
   const toastVc = useToast()
   const pp = pcInfo.dados?.primeiros_passos
@@ -170,8 +172,9 @@ export default function Hoje() {
       // 1.7.4: o canal novo começa com tudo desligado, menos o bipe nos nomes: quem precisa de placa/bipe liga já aqui
       { id: 'privacidade', titulo: 'Escolher o que esconder (placas, bipe, nomes)', dica: recursosPadrao.motorista ? undefined : AVISO_NOMES, feito: viuPrivacidade, acao: 'Escolher', pulavel: true,
         aoClicar: () => { setViuPrivacidade(true); nav('/configuracoes?aba=canal#privacidade') } },
-      { id: 'ia', titulo: 'Escolher como usar a IA', dica: 'Sem IA funciona bem; a chave da API é opcional.', feito: !!sistema?.credencial_ok && config.acesso_claude !== 'assinatura',
-        para: '/configuracoes?aba=ia#claude', acao: 'Escolher', pulavel: true },
+      // 1.8.3 (pedido da dona): IA, YouTube e Instagram num quadro só, e o app funciona sem nenhum
+      { id: 'ia', titulo: 'Entrar nas suas contas (opcional)', dica: 'O app funciona sem isso. Serve para a IA e para baixar vídeos que pedem login.', feito: viuContas,
+        acao: 'Ver', pulavel: true, aoClicar: () => { setViuContas(true); abrirContas() } },
     ] : []),
     ...(vc.dados?.windows && vc.dados.falta ? [
       { id: 'vcredist', titulo: 'Instalar o componente do Windows', dica: 'A transcrição (ouvir os vídeos) precisa dele.', feito: false, acao: 'Instalar',

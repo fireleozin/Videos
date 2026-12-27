@@ -13,7 +13,7 @@ import { cx } from '../lib/formato'
 import { IconeAntigo, IconeDestaq, LogoDestaq, SLOGAN } from './LogoDestaq'
 
 /** Versões com novidades, em ordem. A janela abre sozinha quando o app passa para uma versão mais nova que a última vista. */
-export const VERSOES_NOVIDADES = ['1.4.0', '1.4.1', '1.5.0', '1.6.0', '1.6.1', '1.6.2', '1.6.3', '1.7.0', '1.7.1', '1.7.2', '1.7.3', '1.7.4', '1.7.5', '1.7.6', '1.7.7', '1.7.8', '1.7.9', '1.8.0', '1.8.1', '1.8.2'] as const
+export const VERSOES_NOVIDADES = ['1.4.0', '1.4.1', '1.5.0', '1.6.0', '1.6.1', '1.6.2', '1.6.3', '1.7.0', '1.7.1', '1.7.2', '1.7.3', '1.7.4', '1.7.5', '1.7.6', '1.7.7', '1.7.8', '1.7.9', '1.8.0', '1.8.1', '1.8.2', '1.8.3'] as const
 type VersaoNovidade = (typeof VERSOES_NOVIDADES)[number]
 /** A versão mais nova com novidades. */
 export const VERSAO_NOVIDADES: VersaoNovidade = VERSOES_NOVIDADES[VERSOES_NOVIDADES.length - 1]
@@ -79,6 +79,9 @@ const DESTAQUES: Novidade[] = [
 const VERSAO_NOME_NOVO: VersaoNovidade = '1.7.0'
 
 export const NOVIDADES: Novidade[] = [
+  // 1.8.3 — entrar nas contas
+  { versao: '1.8.3', icone: HardDriveDownload, titulo: 'O site pediu login? Entre pelo app', onde: '/baixar',
+    texto: 'Quando o YouTube ou o Instagram pedir login, o próprio erro tem o botão “Entrar e tentar de novo”. O app não vê a sua senha e não posta nada.' },
   // 1.8.2 — duração e quantidade de verdade
   { versao: '1.8.2', icone: Scissors, titulo: 'A duração que você escolhe vale', onde: '/estudio',
     texto: 'Pediu cortes de 90 segundos? Eles saem perto disso, com o contexto e o desfecho. Mais curto, só se o assunto não render.' },

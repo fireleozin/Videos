@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useContaMudanca } from '../lib/sairSemSalvar'
-import { Link, useSearchParams } from 'react-router-dom'
-import { AlertTriangle, CheckCircle2, ChevronDown, CircleDashed, Clock, Eye, Loader2, Lock, RotateCcw, Save, Search, Settings, ShieldAlert, Target, Trash2 } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
+import { LogIn, AlertTriangle, CheckCircle2, ChevronDown, CircleDashed, Clock, Eye, Loader2, Lock, RotateCcw, Save, Search, ShieldAlert, Target, Trash2 } from 'lucide-react'
 import { api } from '../api/client'
 import type { Referencia, TemaReferencia } from '../api/types'
 import { useTrilha } from '../components/Layout'
+import { abrirContas } from '../components/EntrarContas'
 import { useToast } from '../components/Toast'
 import { ErroCarregar, Aviso, Barra, Botao, Cartao, Esqueleto, Interruptor, Pagina, Selecao, Selo, TituloSecao, Vazio, useConfirmar } from '../components/ui'
 import { ROTULO_TEMA, recursosDo, useApp, useCanais } from '../lib/contexto'
@@ -128,11 +129,9 @@ function CartaoRef({ r, aoMudar, aoApagar, recarregar, semIA }:
         {!rodando && bloqueados.length > 0 && (
           <Aviso tipo="alerta" icone={ShieldAlert} className="mt-3" titulo={`${bloqueados.map((b) => b.site).join(' e ')} não deixou baixar os vídeos`}>
             {r.assistidos ? 'O guia usou os vídeos dos outros sites. ' : ''}
-            Para incluir {bloqueados.length > 1 ? 'esses sites' : 'esse site'}: entre na sua conta pelo navegador deste PC (o Firefox costuma funcionar melhor que o Chrome e o Edge), depois ligue <span className="whitespace-nowrap font-medium text-texto">Configurações › Downloads › Usar o login do navegador</span> e tente de novo.
+            Para incluir {bloqueados.length > 1 ? 'esses sites' : 'esse site'}, entre na sua conta e tente de novo.
             <div className="mt-2.5 flex flex-wrap gap-2">
-              <Link to="/configuracoes?aba=sistema#downloads" className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-linha2 bg-painel2 px-3 text-[13px] font-medium hover:bg-painel3">
-                <Settings className="h-3.5 w-3.5" />Abrir Configurações › Downloads
-              </Link>
+              <Botao tam="sm" variante="secundario" icone={LogIn} onClick={() => abrirContas()}>Entrar nas suas contas</Botao>
               <Botao tam="sm" icone={RotateCcw} carregando={pedindo} disabled={semIA} onClick={analisar}>Tentar de novo</Botao>
             </div>
           </Aviso>

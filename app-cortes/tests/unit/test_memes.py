@@ -47,7 +47,7 @@ def test_link_morto(texto, morto):
 
 @pytest.fixture
 def mem(app_isolado, monkeypatch):
-    monkeypatch.setattr(memes, "_tentativas_login", lambda: [[]])
+    monkeypatch.setattr(memes, "_tentativas_login", lambda *a: [[]])
     return app_isolado
 
 
@@ -74,7 +74,7 @@ def test_baixar_trecho_motivos(mem, monkeypatch, tmp_path, msg, motivo):
 
 def test_privado_com_dica_de_cookies_e_morto_sem_tentar_login(mem, monkeypatch, tmp_path):
     tent = []
-    monkeypatch.setattr(memes, "_tentativas_login", lambda: [[], ["--cookies-from-browser", "edge"]])
+    monkeypatch.setattr(memes, "_tentativas_login", lambda *a: [[], ["--cookies-from-browser", "edge"]])
     monkeypatch.setattr(memes, "_rodar_yt", lambda args, timeout=240: tent.append(1) or (
         1, "ERROR: [youtube] abc: Private video. Sign in if you've been granted access to this video. Use "
            "--cookies-from-browser or --cookies for the authentication."))

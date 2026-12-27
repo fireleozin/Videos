@@ -21,6 +21,7 @@ import { ChipAtualizacao } from './Atualizacao'
 import { ModalNovidades } from './ModalNovidades'
 import { BoasVindas } from './BoasVindas'
 import { AjudaTopo } from './Diagnostico'
+import { EntrarContas } from './EntrarContas'
 import { ErrosGuardados } from './ErrosGuardados'
 import { TelaAtualizando, avisarQueFechou } from './TelaAtualizando'
 import { PerguntaRetomarFila } from './FilaNoite'
@@ -417,6 +418,7 @@ export function Layout() {
             <Outlet />
           </main>
           <ModalNovidades />
+          <EntrarContas />
           <BoasVindas />
           <PerguntaRetomarFila />
           <TelaAtualizando />

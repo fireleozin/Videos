@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { AlertTriangle, AudioLines, Clapperboard, ClipboardPaste, FolderOpen, HardDrive, Download as IconeDownload, Film, Layers, Link2, Loader2, Scissors, ShieldAlert, Trash2, Wand2, X } from 'lucide-react'
+import { AlertTriangle, AudioLines, LogIn, Clapperboard, ClipboardPaste, FolderOpen, HardDrive, Download as IconeDownload, Film, Layers, Link2, Loader2, Scissors, ShieldAlert, Trash2, Wand2, X } from 'lucide-react'
 import { api } from '../api/client'
 import type { ConsultaLink, Download, FormatoBaixar } from '../api/types'
 import { useTrilha } from '../components/Layout'
 import { Miniatura } from '../components/Midia'
 import { BarraTocador, BotaoTocar, usePararAoSair } from '../components/Musica'
+import { abrirContas } from '../components/EntrarContas'
 import { useToast } from '../components/Toast'
 import { Aviso, Barra, Botao, BotaoIcone, Cartao, Esqueleto, Pagina, Segmentado, Selecao, TituloSecao, Vazio } from '../components/ui'
 import { useApp } from '../lib/contexto'
@@ -34,8 +35,8 @@ const QUALIDADES = ['melhor', '1440p', '1080p', '720p', '480p', '360p']
 const AVISO_SEM_LISTA = {
   sem_info: 'Não deu para ver as qualidades deste link: vem a maior até a escolhida.',
   playlist: 'Este link é uma lista: vêm todos os vídeos dela.',
-  login: 'Este site pediu login. Escolha em Configurações › Downloads o navegador em que a sua conta está aberta.',
-  login_recusado: 'O site recusou o login do navegador escolhido. Abra este vídeo no navegador, com a sua conta, e tente de novo.',
+  login: 'Este site só mostra o vídeo a quem tem conta.',
+  login_recusado: 'O site recusou o login usado. Entre de novo na sua conta e tente outra vez.',
   indisponivel: 'Este vídeo parece ter sido removido ou é privado.',
 }
 const rotuloQualidade = (q: string) => (q === '2160p' ? '4K (2160p)' : q === '1080p' ? '1080p (recomendado)' : q)
@@ -132,6 +133,15 @@ export default function Baixar() {
     } finally {
       setEnviando(null)
     }
+  }
+
+  /** O mesmo pedido outra vez (a conta foi conectada, a internet voltou); o cartão com erro sai. */
+  async function deNovo(d: Download) {
+    try {
+      await api.baixar({ url: d.url, formato: d.formato ?? 'mp4', qualidade: d.pedido?.qualidade ?? '1080p', depois: d.pedido?.depois ?? 'nada', modo: d.pedido?.modo, pasta: d.pasta || undefined })
+      await api.apagarDownload(d.id).catch(() => {})
+      recarregar()
+    } catch (e) { toast.erro(e) }
   }
 
   async function tirar(d: Download) {
@@ -322,7 +332,11 @@ export default function Baixar() {
                     {erro ? (
                       <div className="mt-2 text-[12px] leading-[18px]">
                         <p className="flex gap-1.5 text-erro"><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />{d.erro}</p>
-                        {/login|entrar|rob[oô]|cookies|privad/i.test(d.erro ?? '') && (
+                        {d.pede_login ? (
+                          <Botao tam="sm" variante="primario" icone={LogIn} className="mt-2" onClick={() => abrirContas({ site: d.pede_login!, aoEntrar: () => void deNovo(d) })}>
+                            Entrar no {PLATAFORMA[d.pede_login].nome} e tentar de novo
+                          </Botao>
+                        ) : /login|entrar|rob[oô]|cookies|privad/i.test(d.erro ?? '') && (
                           <Link to="/configuracoes?aba=sistema#downloads" className="ml-[10px] mt-0.5 inline-flex h-8 items-center rounded-lg px-2 text-primario-claro hover:bg-painel2 hover:underline">Abrir Configurações → Downloads</Link>
                         )}
                       </div>

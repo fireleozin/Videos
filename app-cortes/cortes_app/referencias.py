@@ -263,11 +263,21 @@ def _yt(args: list, timeout: int = 180, **kw):
         args = conferir_args(args)        # "--" antes dos links: um link nunca vira opção do yt-dlp
     except ValueError as e:
         return subprocess.CompletedProcess(args, 1, b"", f"ERROR: {e}".encode())
+    from . import contas_sites
+    from .memes import _PEDE_LOGIN
+    from .pipeline import env_navegador
+
+    def rodar(conta):
+        with contas_sites.com_conta(extra + conta + list(args)) as prontos:
+            return subprocess.run([sys.executable, "-m", "yt_dlp"] + prontos, capture_output=True,
+                                  timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                                  env=env_navegador() if cfg.get("cookies_navegador") else None, **kw)
     try:
-        from .pipeline import env_navegador
-        return subprocess.run([sys.executable, "-m", "yt_dlp"] + extra + list(args), capture_output=True,
-                              timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                              env=env_navegador() if cfg.get("cookies_navegador") else None, **kw)
+        r = rodar([])
+        conta = contas_sites.tentativa(args[-1])       # 1.8.3: a conta conectada só entra quando o site pede
+        if r.returncode != 0 and conta and any(k in (r.stderr or b"").decode("utf-8", "replace").lower() for k in _PEDE_LOGIN):
+            r = rodar(conta[0])
+        return r
     except subprocess.TimeoutExpired:
         return subprocess.CompletedProcess(args, 1, b"", b"tempo esgotado")
 

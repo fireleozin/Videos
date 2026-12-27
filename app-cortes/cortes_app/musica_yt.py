@@ -285,6 +285,11 @@ def _yt(args: list, timeout: int) -> tuple:
     return memes._rodar_yt(args, timeout=timeout)
 
 
+def _dica_login() -> str:
+    from . import config, contas_sites
+    return contas_sites.dica("https://www.youtube.com/", config.carregar())
+
+
 def _base_yt() -> list:
     return ["--no-playlist", "--no-warnings", "--cache-dir", str(config.CACHE / "yt-dlp")]
 
@@ -294,14 +299,17 @@ def buscar(q: str) -> list:
     q = re.sub(r"\s+", " ", str(q or "")).strip()[:100]
     if len(q) < 2:
         raise ValueError("Escreva o nome da música (pelo menos 2 letras).")
-    codigo, texto = _yt(_base_yt() + ["--flat-playlist", "-J", "--", f"ytsearch{LIMITE_BUSCA}:{q}"], timeout=60)
+    from . import memes
+    for extra in memes._tentativas_login():
+        codigo, texto = _yt(_base_yt() + ["--flat-playlist", "-J"] + extra + ["--", f"ytsearch{LIMITE_BUSCA}:{q}"], timeout=60)
+        if codigo == 0 or not any(k in texto.lower() for k in memes._PEDE_LOGIN):
+            break
     if codigo != 0:
         from . import memes
         if "tempo esgotado" in texto:
             raise ConnectionError("A busca demorou demais. Confira a internet e tente de novo.")
         if any(k in texto.lower() for k in memes._PEDE_LOGIN):
-            raise ConnectionError("O YouTube pediu verificação. Em Configurações › Downloads, escolha o navegador "
-                                  "em que a sua conta está aberta e tente de novo.")
+            raise ConnectionError("O YouTube pediu verificação. " + _dica_login())
         raise ConnectionError("Não consegui buscar no YouTube agora. Confira a internet e tente de novo.")
     ini = texto.find("{")
     try:
@@ -345,8 +353,7 @@ def _tentar_yt(args_base: list, url: str, timeout: int, destino: Path, padrao: s
     if memes._link_morto(texto):
         raise ConnectionError("Esse vídeo saiu do YouTube (removido ou privado).")
     if any(k in baixo for k in memes._PEDE_LOGIN):
-        raise ConnectionError("O YouTube pediu login ou verificação. Em Configurações › Downloads, escolha o "
-                              "navegador em que a sua conta está aberta e tente de novo.")
+        raise ConnectionError("O YouTube pediu login ou verificação. " + _dica_login())
     if "tempo esgotado" in baixo:
         raise ConnectionError("Demorou demais. Confira a internet e tente de novo.")
     raise ConnectionError("Não consegui baixar agora. Confira a internet e tente de novo.")
@@ -488,8 +495,7 @@ def _baixar_trabalho(fid: str, video_id: str) -> None:
             if memes._link_morto(texto):
                 raise ConnectionError("Esse vídeo saiu do YouTube (removido ou privado).")
             if any(k in baixo for k in memes._PEDE_LOGIN):
-                raise ConnectionError("O YouTube pediu login ou verificação. Em Configurações › Downloads, escolha "
-                                      "o navegador em que a sua conta está aberta e tente de novo.")
+                raise ConnectionError("O YouTube pediu login ou verificação. " + _dica_login())
             raise ConnectionError("Não consegui baixar agora. Confira a internet e tente de novo.")
         info = conferir_audio(arq)                 # tipo de verdade pelo ffprobe (não pela extensão)
         ext = {"mov,mp4,m4a,3gp,3g2,mj2": ".m4a", "matroska,webm": ".webm", "mp3": ".mp3", "ogg": ".ogg"}.get(

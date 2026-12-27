@@ -64,6 +64,7 @@ from .previsao_api import router as _prev_router; app.include_router(_prev_route
 from . import fila  # noqa: E402
 from .pc_api import router as _pc_router; app.include_router(_pc_router)  # noqa: E402,E702  1.6.2: placa, PC, início
 from .voz_api import router as _voz_router; app.include_router(_voz_router)  # noqa: E402,E702  clonar voz (1.6)
+from .contas_sites_api import router as _contas_router; app.include_router(_contas_router)  # noqa: E402,E702  contas do YouTube e do Instagram para baixar (1.8.3)
 from .acervo_api import router as _acervo_router; app.include_router(_acervo_router)  # noqa: E402,E702  aba Biblioteca (1.8.0)
 from . import narracao  # noqa: E402
 from types import SimpleNamespace  # noqa: E402
@@ -1608,7 +1609,8 @@ def _dl_trabalhar(did: str, qualidade: str, depois: str, modo: str):
         return
     except Exception as e:
         with _dl_trava:
-            d.update(estado="erro", erro=str(e)[-600:])
+            from . import contas_sites
+            d.update(estado="erro", erro=str(e)[-600:], pede_login=contas_sites.site_do_link(d["url"]) if isinstance(e, pipeline.PedeLogin) else None)
         pipeline.evento("download", "Download com erro", str(e)[-200:], nivel="erro")
     with _dl_trava:
         _dl_salvar()
@@ -1659,7 +1661,9 @@ async def novo_download(request: Request):
         _dl_estado[did] = {"id": did, "url": url, "pasta": pasta, "plataforma": _plataforma(url), "titulo": url, "progresso": 0.0,
                            "velocidade": None, "eta": None, "estado": "na_fila", "erro": None, "arquivo": None,
                            "duracao": None, "miniatura_url": None, "criado": time.time(), "lote": None,
-                           "formato": som or "mp4"}
+                           "formato": som or "mp4",
+                           # 1.8.3: para "entrar e tentar de novo" repetir o mesmo pedido
+                           "pedido": {"qualidade": d.get("qualidade", "1080p"), "depois": d.get("depois", "nada"), "modo": d.get("modo", "cortes")}}
         _dl_salvar()
     threading.Thread(target=_dl_trabalhar, args=(did, som or d.get("qualidade", "1080p"), "nada" if som else d.get("depois", "nada"),
                                                  d.get("modo", "cortes")), daemon=True).start()
