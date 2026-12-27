@@ -227,7 +227,7 @@ export const api = {
   cortes: (o: { busca?: string; filtro?: string; ordem?: string } = {}) =>
     pedir<CorteBiblioteca[]>('GET', `/api/cortes?${q(o)}`),
   editarCorte: (lote: string, item: string, d: EdicaoBiblioteca) =>
-    pedir<unknown>('PUT', `/api/cortes/${encodeURIComponent(lote)}/${encodeURIComponent(item)}`, d),
+    pedir<{ ok: boolean; agendamento?: 'cancelado' | 'tarde' | null }>('PUT', `/api/cortes/${encodeURIComponent(lote)}/${encodeURIComponent(item)}`, d),
 
   entrarClaude: () => pedir<{ ok: boolean }>('POST', '/api/claude/entrar'),
   estadoEntrarClaude: () => pedir<{ abrindo: boolean; logado: boolean; link: string | null }>('GET', '/api/claude/entrar'),

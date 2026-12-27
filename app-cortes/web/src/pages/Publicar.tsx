@@ -16,6 +16,7 @@ import { agoraHHMM, cx, diaDeEpoch, diaISO, diaMaiusculo, mmss, rotuloDia, situa
 import { useDados } from '../lib/hooks'
 import { ComentarioFixar } from '../components/PosPostagem'
 import { BotaoCelular, BotaoCelularDia } from '../components/EnviarCelular'
+import { PostarInstagram, useRedes } from '../components/PostarInstagram'
 import { GuiaAgendar } from '../components/Agendamento'
 import { SeloAprovadoPeloApp } from '../components/FilaNoite'
 
@@ -30,6 +31,7 @@ export default function Publicar() {
   const [q, setQ] = useSearchParams()
   const nav = useNavigate()
   const { dados, carregando, erro, recarregar, setDados } = useDados(() => api.cortes({ ordem: 'recentes' }))
+  const { dados: redesPost, recarregar: atualizarRedes } = useRedes()
   const [titulo, setTitulo] = useState('')
   const [descricao, setDescricao] = useState('')
   const [tags, setTags] = useState<string[]>([])
@@ -114,7 +116,12 @@ export default function Publicar() {
     aplicar(depois)
     try {
       await salvarTextos()
-      await api.editarCorte(atual.lote, atual.item_id, { postado_em: mudanca })
+      const r = await api.editarCorte(atual.lote, atual.item_id, { postado_em: mudanca })
+      if (r?.agendamento) {
+        atualizarRedes()
+        if (r.agendamento === 'cancelado') toast.info('O agendamento no Instagram foi cancelado, para o vídeo não sair duas vezes.')
+        else toast.info('Este vídeo já estava saindo pelo Destaq. Confira no Instagram se não ficou repetido.')
+      }
       if (tudoFeito && !redes.every((r) => antes[r])) {
         const prox = pendentes.find((c) => chave(c) !== chave(atual) && !completo(c))
         toast.ok(prox ? 'Postado em todas as redes. Indo para o próximo.' : 'Postado em todas as redes.')
@@ -359,6 +366,11 @@ export default function Publicar() {
                             {ok ? 'Postado' : 'Já postei'}
                           </button>
                         </div>
+                        {r === 'reels' && !atual.descartado && (
+                          <PostarInstagram key={chave(atual)} c={atual} texto={tudo} dia={diaDe(atual)} canal={atual.canal || config?.canais?.[0]?.id || ''}
+                            redes={redesPost} jaPostado={ok}
+                            atualizar={() => { atualizarRedes(); recarregar() }} antes={salvarTextos} />
+                        )}
                       </li>
                     )
                   })}

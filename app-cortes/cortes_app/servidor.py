@@ -65,6 +65,7 @@ from . import fila  # noqa: E402
 from .pc_api import router as _pc_router; app.include_router(_pc_router)  # noqa: E402,E702  1.6.2: placa, PC, início
 from .voz_api import router as _voz_router; app.include_router(_voz_router)  # noqa: E402,E702  clonar voz (1.6)
 from .contas_sites_api import router as _contas_router; app.include_router(_contas_router)  # noqa: E402,E702  contas do YouTube e do Instagram para baixar (1.8.3)
+from .redes.api import router as _redes_router; app.include_router(_redes_router)  # noqa: E402,E702  postar no Instagram (1.8.4)
 from .acervo_api import router as _acervo_router; app.include_router(_acervo_router)  # noqa: E402,E702  aba Biblioteca (1.8.0)
 from . import narracao  # noqa: E402
 from types import SimpleNamespace  # noqa: E402
@@ -1367,7 +1368,15 @@ def biblioteca(busca: str = "", filtro: str = "todos", ordem: str = "recentes"):
 def editar_corte(lote: str, item: str, d: dict = Body(...)):
     _lote_existe(lote)
     with config.trava(config.LOTES / lote / "plano.json"):
-        return _editar_corte_travado(lote, item, d)
+        r = _editar_corte_travado(lote, item, d)
+    saiu = bool(d.get("postado") or (d.get("postado_em") or {}).get("reels"))
+    if saiu or d.get("descartado"):        # 1.8.4: marcou à mão um vídeo agendado no Instagram: não pode sair de novo
+        from .redes import base as _redes_base, postagens
+        try:
+            r["agendamento"] = postagens.resolvido_a_mao(lote, item, saiu)
+        except _redes_base.ErroRede:
+            pass
+    return r
 
 
 def _editar_corte_travado(lote: str, item: str, d: dict):
@@ -2116,7 +2125,8 @@ def trabalho_ativo() -> bool:
     """Tem lote analisando/renderizando, prévia, download ou referência em andamento?"""
     try:
         from . import contas_sites
-        return contas_sites.entrando() or bool(atividade().get("trabalhos"))
+        from .redes import postagens
+        return contas_sites.entrando() or postagens.ocupada() or bool(atividade().get("trabalhos"))
     except Exception:
         return False
 
@@ -2322,6 +2332,12 @@ def preparar_inicio(atualizando: bool = False):
         threading.Thread(target=_placas.limpar_caches_antigos, daemon=True).start()
         from . import contas_sites as _contas
         threading.Thread(target=_contas.limpar_sobras, daemon=True).start()       # 1.8.3: login interrompido não deixa sessão no disco
+    except Exception:
+        pass
+    try:                                    # 1.8.4: posts agendados no Instagram (retoma o que a queda interrompeu)
+        from .redes import api as _redes_api, copia_envio, postagens
+        postagens.iniciar(_redes_api.marcar_postado)
+        copia_envio.limpar()
     except Exception:
         pass
     try:

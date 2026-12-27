@@ -21,7 +21,7 @@ class Meta:
 
     def __init__(self):
         self.containers, self.posts, self.cair, self.vistos, self.erro = {}, [], set(), [], None
-        self.permissoes = list(meta.PRECISA)
+        self.permissoes, self.vence = list(meta.PRECISA), 0
         self.paginas = [{"id": "10", "name": "Página", "access_token": PAGINA, "instagram_business_account": {"id": "77", "username": "canal"}}]
         dono = self
 
@@ -62,6 +62,8 @@ class Meta:
             return 200, {"data": [{"permission": p, "status": "granted"} for p in self.permissoes]}, False
         if fim == "accounts":
             return 200, {"data": self.paginas}, False
+        if fim == "debug_token":
+            return 200, {"data": {"expires_at": self.vence}}, False
         if fim == "media" and metodo == "POST":
             i = f"c{len(self.containers) + 1}"
             self.containers[i] = {"legenda": q["caption"], "status": "FINISHED"}
@@ -298,7 +300,7 @@ def test_chave_recusada_pede_para_conectar_e_nada_vaza(rede):
     assert fim["estado"] == "parado" and "Conecte a conta de novo" in fim["erro"] and contas.estado("c1")["recusada"]
     tudo = json.dumps([postagens.listar(), contas.estado("c1")]) + "".join(p.read_text(encoding="utf-8") for p in base.pasta().glob("*.json"))
     assert PAGINA not in tudo and CHAVE not in tudo and PAGINA in segredos.valores_para_redigir()
-    assert all(CHAVE not in c and PAGINA not in c for _m, c, _a in rede.vistos), "a chave nunca vai no endereço"
+    assert all(CHAVE not in c and (PAGINA not in c or "debug_token" in c) for _m, c, _a in rede.vistos), "a chave nunca vai no endereço"
 
 
 def test_chave_colada_diz_o_que_falta(rede):
@@ -306,6 +308,9 @@ def test_chave_colada_diz_o_que_falta(rede):
     with pytest.raises(base.ErroRede, match="instagram_content_publish"):
         contas.olhar_chave("c1", CHAVE)
     rede.permissoes = list(meta.PRECISA)
+    rede.vence = int(rede.agora) + 3600
+    with pytest.raises(base.ErroRede, match="Estender token"):
+        contas.olhar_chave("c1", CHAVE)
     rede.paginas = [{"id": "1", "name": "P", "access_token": "x"}]
     with pytest.raises(base.ErroRede, match="nenhum Instagram profissional"):
         contas.olhar_chave("c1", CHAVE)
@@ -320,3 +325,80 @@ def test_texto_e_hora_que_o_instagram_recusaria(rede):
             _aprovar(rede, legenda=legenda)
     with pytest.raises(base.ErroRede, match="já passou"):
         _aprovar(rede, em=-3600)
+
+
+# ---------------------------------------------------------------- rotas e o resto do app
+@pytest.fixture
+def cliente(rede, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from cortes_app import canais, config, servidor
+    from cortes_app.redes import api
+    canal = canais.canal_do_lote({}, config.carregar())
+    contas.olhar_chave(canal, CHAVE)
+    contas.escolher(canal, "77")
+    pasta = config.LOTES / "l1"
+    pasta.mkdir(parents=True)
+    rede.video = pasta / "C1.mp4"
+    rede.video.write_bytes(b"v" * 3_000_000)
+    (pasta / "lote.json").write_text(json.dumps({"modo": "cortes", "criado": 1}), encoding="utf-8")
+    (pasta / "plano.json").write_text(json.dumps({"cortes": [{"id": "C1", "titulo": "Meu corte", "arquivo": str(rede.video)}]}), encoding="utf-8")
+    monkeypatch.setattr(postagens, "_ao_publicar", api.marcar_postado)
+    c = TestClient(servidor.app, base_url="http://127.0.0.1:8765")
+    return c
+
+
+def test_da_tela_ate_marcar_como_postado(rede, cliente):
+    pedido = {"lote": "l1", "item_id": "C1", "legenda": "oi", "conta": "77"}
+    assert cliente.post("/api/redes/instagram/postagens", json={**pedido, "conta": "outra"}).status_code == 409
+    r = cliente.post("/api/redes/instagram/postagens", json=pedido)
+    assert r.status_code == 200, r.text
+    assert cliente.post("/api/redes/instagram/postagens", json=pedido).status_code == 400, "não entra duas vezes"
+    _girar(rede, r.json()["id"])
+    d = cliente.get("/api/redes/instagram").json()
+    assert d["postagens"][0]["estado"] == "publicado" and next(iter(d["contas"].values()))["usuario"] == "canal"
+    assert str(rede.video) not in json.dumps(d) and PAGINA not in json.dumps(d)
+    corte = next(c for c in cliente.get("/api/cortes").json() if c["item_id"] == "C1")
+    assert corte["postado_em"].get("reels") is True
+
+
+def test_rotas_de_conta_e_de_resposta(rede, cliente):
+    r = cliente.post("/api/redes/instagram/chave", json={"chave": CHAVE})
+    assert r.json()["contas"][0]["usuario"] == "canal" and PAGINA not in r.text
+    assert cliente.post("/api/redes/instagram/chave", json={"chave": ""}).status_code == 400
+    i = cliente.post("/api/redes/instagram/postagens", json={"lote": "l1", "item_id": "C1", "legenda": "oi", "conta": "77", "quando": "2099-01-01T10:00"})
+    assert i.status_code == 400
+    amanha = datetime.fromtimestamp(rede.agora + 86400).strftime("%Y-%m-%dT%H:%M")
+    i = cliente.post("/api/redes/instagram/postagens", json={"lote": "l1", "item_id": "C1", "legenda": "oi", "conta": "77", "quando": amanha}).json()
+    assert cliente.post(f"/api/redes/instagram/postagens/{i['id']}/responder", json={"saiu": "false"}).status_code == 400
+    assert cliente.post(f"/api/redes/instagram/postagens/{i['id']}/cancelar").status_code == 200
+    assert cliente.delete("/api/redes/instagram/conta").status_code == 200 and list(cliente.get("/api/redes/instagram").json()["contas"]) == ["c1"]
+
+
+@pytest.mark.parametrize("marca", [{"postado_em": {"reels": True}}, {"postado": True}, {"descartado": True}])
+def test_marcar_a_mao_tira_da_fila_para_nao_sair_duas_vezes(rede, cliente, marca):
+    """Premissas: ele posta pelo celular na rua um vídeo que estava agendado no PC."""
+    i = cliente.post("/api/redes/instagram/postagens", json={"lote": "l1", "item_id": "C1", "legenda": "oi", "conta": "77"}).json()
+    r = cliente.put("/api/cortes/l1/C1", json=marca)
+    assert r.json()["agendamento"] == "cancelado"
+    assert _girar(rede, i["id"])["estado"] == "cancelado" and not rede.posts
+    assert cliente.put("/api/cortes/l1/C1", json={"titulo": "x"}).json() == {"ok": True}
+
+
+def test_pc_so_fica_acordado_perto_dos_posts(rede):
+    assert not postagens.segurar_acordado()
+    i = _aprovar(rede, em=40 * 3600)
+    assert not postagens.segurar_acordado()
+    rede.agora += 30 * 3600
+    assert postagens.segurar_acordado()
+    postagens.cancelar(i["id"])
+    assert not postagens.segurar_acordado()
+
+
+def test_diagnostico_esconde_os_acessos_das_redes():
+    from cortes_app import diagnostico
+    x = "Zz9" * 8
+    for t in (f"EAA{x}", f"ya29.{x}", f"1//0{x}", f"GOCSPX-{x}", f"act.{x}", f"Authorization: OAuth {x}", f"Authorization: Bearer {x}",
+              f'"access_token": "{x}"', f"token_pagina={x}"):
+        assert x not in diagnostico.redigir(t), t
+    assert diagnostico.redigir("O corte saiu com 45 segundos") == "O corte saiu com 45 segundos"

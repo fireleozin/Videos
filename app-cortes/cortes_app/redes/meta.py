@@ -75,12 +75,24 @@ def contas_da_chave(chave: str) -> list:
     if not out:
         raise base.ErroRede("Achei a Página do Facebook, mas nenhum Instagram profissional ligado a ela." if paginas else
                             "Esta chave não alcança nenhuma Página do Facebook. Ao gerar, marque a Página e o Instagram.")
+    _vence_logo(chave, out[0]["token_pagina"])
     return out
+
+
+def _vence_logo(chave: str, da_pagina: str) -> None:
+    """A chave da Página só não vence se a chave colada foi "estendida" antes. Sem isso, os posts parariam em uma hora, em silêncio."""
+    try:
+        d = _pedir("GET", _g("debug_token"), chave, {"input_token": da_pagina}).get("data") or {}
+    except base.ErroRede:
+        return                                                  # a Meta não disse: não impede de conectar
+    if 0 < int(d.get("expires_at") or 0) < base.agora() + 7 * 86400:
+        raise base.ErroRede("Esta chave vence em pouco tempo. Na página da Meta, use \"Estender token de acesso\" e cole a chave nova.")
 
 
 def criar_envio(conta: str, chave: str, legenda: str, no_feed: bool = True) -> str:
     """Reserva o lugar do vídeo (container). Ainda não aparece para ninguém; vale 24 h."""
     d = _pedir("POST", _g(f"{conta}/media"), chave, {"media_type": "REELS", "upload_type": "resumable", "caption": legenda,
+                                                     "thumb_offset": "1000",       # a mesma capa que o app mostra (1 s)
                                                      "share_to_feed": "true" if no_feed else "false"})
     if not d.get("id"):
         raise base.ErroRede("O Instagram não abriu espaço para o vídeo.", "passa")

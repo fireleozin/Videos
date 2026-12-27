@@ -33,6 +33,7 @@ import { ChecklistPrimeirosPassos } from '../components/ChecklistPrimeirosPassos
 import { ComoGravar, LinkComoGravar } from '../components/AjudaTelas'
 import { BotaoCelularDia } from '../components/EnviarCelular'
 import { semArroba, semNome } from '../components/PreviaCelular'
+import { NA_FILA, postDoVideo, PostsDoInstagram, useRedes } from '../components/PostarInstagram'
 import { BotaoAvisoPostagem, CartaoEstoque, EspacoEmDias, LembreteDaHora, LembreteResultados } from '../components/Agendamento'
 
 const chave = (c: CorteBiblioteca) => chaveVideo(c)
@@ -107,6 +108,12 @@ export default function Hoje() {
     return { redes, n: redes.filter((r) => em[r]).length, em }
   }
   const completo = (c: CorteBiblioteca) => c.postado || feitas(c).n === feitas(c).redes.length
+  const { dados: redesPost } = useRedes()
+  /** o Instagram sai sozinho e não falta mais nenhuma rede: sem "Hora de postar" */
+  const soFaltaInstagram = (c: CorteBiblioteca) => {
+    const p = postDoVideo(redesPost, c)
+    return !!p && NA_FILA.includes(p.estado) && redesDo(c).every((r) => r === 'reels' || (c.postado_em ?? {})[r])
+  }
 
   const { porHorario, outrosHoje, atrasados, totalHoje, postadosHoje } = useMemo(() => {
     // "hoje" e "agora" no mesmo fuso do relógio da tela (o da cidade; sem cidade, Brasília)
@@ -231,7 +238,8 @@ export default function Hoje() {
           <SugestaoPcLeve />
           <ChecklistPrimeirosPassos passos={passos} experiente={experiente} />
           <PainelAjuda aberto={comoGravar} fechar={() => setComoGravar(false)} titulo="Como gravar para o app"><ComoGravar /></PainelAjuda>
-          {cortes.dados && <LembreteDaHora hoje={relogio.data} agora={relogio.hhmm} horarios={horarios} porHorario={porHorario} completo={completo} />}
+          <PostsDoInstagram redes={redesPost} />
+          {cortes.dados && <LembreteDaHora hoje={relogio.data} agora={relogio.hhmm} horarios={horarios} porHorario={porHorario} completo={(c) => completo(c) || soFaltaInstagram(c)} />}
           {/* ------------------------------------------------ o que postar hoje */}
           <Cartao className="overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-linha px-5 py-3.5">

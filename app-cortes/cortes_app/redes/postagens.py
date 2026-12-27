@@ -12,9 +12,11 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
+from .. import midia
 from . import base, contas, copia_envio, meta
 
 PREPARAR_ANTES_S = 40 * 60       # o vídeo preparado vale 24 h; 40 min dão folga para internet lenta e para o Instagram processar
+ACORDADO_S = 16 * 3600            # com post marcado para as próximas horas, o Windows não suspende sozinho
 ATRASO_MAX_S = 90 * 60           # PC desligado na hora: até aqui posta assim que ligar; depois, pergunta
 VALE_S = 23 * 3600
 ESPERAS = (60, 180, 600, 1800, 3600)
@@ -129,6 +131,25 @@ def responder(ident: str, saiu: bool) -> dict:
     if saiu:
         _avisar(i)
     return i
+
+
+def resolvido_a_mao(lote: str, item: str, saiu: bool) -> str | None:
+    """A pessoa marcou "Já postei" ou "Não vou postar": o agendamento sai da fila (senão o vídeo sairia duas vezes). "tarde" = já está saindo."""
+    with base.TRAVA:
+        i = next((x for x in _ler()["itens"] if (x["lote"], x["item_id"]) == (lote, item) and x["estado"] in VIVOS), None)
+        if i is None:
+            return None
+        if i["estado"] == "publicando":
+            return "tarde"
+        _mexer(i["id"], estado="cancelado", erro="Você marcou como já postado." if saiu else "Você tirou da fila de postagem.")
+        return "cancelado"
+
+
+def segurar_acordado() -> bool:
+    agora = base.agora()
+    with base.TRAVA:
+        return any(i["estado"] in ("aguardando", "enviando", "processando", "pronto", "publicando") and i["quando"] < agora + ACORDADO_S
+                   for i in _ler()["itens"])
 
 
 def tentar_de_novo(ident: str) -> dict:
@@ -293,8 +314,12 @@ def ocupada() -> bool:
 
 
 def _laco() -> None:
+    acordado = False
     while not _parar.is_set():
         try:
+            if segurar_acordado() != acordado:                        # o pedido vale por thread: por isso é feito aqui
+                acordado = not acordado
+                (midia.manter_acordado if acordado else midia.liberar_sono)()
             if rodada() > 1:
                 continue
         except base.ErroRede as e:

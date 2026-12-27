@@ -20,6 +20,11 @@ def estado(canal: str) -> dict | None:
     return _publica(_todas().get(canal))
 
 
+def todas() -> dict:
+    """{canal: conta} para a tela, sem chave."""
+    return {k: _publica(c) for k, c in _todas().items()}
+
+
 def olhar_chave(canal: str, chave: str) -> list:
     achadas = meta.contas_da_chave(chave)
     with base.TRAVA:

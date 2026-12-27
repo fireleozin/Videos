@@ -39,7 +39,7 @@ CAMPOS_CANAL = ("id", "nome", "hashtags", "nomes_liberados", "selo_serie", "desa
                 "ocultar_nomes", "lote", "identidade", "estilo_legenda", "estilo_gancho", "hashtags_filtrar_plataformas")
 # dicionários da configuração geral indexados pelo canal
 POR_CANAL = ("hotwords", "temas", "jeito_de_falar")
-_SEGREDO = re.compile(r"(?i)api[_-]?key|token|senha|password|secret|cookie|github|anthropic|pat_|credenc")
+_SEGREDO = re.compile(r"(?i)api[_-]?key|token|senha|password|secret|segredo|cookie|github|anthropic|pat_|credenc")
 # campos de caminho do PC: nunca no pacote
 _CAMINHO = re.compile(r"^[A-Za-z]:[\\/]|^/|\\\\")
 

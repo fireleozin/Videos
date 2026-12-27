@@ -27,6 +27,16 @@ _PADROES = [
     (re.compile(r"github_pat_[A-Za-z0-9_]{10,}"), "[token-github]"),
     (re.compile(r"gh[pousr]_[A-Za-z0-9]{16,}"), "[token-github]"),
     (re.compile(r"AIza[0-9A-Za-z_\-]{20,}"), "[chave]"),
+    # contas das redes: Google, Meta e TikTok
+    (re.compile(r"\bGOCSPX-[A-Za-z0-9_\-]{8,}"), "[segredo-google]"),
+    (re.compile(r"\bya29\.[A-Za-z0-9_\-.]{8,}"), "[acesso-google]"),
+    (re.compile(r"\b1//0[A-Za-z0-9_\-]{8,}"), "[acesso-google]"),
+    (re.compile(r"\bEAA[A-Za-z0-9]{12,}"), "[acesso-meta]"),
+    (re.compile(r"\b(?:act|rft)\.[A-Za-z0-9_\-!.*%]{12,}"), "[acesso-tiktok]"),
+    (re.compile(r"(?i)\b(authorization)\b[\"']?\s*[:=]\s*[\"']?(?:(?:bearer|oauth|basic)\s+)?[^\s\"',}]+"), r"\1=[oculto]"),
+    (re.compile(r"(?i)\b(bearer|oauth)\s+[A-Za-z0-9._~+/=\-]{12,}"), r"\1 [oculto]"),
+    (re.compile(r"(?i)\b((?:client|app)_?secret|code_verifier|(?:access|refresh|id)_token|fb_exchange_token|appsecret_proof|upload_id"
+                r"|token_(?:renovar|acesso|pagina|sessao))\b([\"']?\s*[:=]\s*[\"']?)[^\s\"'&,}]+"), r"\1\2[oculto]"),
     (re.compile(r"(?i)\b(bearer|authorization|x-api-key|api[_-]?key|token|senha|password|secret)\b\s*[:=]\s*\S+"),
      r"\1=[oculto]"),
     (re.compile(r"(?i)([?&](?:key|token|sig|signature|access_token)=)[^&\s]+"), r"\1[oculto]"),
