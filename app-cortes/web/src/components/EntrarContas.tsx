@@ -96,7 +96,7 @@ function Quadro({ pedido, fechar }: { pedido: Pedido; fechar: () => void }) {
     const s = dados?.sites.find((x) => x.id === antes.current)
     if (!s) return
     antes.current = null
-    if (!s.conectada || s.recusada) return
+    if (s.aviso || !s.conectada || s.recusada) return
     toast.ok(`Conta do ${s.nome} conectada.`)
     if (pedido.site === s.id && pedido.aoEntrar) { pedido.aoEntrar(); fechar() }
   }, [dados]) // eslint-disable-line react-hooks/exhaustive-deps

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AlertTriangle, AudioLines, LogIn, Clapperboard, ClipboardPaste, FolderOpen, HardDrive, Download as IconeDownload, Film, Layers, Link2, Loader2, Scissors, ShieldAlert, Trash2, Wand2, X } from 'lucide-react'
 import { api } from '../api/client'
@@ -143,9 +143,12 @@ export default function Baixar() {
   }
 
   const conectada = (site: string) => !!contas?.sites.some((s) => s.id === site && s.conectada && !s.recusada)
+  const olhando = useRef(false)
   /** Com a conta já conectada (por outro cartão ou nas Configurações), tenta direto; senão, abre o quadro e tenta quando ela entrar. */
   async function entrarOuTentar(d: Download) {
-    const agora = await apiContas.listar().catch(() => contas)
+    if (olhando.current || travado.current) return
+    olhando.current = true
+    const agora = await apiContas.listar().catch(() => contas).finally(() => { olhando.current = false })
     setContas(agora)
     if (agora?.sites.some((s) => s.id === d.pede_login && s.conectada && !s.recusada)) return deNovo(d)
     abrirContas({ site: d.pede_login!, aoEntrar: () => { void deNovo(d); void apiContas.listar().then(setContas).catch(() => {}) } })
@@ -153,14 +156,16 @@ export default function Baixar() {
 
   /** O mesmo pedido outra vez (a conta foi conectada, a internet voltou); o cartão com erro sai. */
   const [tentando, setTentando] = useState<string | null>(null)
+  const travado = useRef(false)          // na hora: o estado só muda no próximo desenho, e o clique duplo passava
   async function deNovo(d: Download) {
-    if (tentando) return
+    if (travado.current) return
+    travado.current = true
     setTentando(d.id)
     try {
       await api.baixar({ url: d.url, formato: d.formato ?? 'mp4', qualidade: d.pedido?.qualidade ?? '1080p', depois: d.pedido?.depois ?? 'nada', modo: d.pedido?.modo, pasta: d.pasta || undefined, de_novo: true })
       await api.apagarDownload(d.id).catch(() => {})
       recarregar()
-    } catch (e) { toast.erro(e) } finally { setTentando(null) }
+    } catch (e) { toast.erro(e) } finally { travado.current = false; setTentando(null) }
   }
 
   async function tirar(d: Download) {
