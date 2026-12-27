@@ -184,6 +184,40 @@ def test_diagnostico_esconde_cada_cookie(contas):
     assert "valor-bem-comprido-123" in segredos.valores_para_redigir()
 
 
+@pytest.mark.parametrize("frase, recusa, diz", [
+    ("ERROR: [Instagram] x: The webpage request was redirected to the login page. Use --cookies", True, "Entre de novo"),
+    ("ERROR: [Instagram] x: This content is only available for registered users who follow this account. Use --cookies", False, "não segue"),
+    ("ERROR: [Instagram] x: Instagram sent an empty media response. Check if this post is accessible", False, "entre de novo na conta"),
+    ("ERROR: [youtube] x: Sign in to confirm your age. This video may be inappropriate", False, "limite de idade"),
+    ("[download] Destination: private_party.mp4\nERROR: [youtube] x: Sign in to confirm you're not a bot", True, "Entre de novo")])
+def test_as_frases_de_verdade_do_baixador(contas, frase, recusa, diz):
+    """Crítico, 2ª rodada: o Instagram não diz "login required", e a idade não confirmada derrubava uma conta boa."""
+    _guardar("youtube")
+    segredos.atualizar(contas.SEGREDO, lambda d: {**d, "instagram": {"segredo_cookies": "x", "desde": 1}})
+    site, link = ("instagram", "https://www.instagram.com/reel/x/") if "Instagram" in frase else ("youtube", "https://youtu.be/x")
+    contas.anotar_uso(["--cookies", f"conta:{site}", "--", link], 1, frase)
+    assert bool(_guardado(site).get("recusada")) is recusa and diz in contas.dica(link, {}, frase)
+    assert any(k in frase.lower() for k in pipeline._PEDE_LOGIN), "o erro oferece entrar e tentar de novo"
+
+
+@pytest.mark.parametrize("falha, abriu, aviso", [("abrir", ["edge", "chrome"], None), ("conferir", ["edge"], "conferir")])
+def test_so_passa_para_o_chrome_se_o_edge_nao_abriu(contas, monkeypatch, falha, abriu, aviso):
+    vistos, pronto = [], threading.Event()
+    pronto.set()
+
+    def login(site, exe, parar, pronto_):
+        vistos.append(exe)
+        assert not pronto_.is_set() and not contas._entrando.get("conferindo")
+        if exe == "edge":
+            if falha == "conferir":
+                contas._entrando["conferindo"] = True
+            raise contas.ErroConta(f"Não consegui {falha} o login.")
+    monkeypatch.setattr(contas, "_login", login)
+    contas._entrando["site"] = "youtube"
+    contas._acompanhar("youtube", ["edge", "chrome"], threading.Event(), pronto)
+    assert vistos == abriu and (aviso is None) == ("youtube" not in contas._ultimo)
+
+
 class _Proc:
     def __init__(self, saiu=0):
         self.saiu = saiu

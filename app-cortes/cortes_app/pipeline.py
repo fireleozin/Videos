@@ -662,7 +662,8 @@ def baixar_link(link: str, destino: Path, qualidade: str = "1080p", progresso=No
 
 
 _PEDE_LOGIN = ("sign in to confirm", "not a bot", "login required", "log in", "cookies", "private video",
-               "requested content is not available", "rate-limit", "this video is age-restricted")
+               "requested content is not available", "rate-limit", "this video is age-restricted", "login page", "registered users",
+               "empty media response")
 
 
 def env_navegador() -> dict:
@@ -680,7 +681,7 @@ def _rodar_ytdlp(args: list, progresso=None, timeout: float | None = None, cance
     from . import contas_sites
     with contas_sites.com_conta(args) as prontos:       # 1.8.3: "conta:youtube" vira um arquivo que só existe enquanto roda
         codigo, linhas = _rodar_ytdlp_pronto(prontos, progresso, timeout, cancelar)
-    contas_sites.anotar_uso(args, codigo, " ".join(linhas))
+    contas_sites.anotar_uso(args, codigo, "\n".join(linhas))
     return codigo, linhas
 
 
@@ -962,7 +963,7 @@ def _baixar_ytdlp(link: str, destino: Path, qualidade: str, progresso=None) -> N
     texto = " ".join(ultimas).lower()
     if any(k in texto for k in _PEDE_LOGIN):
         from . import contas_sites
-        raise PedeLogin(f"O site pediu login ou verificação e não deixou baixar {link}. {contas_sites.dica(link, cfg, texto)}")
+        raise PedeLogin(f"O site pediu login ou verificação e não deixou baixar {link}. {contas_sites.dica(link, cfg, chr(10).join(ultimas))}")
     if qualidade in TIPOS_AUDIO and "audio codec" in texto:
         raise RuntimeError("Este vídeo não tem som para salvar.")
     if "unsupported url" in texto:

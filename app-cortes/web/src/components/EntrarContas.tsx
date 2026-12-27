@@ -54,7 +54,12 @@ function LinhaSite({ s, ocupado, focado, entrar, pronto, cancelar, sair }:
           <Botao tam="sm" variante="fantasma" disabled={s.conferindo} onClick={cancelar}>Cancelar</Botao>
         </span>
       )
-        : s.conectada && !s.recusada ? <Botao tam="sm" variante="fantasma" icone={LogOut} onClick={sair}>Sair</Botao>
+        : s.conectada && !s.recusada ? (
+          <span className="flex shrink-0 flex-col items-stretch gap-1.5">
+            {focado && <Botao tam="sm" variante="primario" icone={LogIn} disabled={ocupado} onClick={entrar}>Entrar de novo</Botao>}
+            <Botao tam="sm" variante="fantasma" icone={LogOut} onClick={sair}>Sair</Botao>
+          </span>
+        )
           : <Botao tam="sm" variante={focado ? 'primario' : 'secundario'} icone={LogIn} disabled={ocupado} onClick={entrar}>Entrar</Botao>}
     </li>
   )

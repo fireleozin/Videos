@@ -91,6 +91,10 @@ export default function Baixar() {
     : QUALIDADES.includes(qualidade) ? qualidade : lado(qualidade) > 1440 ? 'melhor' : '1080p'
   const pesado = lado(escolhida) > 1080 && !opcoes?.find((o) => o.qualidade === escolhida)?.h264
   const semLista = doLink?.r && !opcoes ? AVISO_SEM_LISTA[doLink.r.motivo ?? 'sem_info'] : null
+  const entrarNaConta = (plataforma === 'youtube' || plataforma === 'instagram') && /^login/.test(doLink?.r?.motivo ?? '') && (
+    <>{' '}<button type="button" className="font-medium text-primario-claro hover:underline"
+      onClick={() => abrirContas({ site: plataforma, aoEntrar: () => setOlhar((n) => n + 1) })}>Entrar na conta</button></>
+  )
   const segundos = doLink?.r?.duracao ?? 0
 
   async function escolherPasta() {
@@ -148,12 +152,15 @@ export default function Baixar() {
   }
 
   /** O mesmo pedido outra vez (a conta foi conectada, a internet voltou); o cartão com erro sai. */
+  const [tentando, setTentando] = useState<string | null>(null)
   async function deNovo(d: Download) {
+    if (tentando) return
+    setTentando(d.id)
     try {
       await api.baixar({ url: d.url, formato: d.formato ?? 'mp4', qualidade: d.pedido?.qualidade ?? '1080p', depois: d.pedido?.depois ?? 'nada', modo: d.pedido?.modo, pasta: d.pasta || undefined, de_novo: true })
       await api.apagarDownload(d.id).catch(() => {})
       recarregar()
-    } catch (e) { toast.erro(e) }
+    } catch (e) { toast.erro(e) } finally { setTentando(null) }
   }
 
   async function tirar(d: Download) {
@@ -251,10 +258,7 @@ export default function Baixar() {
             </Selecao>
             {segundos > 0 && <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">Cerca de {gb(Math.max(segundos * { mp3: 24000, m4a: 17000, wav: 190000 }[tipoAudio], 1024 ** 2))}.</p>}
             {semLista && doLink?.r?.motivo !== 'sem_info' && (
-              <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">{semLista}{' '}
-                {(plataforma === 'youtube' || plataforma === 'instagram') && /^login/.test(doLink?.r?.motivo ?? '') && (
-                  <button type="button" className="font-medium text-primario-claro hover:underline" onClick={() => abrirContas({ site: plataforma, aoEntrar: () => setOlhar((n) => n + 1) })}>Entrar na conta</button>
-                )}</p>
+              <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">{semLista}{entrarNaConta}</p>
             )}
           </div> : <div>
             <label className="rotulo" htmlFor="qual">Qualidade</label>
@@ -267,7 +271,7 @@ export default function Baixar() {
             </Selecao>
             <p className="mt-1.5 flex min-h-[18px] items-center gap-1.5 text-[12px] leading-[18px] text-texto3" role="status">
               {vendo ? <><Loader2 className="h-3 w-3 animate-spin" aria-hidden />Vendo as qualidades deste vídeo… (já dá para baixar)</>
-                : semLista ?? (opcoes ? 'São as qualidades que este vídeo tem.' : null)}
+                : semLista ? <span>{semLista}{entrarNaConta}</span> : (opcoes ? 'São as qualidades que este vídeo tem.' : null)}
             </p>
             {pesado && <p className="max-w-[60ch] text-[12px] leading-[18px] text-texto3">Acima de 1080p o arquivo funciona no Destaq, mas o player do Windows e alguns celulares podem não abrir.</p>}
           </div>}
@@ -350,9 +354,12 @@ export default function Baixar() {
                       <div className="mt-2 text-[12px] leading-[18px]">
                         <p className="flex gap-1.5 text-erro"><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />{d.erro}</p>
                         {d.pede_login ? (
-                          <Botao tam="sm" variante="primario" icone={LogIn} className="mt-2" onClick={() => void entrarOuTentar(d)}>
+                          <span className="mt-2 flex flex-wrap gap-2">
+                          <Botao tam="sm" variante="primario" icone={LogIn} carregando={tentando === d.id} onClick={() => void entrarOuTentar(d)}>
                             {conectada(d.pede_login) ? 'Tentar de novo' : 'Entrar e tentar de novo'}
                           </Botao>
+                            {conectada(d.pede_login) && <Botao tam="sm" variante="fantasma" onClick={() => abrirContas({ site: d.pede_login!, aoEntrar: () => void deNovo(d) })}>Entrar de novo</Botao>}
+                          </span>
                         ) : /login|entrar|rob[oô]|cookies|privad/i.test(d.erro ?? '') && (
                           <Link to="/configuracoes?aba=sistema#downloads" className="ml-[10px] mt-0.5 inline-flex h-8 items-center rounded-lg px-2 text-primario-claro hover:bg-painel2 hover:underline">Abrir Configurações → Downloads</Link>
                         )}

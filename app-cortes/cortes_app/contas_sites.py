@@ -80,15 +80,24 @@ def sair(site: str) -> dict:
     return estado()
 
 
-# o site recusou ESTA conta (vídeo privado, excesso de pedidos e link errado não são culpa dela)
-_RECUSOU = ("sign in to confirm", "not a bot", "login required", "you need to log in", "cookies are no longer valid")
+# o site recusou ESTA conta, nas frases do yt-dlp (vídeo privado, idade, perfil que ela não segue, excesso de pedidos e link errado não são
+# culpa dela: entrar de novo não resolveria)
+_RECUSOU = ("not a bot", "login required", "you need to log in", "cookies are no longer valid", "redirected to the login page",
+            "locked behind the login page")
+_IDADE = ("confirm your age", "age-restricted", "confirmar sua idade")
+
+
+def _erros(texto: str) -> str:
+    """Só as linhas de erro: o título do vídeo também aparece na saída ("private" num nome de arquivo não é vídeo privado)."""
+    linhas = [x for x in texto.lower().split("\n") if "error:" in x]
+    return " ".join(linhas) or texto.lower()
 
 
 def anotar_uso(args: list, codigo: int, texto: str) -> None:
     """Depois de baixar com a conta: deu certo, sai o "entre de novo"; o site pediu login mesmo assim, ele entra. Sem conta nos argumentos,
     nada muda (ela pode ter entrado enquanto o download já rodava)."""
     site = next((str(a)[len(MARCA):] for a in args if str(a).startswith(MARCA)), None)
-    baixo = texto.lower()
+    baixo = _erros(texto)
     recusou = codigo != 0 and "private" not in baixo and any(k in baixo for k in _RECUSOU)
     if site not in SITES or (codigo != 0 and not recusou):
         return
@@ -100,15 +109,20 @@ def anotar_uso(args: list, codigo: int, texto: str) -> None:
 def dica(link: str, cfg: dict, texto: str = "") -> str:
     """O que fazer quando o site pediu login."""
     site = site_do_link(link)
-    privado = "private" in texto.lower()
+    baixo = _erros(texto)
+    privado = "private" in baixo
     if site:
         nome, conta = SITES[site]["nome"], _guardadas().get(site) or {}
         if conta.get("segredo_cookies") and privado:
             return f"Este vídeo é privado, e a conta do {nome} que você conectou não tem acesso a ele."
+        if conta.get("segredo_cookies") and "follow this account" in baixo:
+            return "Só quem segue esse perfil vê esta publicação, e a conta que você conectou não segue."
+        if conta.get("segredo_cookies") and any(k in baixo for k in _IDADE):
+            return f"Este vídeo tem limite de idade. Confirme a idade na sua conta, no site do {nome}, e tente de novo."
         if conta.get("recusada"):
             return f"O {nome} não aceitou mais a conta conectada. Entre de novo e tente outra vez ({ONDE})."
         if conta.get("segredo_cookies"):
-            return f"A sua conta do {nome} está conectada: espere uns minutos e tente de novo."
+            return f"A sua conta do {nome} está conectada, mas o vídeo não veio. Espere uns minutos e tente de novo ou entre de novo na conta."
         return (f"{'Este vídeo é privado: só abre com uma conta que tenha acesso. ' if privado else ''}"
                 f"Entre na sua conta do {nome} e tente de novo ({ONDE}).")
     if cfg.get("cookies_navegador"):
@@ -284,7 +298,7 @@ def limpar_sobras() -> None:
         with contextlib.suppress(OSError):
             if p.stat().st_mtime < _ABRIU:
                 _encerrar(p)
-                shutil.rmtree(p, ignore_errors=True)
+                _apagar_perfil(p)
     for p in (config.DADOS / "contas_tmp").glob("conta_*.txt"):
         with contextlib.suppress(OSError):
             if p.stat().st_mtime < _ABRIU:
@@ -327,12 +341,19 @@ def _acompanhar(site: str, navegadores: list, parar, pronto_) -> None:
     aviso = None
     try:
         for k, exe in enumerate(navegadores):
+            with _trava:
+                _entrando.pop("conferindo", None)
+            pronto_.clear()
             try:
                 aviso = _login(site, exe, parar, pronto_)
                 break
-            except (ErroConta, OSError) as e:           # o Edge não abriu: tenta o Chrome
-                if k == len(navegadores) - 1:
-                    aviso = str(e) if isinstance(e, ErroConta) else "A janela de login fechou antes da hora. Tente de novo."
+            except (ErroConta, OSError) as e:
+                # só passa para o Chrome se a janela do Edge nunca abriu; se a pessoa já entrou e a conferência falhou, avisa e para
+                conferia = bool(_entrando.get("conferindo"))
+                if conferia or k == len(navegadores) - 1:
+                    aviso = str(e) if isinstance(e, ErroConta) else "Não consegui conferir o login. Tente de novo." if conferia else \
+                        "Não consegui abrir a janela de login. Tente de novo."
+                    break
     except segredos.ErroSegredos as e:
         aviso = f"Você entrou, mas o Windows não deixou guardar o login. {e}"
     except Exception as e:  # noqa: BLE001
@@ -343,6 +364,14 @@ def _acompanhar(site: str, navegadores: list, parar, pronto_) -> None:
             _entrando.clear()
             if aviso:
                 _ultimo[site] = aviso
+
+
+def _apagar_perfil(perfil: Path) -> None:
+    for _ in range(20):                                  # o Windows solta os arquivos do navegador aos poucos
+        shutil.rmtree(perfil, ignore_errors=True)
+        if not perfil.exists():
+            return
+        time.sleep(0.25)
 
 
 def _fechar(proc) -> None:
@@ -438,11 +467,7 @@ def _login(site: str, exe: str, parar, pronto_) -> str | None:
         return None
     finally:
         _encerrar(perfil)
-        for _ in range(20):                              # o Windows solta os arquivos do navegador aos poucos
-            shutil.rmtree(perfil, ignore_errors=True)
-            if not perfil.exists():
-                break
-            time.sleep(0.25)
+        _apagar_perfil(perfil)
 
 
 def _ler_cookies(exe: str, perfil: Path) -> list:
