@@ -1,0 +1,61 @@
+"""Qual Instagram atende cada canal do Destaq. A chave fica no arquivo protegido; aqui, só o que pode aparecer na tela."""
+from __future__ import annotations
+
+from .. import segredos
+from . import base, meta
+
+SEGREDO = "redes"
+_mem: dict = {}            # o que a chave colada alcançou, até a pessoa escolher (nunca vai para a tela com a chave)
+
+
+def _todas() -> dict:
+    return ((segredos.ler(SEGREDO, {}) or {}).get("instagram")) or {}
+
+
+def _publica(c: dict | None) -> dict | None:
+    return None if not c else {k: c.get(k) for k in ("conta", "usuario", "nome_pagina", "foto", "desde", "recusada")}
+
+
+def estado(canal: str) -> dict | None:
+    return _publica(_todas().get(canal))
+
+
+def olhar_chave(canal: str, chave: str) -> list:
+    achadas = meta.contas_da_chave(chave)
+    with base.TRAVA:
+        _mem[canal] = achadas
+    return [_publica(c) for c in achadas]
+
+
+def escolher(canal: str, conta: str) -> dict:
+    with base.TRAVA:
+        achada = next((c for c in _mem.get(canal) or [] if c["conta"] == conta), None)
+        if not achada:
+            raise base.ErroRede("Cole a chave de novo.")
+        nova = {**achada, "desde": base.agora(), "recusada": False}
+
+        def por(d):
+            d = d if isinstance(d, dict) else {}
+            return {**d, "instagram": {**(d.get("instagram") or {}), canal: nova}}
+        segredos.atualizar(SEGREDO, por)
+        _mem.pop(canal, None)
+    return _publica(nova)
+
+
+def recusou(canal: str) -> None:
+    def marca(d):
+        c = ((d or {}).get("instagram") or {}).get(canal)
+        return {**d, "instagram": {**d["instagram"], canal: {**c, "recusada": True}}} if c else (d or {})
+    segredos.atualizar(SEGREDO, marca)
+
+
+def sair(canal: str) -> None:
+    segredos.atualizar(SEGREDO, lambda d: {**(d or {}), "instagram": {k: v for k, v in ((d or {}).get("instagram") or {}).items() if k != canal}})
+
+
+def com_chave(canal: str, conta: str) -> str:
+    """A chave da conta em que a pessoa APROVOU postar. Trocou de conta depois? Não posta na outra."""
+    c = _todas().get(canal)
+    if not c or c.get("conta") != conta:
+        raise base.ErroRede("A conta em que este vídeo ia sair não está mais conectada.", "conta")
+    return c["token_pagina"]

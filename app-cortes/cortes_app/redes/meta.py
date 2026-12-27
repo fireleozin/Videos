@@ -132,14 +132,15 @@ def link(postagem: str, chave: str) -> str | None:
     return _pedir("GET", _g(postagem), chave, {"fields": "permalink"}).get("permalink")
 
 
-def procurar(conta: str, chave: str, legenda: str, desde: float) -> dict | None:
-    """O post com esta legenda, entre os últimos da conta, feito depois de `desde` (quando a resposta do publicar se perdeu)."""
+def procurar(conta: str, chave: str, legenda: str, desde: float, menos: set = frozenset()) -> dict | None:
+    """O post com esta legenda, entre os últimos da conta, feito depois de `desde` (quando a resposta do publicar se perdeu).
+    `menos`: posts que o app já sabe de quem são (dois vídeos podem ter o mesmo texto)."""
     from datetime import datetime
     for p in _pedir("GET", _g(f"{conta}/media"), chave, {"fields": "id,caption,permalink,timestamp", "limit": "25"}).get("data") or []:
         try:
             quando = datetime.strptime(str(p.get("timestamp")), "%Y-%m-%dT%H:%M:%S%z").timestamp()
         except ValueError:
             continue
-        if quando >= desde - 120 and str(p.get("caption") or "").strip() == legenda.strip():
+        if str(p.get("id")) not in menos and quando >= desde - 120 and str(p.get("caption") or "").strip() == legenda.strip():
             return {"id": str(p["id"]), "url": p.get("permalink")}
     return None
