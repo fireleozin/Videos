@@ -67,7 +67,9 @@ export interface Previsao {
 
 export interface LinkCelular { token: string; url: string; qr_svg: string | null; expira_em: number; ip: string; porta: number }
 /** "Mandar o dia para o celular": um QR com os vídeos prontos do dia, cada um com os textos do post */
-export interface ItemCelularDia { titulo: string; descricao: string; hashtags: string; comentario: string; video_url: string; horario: string }
+export interface ItemCelularDia { titulo: string; descricao: string; hashtags: string; comentario: string; video_url: string; horario: string
+  /** redes em que ainda não foi marcado como postado (1.8.3) */
+  falta?: string[]; versao?: '' | 'longa' | 'curta'; lote?: string; item_id?: string }
 export interface LinkCelularDia extends LinkCelular { expira?: number; itens: ItemCelularDia[] }
 
 export interface ResumoPacote {

@@ -58,3 +58,27 @@ def test_pasta_do_drive_so_com_audio_nao_da_erro(cliente, app_isolado, monkeypat
             break
         time.sleep(0.05)
     assert d["estado"] == "pronto" and d.get("audio") and d["audios"] == [str(a)] and d["sugestao_narracao"] is None
+
+
+def test_183_dia_manda_a_versao_certa_e_nao_o_que_ja_saiu(cliente, app_isolado, monkeypatch):
+    """Crítico (1.8.3): em "os dois" o celular recebia o vídeo longo duas vezes; e às 22h só dava para mandar hoje."""
+    import json
+
+    from cortes_app import celular, config
+    config.salvar(dict(config.carregar(), redes_edicao=["youtube"], redes_cortes=["reels", "tiktok"]))
+    pasta = config.LOTES / "l1"
+    pasta.mkdir(parents=True)
+    for n in ("longo", "curto", "postado"):
+        (pasta / f"{n}.mp4").write_bytes(n.encode())
+    (pasta / "lote.json").write_text(json.dumps({"modo": "edicao", "criado": 1, "postar_em": "2027-01-05"}), encoding="utf-8")
+    (pasta / "plano.json").write_text(json.dumps({"edicoes": [], "cortes": [
+        {"id": "E1", "titulo": "Os dois", "arquivo": str(pasta / "longo.mp4"), "arquivo_curto": str(pasta / "curto.mp4"), "destino": "os_dois",
+         "versao_curta": True},
+        {"id": "E2", "titulo": "Já saiu", "arquivo": str(pasta / "postado.mp4"), "postado": True}]}), encoding="utf-8")
+    recebidos = []
+    monkeypatch.setattr(celular, "abrir_dia", lambda itens, dia: recebidos.extend(itens) or {"itens": []})
+    assert cliente.post("/api/celular/dia", json={"data": "2027-01-05"}).status_code == 200
+    assert {(i["versao"], i["arquivo"].replace("\\", "/").rsplit("/", 1)[1]) for i in recebidos} == {("longa", "longo.mp4"), ("curta", "curto.mp4")}
+    assert next(i for i in recebidos if i["versao"] == "curta")["falta"] == ["reels", "tiktok"]
+    h = celular.pagina_dia({"dia": "2027-01-05", "itens": [{**i, "nome": "a.mp4", "horario": "12:00"} for i in recebidos]}, "/v/x")
+    assert "terça, 05/01 12:00" in h and "Versão curta" in h and "Vídeo longo" in h and str(pasta) not in h and "E1" not in h

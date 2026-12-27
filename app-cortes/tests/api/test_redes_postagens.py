@@ -334,6 +334,7 @@ def cliente(rede, monkeypatch):
 
     from cortes_app import canais, config, servidor
     from cortes_app.redes import api
+    config.salvar(dict(config.carregar(), postar_instagram=True))
     canal = canais.canal_do_lote({}, config.carregar())
     contas.olhar_chave(canal, CHAVE)
     contas.escolher(canal, "77")

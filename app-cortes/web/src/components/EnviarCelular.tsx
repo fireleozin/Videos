@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { CheckCircle2, ChevronDown, Loader2, ShieldCheck, Smartphone } from 'lucide-react'
 import { apiDia } from '../api/diaADia'
-import type { LinkCelular, LinkCelularDia } from '../api/diaADia'
-import { ehErroDeRede } from '../api/client'
-import { cx } from '../lib/formato'
-import { Aviso, Botao, BotaoCopiar, Modal } from './ui'
+import type { ItemCelularDia, LinkCelular, LinkCelularDia } from '../api/diaADia'
+import { api, ehErroDeRede } from '../api/client'
+import type { CorteBiblioteca } from '../api/types'
+import { agoraHHMM, cx, diaISO } from '../lib/formato'
+import { useToast } from './Toast'
+import { Aviso, Botao, BotaoCopiar, Modal, Segmentado } from './ui'
 
 /** H3: botão "Mandar para o celular" + janela com o QR. O link só vale enquanto a janela está aberta. */
 export function BotaoCelular({ lote, item, titulo, tam = 'sm', variante = 'secundario', className, compacto }:
@@ -135,30 +137,72 @@ function useLinkDia(data: string) {
   return { link, erro, baixou, acabou: expirou || (link != null && resta <= 0), resta }
 }
 
-/** "Mandar o dia para o celular": um QR com os 5 vídeos do dia e os textos de cada post para copiar. */
-export function BotaoCelularDia({ data, rotuloDia = 'hoje', tam = 'sm', variante = 'secundario', className }:
-  { data: string; rotuloDia?: string; tam?: 'sm' | 'md'; variante?: 'secundario' | 'fantasma'; className?: string }) {
+const amanhaISO = () => diaISO(new Date(Date.now() + 864e5))
+/** À noite os horários de hoje já passaram: a janela abre em amanhã. `dias`: quais dos dois têm vídeo pronto. */
+const passouDeHoje = (ultimo: string) => agoraHHMM() >= (ultimo || '21:00')
+
+/** "Mandar o dia para o celular": um QR com os vídeos prontos de hoje ou de amanhã e os textos de cada post para copiar. */
+export function BotaoCelularDia({ cortes, tam = 'sm', variante = 'secundario', className }:
+  { cortes: CorteBiblioteca[]; tam?: 'sm' | 'md'; variante?: 'secundario' | 'fantasma'; className?: string }) {
   const [aberto, setAberto] = useState(false)
+  const doDia = (dia: string) => cortes.filter((c) => (c.dia ?? diaISO(new Date(c.criado * 1000))) === dia && !c.descartado && !c.postado)
+  const hoje = doDia(diaISO()), amanha = doDia(amanhaISO())
+  if (!hoje.length && !amanha.length && !aberto) return null
+  const ultimo = hoje.map((c) => c.horario).filter(Boolean).sort().slice(-1)[0] ?? ''
   return (
     <>
       <Botao tam={tam} variante={variante} icone={Smartphone} className={className} onClick={() => setAberto(true)}
-        title={`Um QR só com todos os vídeos prontos de ${rotuloDia}, cada um com título, descrição, hashtags e comentário para copiar no celular`}>
+        title="Um QR só com todos os vídeos prontos do dia, cada um com os textos para copiar no celular">
         Mandar o dia para o celular
       </Botao>
-      {aberto && <JanelaDia data={data} rotuloDia={rotuloDia} fechar={() => setAberto(false)} />}
+      {aberto && <JanelaDia comeca={amanha.length && (!hoje.length || passouDeHoje(ultimo)) ? 'amanhã' : 'hoje'} fechar={() => setAberto(false)} />}
     </>
   )
 }
 
-function JanelaDia({ data, rotuloDia, fechar }: { data: string; rotuloDia: string; fechar: () => void }) {
+function JanelaDia({ comeca, fechar }: { comeca: 'hoje' | 'amanhã'; fechar: () => void }) {
+  const [dia, setDia] = useState(comeca)
+  return (
+    <Modal aberto fechar={fechar} titulo="Mandar o dia para o celular" largura="max-w-[720px]">
+      <Segmentado<'hoje' | 'amanhã'> valor={dia} mudar={setDia} opcoes={[{ valor: 'hoje', rotulo: 'Hoje' }, { valor: 'amanhã', rotulo: 'Amanhã' }]} />
+      <ConteudoDia key={dia} data={dia === 'hoje' ? diaISO() : amanhaISO()} rotuloDia={dia} fechar={fechar} />
+    </Modal>
+  )
+}
+
+/** "Já programei no Instagram": marca os vídeos deste dia de uma vez (senão a tela Hoje cobra de novo). */
+function JaProgramei({ itens }: { itens: ItemCelularDia[] }) {
+  const toast = useToast()
+  const [feitas, setFeitas] = useState<string[]>([])
+  const [salvando, setSalvando] = useState<string | null>(null)
+  const redes = ['reels', 'tiktok'].filter((r) => itens.some((i) => i.falta?.includes(r)))
+  if (!redes.length) return null
+  async function marcar(r: string) {
+    setSalvando(r)
+    try {
+      for (const i of itens) if (i.falta?.includes(r) && i.lote && i.item_id) await api.editarCorte(i.lote, i.item_id, { postado_em: { [r]: true } })
+      setFeitas((f) => [...f, r])
+      toast.ok(`Marcados como postados no ${r === 'reels' ? 'Instagram' : 'TikTok'}.`)
+    } catch (e) { toast.erro(e) } finally { setSalvando(null) }
+  }
+  return (
+    <div className="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-linha bg-painel2/40 px-3 py-2.5 text-[13px] text-texto2">
+      <span className="min-w-[180px] flex-1">Terminou de programar no celular? Marque aqui, para a tela Hoje não cobrar de novo.</span>
+      {redes.map((r) => <Botao key={r} tam="sm" icone={CheckCircle2} carregando={salvando === r} disabled={!!salvando || feitas.includes(r)} onClick={() => void marcar(r)}>
+        {feitas.includes(r) ? 'Marcado' : 'Programei todos'} no {r === 'reels' ? 'Instagram' : 'TikTok'}</Botao>)}
+    </div>
+  )
+}
+
+function ConteudoDia({ data, rotuloDia, fechar }: { data: string; rotuloDia: string; fechar: () => void }) {
   const { link, erro, baixou, acabou, resta } = useLinkDia(data)
   const [abertoItem, setAbertoItem] = useState<number | null>(0)
   const src = link?.qr_svg && link.qr_svg.trimStart().startsWith('<svg') ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(link.qr_svg)}` : null
   const itens = link?.itens ?? []
   return (
-    <Modal aberto fechar={fechar} titulo="Mandar o dia para o celular" largura="max-w-[720px]">
-      <p className="-mt-1 text-[13px] leading-5 text-texto2">
-        Um QR só, com os vídeos prontos de {rotuloDia}. No celular, cada vídeo tem “Baixar” e os textos do post com “Copiar”.
+    <>
+      <p className="mt-3 text-[13px] leading-5 text-texto2">
+        Um QR só, com os vídeos prontos de {rotuloDia}. No celular, cada vídeo tem “Baixar” e “Copiar tudo”, e o passo a passo para deixar programado no Instagram.
       </p>
       {!link && !erro && <div className="flex h-[260px] items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-texto3" /></div>}
       {erro && <Aviso tipo="erro" className="mt-4" titulo="Não deu para abrir o link">{erro}</Aviso>}
@@ -190,7 +234,7 @@ function JanelaDia({ data, rotuloDia, fechar }: { data: string; rotuloDia: strin
                     <button type="button" onClick={() => setAbertoItem(ab ? null : i)} aria-expanded={ab}
                       className="flex min-h-11 w-full items-center gap-2.5 px-3 py-2 text-left">
                       <span className="num w-11 shrink-0 text-[13px] font-semibold text-texto2">{it.horario || '—'}</span>
-                      <span className="min-w-0 flex-1 truncate text-[13px] text-texto" title={it.titulo}>{it.titulo || 'Sem título'}</span>
+                      <span className="min-w-0 flex-1 truncate text-[13px] text-texto" title={it.titulo}>{it.titulo || 'Sem título'}{it.versao === 'longa' ? ' (vídeo longo)' : it.versao === 'curta' ? ' (versão curta)' : ''}</span>
                       <ChevronDown className={cx('h-4 w-4 shrink-0 text-texto3 transition-transform', ab && 'rotate-180')} aria-hidden />
                     </button>
                     {ab && (
@@ -220,11 +264,12 @@ function JanelaDia({ data, rotuloDia, fechar }: { data: string; rotuloDia: strin
             : <span className="num text-texto2">O link vale enquanto esta janela estiver aberta (no máximo mais {Math.max(1, Math.ceil(resta / 60))} min).</span>}
         </div>
       )}
+      {link && <JaProgramei itens={itens} />}
       <p className="mt-3 flex items-start gap-1.5 text-[12px] leading-4 text-texto3">
         <ShieldCheck className="mt-px h-3.5 w-3.5 shrink-0 text-sucesso" aria-hidden />
         Só aparelhos da sua rede de casa conseguem abrir, com um código que muda a cada vez. Fechou a janela, o link para de funcionar.
       </p>
       <div className="mt-5 flex justify-end"><Botao variante="primario" onClick={fechar}>Fechar</Botao></div>
-    </Modal>
+    </>
   )
 }

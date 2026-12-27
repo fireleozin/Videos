@@ -280,12 +280,14 @@ def celular_dia(d: dict = Body(default={})):
         _erro(400, "Data inválida (use AAAA-MM-DD).")
     itens = []
     for x in biblioteca():
-        if x.get("dia") != data or x.get("descartado"):
+        if x.get("dia") != data or x.get("descartado") or x.get("postado"):       # 1.8.3: o que já saiu em todas não vai de novo
             continue
         c = pipeline._item(pipeline.ler(x["lote"], "plano.json") or {}, x["item_id"]) or {}
-        if not c.get("arquivo"):
+        arquivo = c.get("arquivo_curto") if x.get("versao") == "curta" else c.get("arquivo")     # "os dois": a curta é outro arquivo
+        if not arquivo:
             continue
-        itens.append({"arquivo": c["arquivo"], "titulo": x.get("titulo") or "", "descricao": x.get("descricao") or "",
+        itens.append({"arquivo": arquivo, "versao": x.get("versao") or "", "lote": x["lote"], "item_id": x["item_id"],
+                      "falta": [r for r, ok in (x.get("postado_em") or {}).items() if not ok], "titulo": x.get("titulo") or "", "descricao": x.get("descricao") or "",
                       "hashtags": x.get("hashtags") or "", "comentario": x.get("comentario_fixar") or "",
                       "horario": x.get("horario") or "",
                       "aprovado_pelo_app": bool(x.get("aprovado_pelo_app"))})     # 1.6.2: selo "confira antes"

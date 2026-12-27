@@ -72,6 +72,10 @@ def _video(lote: str, item: str, versao: str) -> tuple:
 
 @router.post("/postagens")
 def aprovar(d: dict = Body(...)):
+    from .. import config
+    if not config.carregar().get("postar_instagram"):
+        from ..servidor import erro
+        erro(403, "Postar pelo Destaq está desligado.")
     lote, item, versao = str(d.get("lote") or ""), str(d.get("item_id") or ""), "curta" if d.get("versao") == "curta" else "unica"
     canal, arq, titulo = _video(lote, item, versao)
     conta = _rodar(contas.estado, canal)

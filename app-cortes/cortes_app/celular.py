@@ -23,6 +23,7 @@ from urllib.parse import quote
 PORTA = int(os.environ.get("CORTES_PORTA_CELULAR", "8767"))
 SEM_SINAL_S = 45
 VALIDADE_S = 15 * 60
+VALIDADE_DIA_S = 60 * 60        # 1.8.3: baixar os vídeos do dia e programar um por um leva mais que 15 min
 
 _links: dict = {}          # token -> {arquivo, nome, criado, sinal, expira, baixou} ou {itens: [...], dia} (o dia todo)
 _trava = threading.Lock()
@@ -334,7 +335,7 @@ def abrir_dia(itens: list, dia: str) -> dict:
                                   Path(x["arquivo"]))
     with _trava:
         _links[tok] = {"itens": validos, "dia": dia, "criado": agora, "sinal": agora,
-                       "expira": agora + VALIDADE_S, "baixou": False}
+                       "expira": agora + VALIDADE_DIA_S, "baixou": False}
     try:
         porta = _subir(ip)
     except ErroCelular:
@@ -342,9 +343,10 @@ def abrir_dia(itens: list, dia: str) -> dict:
             _links.pop(tok, None)
         raise
     url = f"http://{ip}:{porta}/v/{tok}"
-    return {"token": tok, "url": url, "qr_svg": qr_svg(url), "expira": agora + VALIDADE_S,
-            "expira_em": agora + VALIDADE_S, "ip": ip, "porta": porta,
-            "itens": [{k: x.get(k, "") for k in ("titulo", "descricao", "hashtags", "comentario", "horario")}
+    return {"token": tok, "url": url, "qr_svg": qr_svg(url), "expira": agora + VALIDADE_DIA_S,
+            "expira_em": agora + VALIDADE_DIA_S, "ip": ip, "porta": porta,
+            "itens": [{k: x.get(k, "") for k in ("titulo", "descricao", "hashtags", "comentario", "horario", "versao", "lote", "item_id")}
+                      | {"falta": list(x.get("falta") or [])}
                       | {"aprovado_pelo_app": bool(x.get("aprovado_pelo_app"))}
                       | {"video_url": f"{url}/{k}/arquivo"} for k, x in enumerate(validos)]}
 
@@ -354,9 +356,18 @@ SELO_APP = ("<div style='display:inline-block;margin:0 0 10px;padding:4px 10px;b
             "color:#ffd34d;font-size:13px;font-weight:600'>Aprovado pelo app — confira antes de postar</div>")
 
 
+def _dia_por_extenso(dia: str) -> str:
+    import datetime as _dt
+    try:
+        d = _dt.date.fromisoformat(dia)
+    except ValueError:
+        return dia
+    return f"{('segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado', 'domingo')[d.weekday()]}, {d:%d/%m}"
+
+
 def pagina_dia(ln: dict, base: str) -> str:
     """Página do celular com os vídeos do dia: cada um com "Baixar" e "Copiar" para os textos."""
-    blocos = []
+    blocos, quando = [], _dia_por_extenso(str(ln.get("dia") or ""))
     for k, x in enumerate(ln["itens"]):
         textos = []
         tudo = "\n\n".join(v for v in (str(x.get(c) or "").strip() for c in ("titulo", "descricao", "hashtags")) if v)
@@ -377,7 +388,9 @@ def pagina_dia(ln: dict, base: str) -> str:
                 "border-radius:10px;border:0;background:#2d3340;color:#fff;font-size:15px'>Copiar</button></div>")
         blocos.append(
             "<div style='background:#1d2027;border-radius:14px;padding:14px;margin:14px 0'>"
-            f"<div style='color:#ffd34d;font-weight:700'>{html.escape(str(x.get('horario') or ''))}</div>"
+            f"<div style='color:#ffd34d;font-weight:700'>{html.escape(quando)} {html.escape(str(x.get('horario') or ''))}</div>"
+            + {"curta": "<div style='color:#aaa;font-size:13px'>Versão curta: Reels, TikTok e Shorts</div>",
+               "longa": "<div style='color:#aaa;font-size:13px'>Vídeo longo: YouTube</div>"}.get(x.get("versao") or "", "") +
             f"<div style='font-size:17px;font-weight:600;margin:4px 0 10px'>{html.escape(str(x.get('titulo') or ''))}</div>"
             + (SELO_APP if x.get("aprovado_pelo_app") else "") +
             f"<a href='{base}/{k}/arquivo?baixar=1' download='{html.escape(x['nome'])}' style='display:block;"
@@ -386,12 +399,12 @@ def pagina_dia(ln: dict, base: str) -> str:
     return ("<!doctype html><html lang=pt-BR><meta charset=utf-8><meta name=viewport content='width=device-width,"
             "initial-scale=1'><title>Vídeos do dia</title><body style='margin:0;font-family:system-ui,sans-serif;"
             "background:#16181d;color:#f2f2f2'><div style='padding:16px;max-width:560px;margin:auto'>"
-            f"<h2 style='font-size:19px'>Vídeos do dia {html.escape(str(ln.get('dia') or ''))}</h2>"
-            "<p style='color:#aaa;font-size:14px'>O link só funciona enquanto o QR estiver aberto no PC.</p>"
-            "<details style='background:#1d2027;border-radius:14px;padding:12px 14px;font-size:14px;line-height:1.5;color:#ccc'>"
-            "<summary style='color:#fff;font-weight:600'>Deixar tudo agendado no Instagram</summary>1. Baixe o vídeo e toque em “Copiar tudo”.<br>"
-            "2. No Instagram, crie o Reel e cole o texto.<br>3. Toque em “Configurações avançadas”, ligue “Programar” e escolha o horário que aparece "
-            "em amarelo aqui.<br>Ele sai na hora certa mesmo com o PC e o celular longe. Precisa de conta profissional.</details>"
+            f"<h2 style='font-size:19px'>Vídeos de {html.escape(_dia_por_extenso(str(ln.get('dia') or '')))}</h2>"
+            "<p style='color:#aaa;font-size:14px'><b style='color:#fff'>Baixe todos agora</b>, com o QR aberto no PC. Depois deixe esta página aberta para copiar os textos.</p>"
+            "<details open style='background:#1d2027;border-radius:14px;padding:12px 14px;font-size:14px;line-height:1.5;color:#ccc'>"
+            "<summary style='color:#fff;font-weight:600'>Deixar tudo agendado no Instagram</summary>1. Toque em “Copiar tudo” no vídeo da vez.<br>"
+            "2. No Instagram, crie o Reel com o vídeo baixado e cole o texto.<br>3. Procure “Configurações avançadas” e “Programar”, e escolha o dia e o "
+            "horário que aparecem em amarelo aqui (se já passaram, use o dia seguinte).<br>Ele sai na hora certa mesmo com o PC e o celular longe. Precisa de conta profissional.</details>"
             + "".join(blocos) +
             "</div><script>function copiar(id,b){var t=document.getElementById(id);t.select();"
             "t.setSelectionRange(0,99999);var ok=false;try{ok=document.execCommand('copy')}catch(e){}"

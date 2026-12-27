@@ -184,7 +184,7 @@ export default function Publicar() {
 
   return (
     <Pagina larga titulo="Publicar" descricao="Copie os textos, abra cada rede, suba o vídeo e marque onde já postou."
-      acoes={(dados ?? []).some((c) => diaDe(c) === diaISO() && !c.descartado) ? <BotaoCelularDia data={diaISO()} /> : undefined}>
+      acoes={dados ? <BotaoCelularDia cortes={dados} /> : undefined}>
       {erro && !dados && !carregando && <ErroCarregar titulo="Não consegui carregar a fila de postagem" erro={erro} tentar={recarregar} />}
       {carregando && !dados && <div className="grid grid-cols-[280px_1fr] gap-6"><Esqueleto className="h-[520px]" /><Esqueleto className="h-[520px]" /></div>}
       {/* 1.7.4: quem ainda não gerou nada lia que "todos já foram postados" */}

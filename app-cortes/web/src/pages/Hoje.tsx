@@ -250,7 +250,7 @@ export default function Hoje() {
                 )}
               </div>
               <span className="flex flex-wrap items-center gap-1">
-                {cortes.dados && totalHoje > 0 && <BotaoCelularDia data={relogio.data} variante="fantasma" />}
+                {cortes.dados && <BotaoCelularDia cortes={cortes.dados} variante="fantasma" />}
                 {/* fica sempre aqui (os Primeiros passos somem): discreto, ao lado de Abrir Publicar */}
                 <BotaoAvisoPostagem />
                 {recursosPadrao.gravacao && <LinkComoGravar className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-texto2 hover:bg-painel2 hover:text-texto" />}
