@@ -1621,7 +1621,7 @@ def downloads():
     return _downloads_lista()
 
 
-def _pasta_downloads_valida(pasta: str) -> str:
+def _pasta_downloads_valida(pasta: str, lembrar: bool = True) -> str:
     """Pasta escolhida pela usuária para os downloads ("" = pasta do app). Regra 0: se o app está fora do C:,
     nada de downloads no C:. A escolha fica lembrada na configuração."""
     if pasta:
@@ -1639,7 +1639,7 @@ def _pasta_downloads_valida(pasta: str) -> str:
             erro(400, f"Não consegui usar essa pasta ({e}).")
         pasta = str(p)
     cfg = config.carregar()
-    if cfg.get("pasta_downloads", "") != pasta:
+    if lembrar and cfg.get("pasta_downloads", "") != pasta:
         cfg["pasta_downloads"] = pasta
         config.salvar(cfg)
     return pasta
@@ -1654,7 +1654,7 @@ async def novo_download(request: Request):
     som = d.get("formato") if d.get("formato") in pipeline.TIPOS_AUDIO else None      # 1.7.9: só o som (MP3, M4A ou WAV)
     if som and _plataforma(url) == "drive":
         erro(400, "Do Google Drive o arquivo vem como está lá. Escolha “Vídeo (MP4)”.")
-    pasta = _pasta_downloads_valida((d.get("pasta") or "").strip())
+    pasta = _pasta_downloads_valida((d.get("pasta") or "").strip(), lembrar=not d.get("de_novo"))
     did = uuid.uuid4().hex[:10]
     with _dl_trava:
         _dl_carregar()
@@ -2115,7 +2115,8 @@ def manter_aberto() -> bool:
 def trabalho_ativo() -> bool:
     """Tem lote analisando/renderizando, prévia, download ou referência em andamento?"""
     try:
-        return bool(atividade().get("trabalhos"))
+        from . import contas_sites
+        return contas_sites.entrando() or bool(atividade().get("trabalhos"))
     except Exception:
         return False
 

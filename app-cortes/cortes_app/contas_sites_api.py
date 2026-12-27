@@ -28,6 +28,11 @@ def cancelar():
     return contas_sites.cancelar()
 
 
+@router.post("/pronto")
+def pronto():
+    return contas_sites.pronto()
+
+
 @router.post("/{site}/entrar")
 def entrar(site: str):
     return _rodar(contas_sites.entrar, site)

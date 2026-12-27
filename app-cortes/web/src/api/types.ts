@@ -961,6 +961,8 @@ export interface NovoDownload {
   modo?: Modo
   /** pasta onde salvar ("" = pasta do app, que entra na limpeza automática) */
   pasta?: string
+  /** tentar de novo: não troca a pasta lembrada */
+  de_novo?: boolean
 }
 
 export interface Download {

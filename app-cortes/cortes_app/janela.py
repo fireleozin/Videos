@@ -84,32 +84,41 @@ def abrir_janela(url: str) -> None:
 TITULO_DO_APP = re.compile(r"(\(\d+%\) |● Revisar \(\d+\) · )?Destaq|127\.0\.0\.1(:8765)?")
 
 
-def _navegadores_do_app() -> set:
-    """Processos do Edge/Chrome abertos com o perfil do app (nunca o navegador do dia a dia da pessoa)."""
+def navegadores_do_perfil(pasta: Path) -> set:
+    """Processos principais do Edge/Chrome abertos com o perfil desta pasta (os filhos, "--type=…", ficam de fora)."""
     import psutil
-    perfil = os.path.normcase(str(config.DADOS / "navegador"))
+    perfil = "--user-data-dir=" + os.path.normcase(str(pasta))
     pids = set()
     for p in psutil.process_iter(["pid", "name"]):
         try:
-            if (p.info.get("name") or "").lower() not in ("msedge.exe", "chrome.exe"):
+            nome = (p.info.get("name") or "").lower()
+            if not nome.startswith(("msedge", "chrome", "chromium")):
                 continue
-            if any(os.path.normcase(x) == "--user-data-dir=" + perfil for x in p.cmdline()):
+            linha = [os.path.normcase(x) for x in p.cmdline()]
+            if perfil in linha and not any(x.startswith("--type=") for x in linha):
                 pids.add(p.pid)
         except Exception:  # noqa: BLE001  (o processo sumiu no meio ou é de outro usuário)
             continue
     return pids
 
 
+def _navegadores_do_app() -> set:
+    """Processos do Edge/Chrome abertos com o perfil do app (nunca o navegador do dia a dia da pessoa)."""
+    return navegadores_do_perfil(config.DADOS / "navegador")
+
+
 def janelas_do_app() -> list:
     """Janelas do Destaq abertas agora (só Windows). As outras do mesmo perfil (o YouTube ou o TikTok aberto para postar) ficam de fora
     pelo título."""
-    if os.name != "nt":
+    return [h for h, titulo in janelas_dos_processos(_navegadores_do_app()) if TITULO_DO_APP.fullmatch(titulo)]
+
+
+def janelas_dos_processos(pids: set) -> list:
+    """[(janela, título)] visíveis destes processos (só Windows)."""
+    if os.name != "nt" or not pids:
         return []
     import ctypes
     from ctypes import wintypes
-    pids = _navegadores_do_app()
-    if not pids:
-        return []
     u = ctypes.WinDLL("user32", use_last_error=True)
     tipo = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
     u.EnumWindows.argtypes = [tipo, wintypes.LPARAM]
@@ -124,8 +133,7 @@ def janelas_do_app() -> list:
         if pid.value in pids and u.IsWindowVisible(h):
             texto = ctypes.create_unicode_buffer(300)
             u.GetWindowTextW(h, texto, 300)
-            if TITULO_DO_APP.fullmatch(texto.value.strip()):
-                achadas.append(h)
+            achadas.append((h, texto.value.strip()))
         return True
     u.EnumWindows(tipo(ver), 0)
     return achadas

@@ -615,7 +615,9 @@ def _link_morto(texto: str) -> bool:
 def _rodar_yt(args: list, timeout: int = 240) -> tuple[int, str]:
     from . import contas_sites
     with contas_sites.com_conta(args) as prontos:
-        return _rodar_yt_pronto(prontos, timeout)
+        codigo, texto = _rodar_yt_pronto(prontos, timeout)
+    contas_sites.anotar_uso(args, codigo, texto)
+    return codigo, texto
 
 
 def _rodar_yt_pronto(args: list, timeout: int = 240) -> tuple[int, str]:
@@ -697,7 +699,7 @@ def baixar_trecho(url: str, inicio: float, fim: float, tipo: str, destino: Path)
     if any(k in baixo for k in _PEDE_LOGIN):
         cfg = config.carregar()
         from . import contas_sites
-        dica = contas_sites.dica(url, cfg)
+        dica = contas_sites.dica(url, cfg, texto)
         raise ErroDownload("login", f"O YouTube pediu login ou verificação. {dica}", ultima)
     if "tempo esgotado" in baixo:
         raise ErroDownload("outro", "O download demorou demais. Confira a internet e tente de novo.", ultima)

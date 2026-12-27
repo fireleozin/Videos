@@ -31,6 +31,7 @@ SITES = {
 }
 PRAZO_S = 600.0          # a janela de login espera no máximo 10 min
 SEM_JANELA = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+ONDE = "Configurações › Sistema › Downloads › Entrar nas suas contas"
 MARCA = "conta:"         # argumento do yt-dlp trocado pelo arquivo na hora de rodar (ver com_conta)
 
 _trava = threading.RLock()
@@ -79,27 +80,46 @@ def sair(site: str) -> dict:
     return estado()
 
 
-def marcar_recusada(link: str) -> None:
-    """O site pediu login mesmo com a conta: a tela sugere entrar de novo."""
-    site = site_do_link(link)
-    if site and _guardadas().get(site):
+# o site recusou ESTA conta (vídeo privado, excesso de pedidos e link errado não são culpa dela)
+_RECUSOU = ("sign in to confirm", "not a bot", "login required", "you need to log in", "cookies are no longer valid")
+
+
+def anotar_uso(args: list, codigo: int, texto: str) -> None:
+    """Depois de baixar com a conta: deu certo, sai o "entre de novo"; o site pediu login mesmo assim, ele entra. Sem conta nos argumentos,
+    nada muda (ela pode ter entrado enquanto o download já rodava)."""
+    site = next((str(a)[len(MARCA):] for a in args if str(a).startswith(MARCA)), None)
+    baixo = texto.lower()
+    recusou = codigo != 0 and "private" not in baixo and any(k in baixo for k in _RECUSOU)
+    if site not in SITES or (codigo != 0 and not recusou):
+        return
+    if bool((_guardadas().get(site) or {}).get("recusada")) != recusou:
         with contextlib.suppress(segredos.ErroSegredos):
-            segredos.atualizar(SEGREDO, lambda d: {**(d or {}), site: {**d[site], "recusada": True}} if (d or {}).get(site) else d)
+            segredos.atualizar(SEGREDO, lambda d: {**(d or {}), site: {**d[site], "recusada": recusou}} if (d or {}).get(site) else d)
 
 
-def dica(link: str, cfg: dict) -> str:
-    """O que fazer quando o site pediu login. Com a conta já conectada, anota que o site a recusou."""
+def dica(link: str, cfg: dict, texto: str = "") -> str:
+    """O que fazer quando o site pediu login."""
     site = site_do_link(link)
+    privado = "private" in texto.lower()
     if site:
-        nome = SITES[site]["nome"]
-        if (_guardadas().get(site) or {}).get("segredo_cookies"):
-            marcar_recusada(link)
-            return f"O {nome} não aceitou mais a conta conectada. Entre de novo em “Entrar nas suas contas” e tente outra vez."
-        return f"Entre na sua conta do {nome} em “Entrar nas suas contas” e tente de novo."
+        nome, conta = SITES[site]["nome"], _guardadas().get(site) or {}
+        if conta.get("segredo_cookies") and privado:
+            return f"Este vídeo é privado, e a conta do {nome} que você conectou não tem acesso a ele."
+        if conta.get("recusada"):
+            return f"O {nome} não aceitou mais a conta conectada. Entre de novo e tente outra vez ({ONDE})."
+        if conta.get("segredo_cookies"):
+            return f"A sua conta do {nome} está conectada: espere uns minutos e tente de novo."
+        return (f"{'Este vídeo é privado: só abre com uma conta que tenha acesso. ' if privado else ''}"
+                f"Entre na sua conta do {nome} e tente de novo ({ONDE}).")
     if cfg.get("cookies_navegador"):
         return ("Mesmo com o login do navegador o site recusou. Abra o vídeo no navegador uma vez, com a sua conta aberta, e tente de novo; se "
                 "continuar, use outro navegador em Configurações › Sistema › Downloads.")
     return "Em Configurações › Sistema › Downloads, escolha o navegador em que a sua conta está aberta e tente de novo."
+
+
+def entrando() -> bool:
+    with _trava:
+        return bool(_entrando)
 
 
 # ---------------------------------------------------------------- cookies: formato do yt-dlp
@@ -156,11 +176,33 @@ def com_conta(args: list):
             f.write(texto)
         yield args[:i] + [nome] + args[i + 1:]
         with contextlib.suppress(OSError, UnicodeDecodeError, segredos.ErroSegredos):
-            novo = arq.read_text(encoding="utf-8")
+            novo = _so_do_site(arq.read_text(encoding="utf-8"), site)
             if novo != texto and all(f"\t{p}\t" in novo for p in SITES[site]["prova"]):
-                segredos.atualizar(SEGREDO, lambda d: {**(d or {}), site: {**d[site], "segredo_cookies": novo}} if (d or {}).get(site) else d)
+                # só se ninguém mexeu desde o começo: a pessoa pode ter saído ou trocado de conta, ou outro download já renovou
+                segredos.atualizar(SEGREDO, lambda d: {**d, site: {**d[site], "segredo_cookies": novo}}
+                                   if ((d or {}).get(site) or {}).get("segredo_cookies") == texto else d)
     finally:
-        segredos._apagar_texto_puro(arq)
+        _apagar(arq)
+
+
+def _so_do_site(texto: str, site: str) -> str:
+    """O arquivo que o yt-dlp devolveu, só com as linhas do site desta conta (nunca o login de outro)."""
+    dom = SITES[site]["dominio"]
+
+    def serve(linha):
+        d = linha.removeprefix("#HttpOnly_").split("\t")[0].lstrip(".").lower()
+        return linha.count("\t") == 6 and (d == dom or d.endswith("." + dom))
+    return "# Netscape HTTP Cookie File\n\n" + "".join(x + "\n" for x in texto.splitlines() if serve(x))
+
+
+def _apagar(arq: Path) -> None:
+    """Zera e apaga. Preso por outro programa (antivírus), tenta um pouco e deixa para a próxima abertura: o download já terminou."""
+    for _ in range(10):
+        try:
+            segredos._apagar_texto_puro(arq)
+            return
+        except OSError:
+            time.sleep(0.2)
 
 
 # ---------------------------------------------------------------- a janela de login
@@ -194,7 +236,12 @@ class _Canal:
 
     def __init__(self, endereco: str):
         from websockets.sync.client import connect
-        self.ws = connect(endereco, open_timeout=10, close_timeout=2, max_size=16 * 1024 * 1024, proxy=None)
+        opcoes = {"open_timeout": 10, "close_timeout": 2, "max_size": 16 * 1024 * 1024}
+        try:
+            self._porta = connect(endereco, proxy=None, **opcoes)
+        except TypeError:                                # websockets antigo: não conhece `proxy` (nem usa)
+            self._porta = connect(endereco, **opcoes)
+        self.ws = self._porta.__enter__()
         self.n = 0
 
     def pedir(self, metodo: str, **params) -> dict:
@@ -211,7 +258,7 @@ class _Canal:
 
     def fechar(self) -> None:
         with contextlib.suppress(Exception):
-            self.ws.close()
+            self._porta.__exit__(None, None, None)
 
 
 def _endereco(perfil: Path, proc, prazo: float) -> str:
@@ -227,18 +274,21 @@ def _endereco(perfil: Path, proc, prazo: float) -> str:
     raise ErroConta("Não consegui conferir o login. Tente de novo.")
 
 
-def _limpar_perfis() -> None:
-    """Perfil de um login interrompido (app fechado no meio): tem sessão dentro, sai na primeira chance."""
-    base = config.DADOS / "entrar_contas"
-    for p in base.glob("*") if base.is_dir() else []:
-        shutil.rmtree(p, ignore_errors=True)
+_ABRIU = time.time()
 
 
 def limpar_sobras() -> None:
-    """Ao abrir o app: o que um fechamento no meio deixou (perfil com sessão ou arquivo de cookies)."""
-    _limpar_perfis()
+    """Ao abrir o app: o que um fechamento no meio deixou (janela de login, perfil com sessão ou arquivo de cookies). Só o que é de antes."""
+    base = config.DADOS / "entrar_contas"
+    for p in base.glob("*") if base.is_dir() else []:
+        with contextlib.suppress(OSError):
+            if p.stat().st_mtime < _ABRIU:
+                _encerrar(p)
+                shutil.rmtree(p, ignore_errors=True)
     for p in (config.DADOS / "contas_tmp").glob("conta_*.txt"):
-        segredos._apagar_texto_puro(p)
+        with contextlib.suppress(OSError):
+            if p.stat().st_mtime < _ABRIU:
+                _apagar(p)
 
 
 def entrar(site: str) -> dict:
@@ -251,11 +301,18 @@ def entrar(site: str) -> dict:
     with _trava:
         if _entrando:
             raise ErroConta("A janela de login já está aberta. Termine nela ou cancele.", 409)
-        _limpar_perfis()
-        vez = {"site": site, "cancelar": threading.Event()}
+        vez = {"site": site, "cancelar": threading.Event(), "pronto": threading.Event()}
         _entrando.update(vez)
         _ultimo.pop(site, None)
-    threading.Thread(target=_acompanhar, args=(site, navegadores, vez["cancelar"]), daemon=True).start()
+    threading.Thread(target=_acompanhar, args=(site, navegadores, vez["cancelar"], vez["pronto"]), daemon=True).start()
+    return estado()
+
+
+def pronto() -> dict:
+    """"Já entrei": o app fecha a janela e confere (para quem não sabe que é só fechar, ou se o navegador continuar rodando por trás)."""
+    with _trava:
+        if _entrando:
+            _entrando["pronto"].set()
     return estado()
 
 
@@ -266,12 +323,12 @@ def cancelar() -> dict:
     return estado()
 
 
-def _acompanhar(site: str, navegadores: list, parar) -> None:
+def _acompanhar(site: str, navegadores: list, parar, pronto_) -> None:
     aviso = None
     try:
         for k, exe in enumerate(navegadores):
             try:
-                aviso = _login(site, exe, parar)
+                aviso = _login(site, exe, parar, pronto_)
                 break
             except (ErroConta, OSError) as e:           # o Edge não abriu: tenta o Chrome
                 if k == len(navegadores) - 1:
@@ -295,35 +352,92 @@ def _fechar(proc) -> None:
             memes._matar_arvore(proc)
 
 
-def _login(site: str, exe: str, parar) -> str | None:
-    """Uma janela de login até o fim. None = deu certo (ou cancelou); texto = por que não."""
+def _encerrar(perfil: Path, com_calma: float = 0.0) -> None:
+    """Fecha o navegador deste perfil. Com calma: pede para fechar e espera ele gravar os cookies (até 30 s depois do login); depois, encerra."""
+    import psutil
+
+    from . import janela
+    if com_calma:
+        for h, _t in janela.janelas_dos_processos(janela.navegadores_do_perfil(perfil)):
+            with contextlib.suppress(Exception):
+                janela._pedir_para_fechar(h)
+        if os.name != "nt":
+            for pid in janela.navegadores_do_perfil(perfil):
+                with contextlib.suppress(psutil.Error):
+                    psutil.Process(pid).terminate()
+        fim = time.monotonic() + com_calma
+        while time.monotonic() < fim and janela.navegadores_do_perfil(perfil):
+            time.sleep(0.5)
+    for pid in janela.navegadores_do_perfil(perfil):
+        with contextlib.suppress(psutil.Error):
+            p = psutil.Process(pid)
+            for f in p.children(recursive=True):
+                with contextlib.suppress(psutil.Error):
+                    f.kill()
+            p.kill()
+
+
+ESPERA_JANELA_S = 6.0    # até a janela aparecer (o msedge.exe pode devolver na hora e abrir em outro processo)
+
+
+def _esperar_login(proc, perfil: Path, parar, pronto_) -> str:
+    """Até a pessoa fechar a janela: "fechou", "cancelou", "prazo" ou "nada" (nunca abriu)."""
+    from . import janela
+    abriu = time.monotonic()
+    viu_processo = viu_janela = False
+    sem_janela = 0
+    while True:
+        if parar.wait(0.5):
+            return "cancelou"
+        pids = janela.navegadores_do_perfil(perfil)
+        viu_processo = viu_processo or bool(pids)
+        if not pids and proc.poll() is not None:
+            if viu_processo:
+                return "fechou"
+            if time.monotonic() - abriu > ESPERA_JANELA_S:         # antes disso, a janela ainda pode aparecer em outro processo
+                return "fechou" if any(perfil.iterdir()) else "nada"
+        if pids and os.name == "nt":                     # a janela fechou e o Edge continua por trás
+            if janela.janelas_dos_processos(pids):
+                viu_janela, sem_janela = True, 0
+            elif viu_janela:
+                sem_janela += 1
+                if sem_janela >= 3:
+                    return "fechou"
+        if pronto_.is_set():
+            return "fechou"
+        if time.monotonic() - abriu > PRAZO_S:
+            return "prazo"
+
+
+def _login(site: str, exe: str, parar, pronto_) -> str | None:
+    """Uma janela de login até o fim. None = deu certo; texto = por que não."""
     perfil = config.DADOS / "entrar_contas" / uuid.uuid4().hex[:10]
     perfil.mkdir(parents=True)
     nome = SITES[site]["nome"]
     try:
-        abriu = time.monotonic()
         proc = _abrir(exe, perfil, SITES[site]["url"])
-        try:
-            while proc.poll() is None:
-                if parar.wait(0.5):
-                    return None
-                if time.monotonic() - abriu > PRAZO_S:
-                    return f"O login no {nome} demorou mais de 10 minutos e a janela foi fechada."
-        finally:
+        fim = _esperar_login(proc, perfil, parar, pronto_)
+        if fim == "cancelou":
+            _encerrar(perfil)
             _fechar(proc)
-        if time.monotonic() - abriu < 2.0 and not any(perfil.iterdir()):
+            return "Login cancelado."
+        if fim == "nada":
             raise ErroConta("Não consegui abrir a janela de login.")
         with _trava:
             _entrando["conferindo"] = True
+        _encerrar(perfil, com_calma=32.0)
+        _fechar(proc)
         cookies = _ler_cookies(exe, perfil)
         if not _entrou(cookies, site):
-            return f"A janela foi fechada antes de terminar o login no {nome}."
+            return (f"O login no {nome} demorou mais de 10 minutos e a janela foi fechada." if fim == "prazo" else
+                    f"A janela foi fechada antes de terminar o login no {nome}.")
         texto = _netscape(_do_site(cookies, site))
         segredos.atualizar(SEGREDO, lambda d: {**(d or {}), site: {"segredo_cookies": texto, "desde": time.time()}})
         from . import pipeline
         pipeline.esquecer_consultas()
         return None
     finally:
+        _encerrar(perfil)
         for _ in range(20):                              # o Windows solta os arquivos do navegador aos poucos
             shutil.rmtree(perfil, ignore_errors=True)
             if not perfil.exists():

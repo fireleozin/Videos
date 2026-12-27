@@ -274,7 +274,9 @@ def valores_para_redigir() -> list:
     def junta(v, prof=0):
         if prof > 4:
             return
-        if isinstance(v, str) and len(v.strip()) >= 8:
+        if isinstance(v, str) and "\t" in v:              # 1.8.3: arquivo de cookies: cada valor, não só o texto inteiro
+            out.extend(x.split("\t")[-1].strip() for x in v.splitlines() if x.count("\t") == 6 and len(x.split("\t")[-1].strip()) >= 12)
+        elif isinstance(v, str) and len(v.strip()) >= 8:
             out.append(v.strip())
         elif isinstance(v, dict):
             for k, x in v.items():

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AlertTriangle, AudioLines, LogIn, Clapperboard, ClipboardPaste, FolderOpen, HardDrive, Download as IconeDownload, Film, Layers, Link2, Loader2, Scissors, ShieldAlert, Trash2, Wand2, X } from 'lucide-react'
 import { api } from '../api/client'
+import { apiContas } from '../api/contas'
 import type { ConsultaLink, Download, FormatoBaixar } from '../api/types'
 import { useTrilha } from '../components/Layout'
 import { Miniatura } from '../components/Midia'
@@ -56,6 +57,7 @@ export default function Baixar() {
   const [consulta, setConsulta] = useState<{ url: string; r?: ConsultaLink } | null>(null)
   const [enviando, setEnviando] = useState<'nada' | 'cortes' | 'edicao' | null>(null)
   const [acao, setAcao] = useState<'nada' | 'cortes' | 'edicao'>('nada')
+  const { dados: contas, setDados: setContas } = useDados(apiContas.listar)
   const { dados, carregando, setDados, recarregar } = useDados(api.downloads, [],
     (d) => (d?.some((x) => x.estado === 'baixando' || x.estado === 'na_fila') ? 1500 : 10000))
   const [pasta, setPasta] = useState('')
@@ -68,6 +70,7 @@ export default function Baixar() {
   // o Drive entrega o arquivo como está lá: não há o que converter
   const som = formato === 'audio' && plataforma !== 'drive'
   const link = url.trim()
+  const [olhar, setOlhar] = useState(0)          // entrou na conta: olha o mesmo link outra vez
   const inteiro = /^https?:\/\/[^/]+\.[^/]{2,}\/\S+/i.test(link)      // link pela metade não é consultado
   useEffect(() => {
     if (!inteiro || plataforma === 'drive') { setConsulta(null); return }
@@ -78,7 +81,7 @@ export default function Baixar() {
       api.consultarLink(link).then(usar).catch(() => usar({ titulo: null, duracao: null, opcoes: [] }))
     }, 700)
     return () => { vivo = false; clearTimeout(t) }
-  }, [link, inteiro, plataforma])
+  }, [link, inteiro, plataforma, olhar])
   const doLink = consulta?.url === link ? consulta : null
   const vendo = !!doLink && !doLink.r
   const opcoes = doLink?.r?.opcoes.length ? doLink.r.opcoes : null
@@ -135,10 +138,19 @@ export default function Baixar() {
     }
   }
 
+  const conectada = (site: string) => !!contas?.sites.some((s) => s.id === site && s.conectada && !s.recusada)
+  /** Com a conta já conectada (por outro cartão ou nas Configurações), tenta direto; senão, abre o quadro e tenta quando ela entrar. */
+  async function entrarOuTentar(d: Download) {
+    const agora = await apiContas.listar().catch(() => contas)
+    setContas(agora)
+    if (agora?.sites.some((s) => s.id === d.pede_login && s.conectada && !s.recusada)) return deNovo(d)
+    abrirContas({ site: d.pede_login!, aoEntrar: () => { void deNovo(d); void apiContas.listar().then(setContas).catch(() => {}) } })
+  }
+
   /** O mesmo pedido outra vez (a conta foi conectada, a internet voltou); o cartão com erro sai. */
   async function deNovo(d: Download) {
     try {
-      await api.baixar({ url: d.url, formato: d.formato ?? 'mp4', qualidade: d.pedido?.qualidade ?? '1080p', depois: d.pedido?.depois ?? 'nada', modo: d.pedido?.modo, pasta: d.pasta || undefined })
+      await api.baixar({ url: d.url, formato: d.formato ?? 'mp4', qualidade: d.pedido?.qualidade ?? '1080p', depois: d.pedido?.depois ?? 'nada', modo: d.pedido?.modo, pasta: d.pasta || undefined, de_novo: true })
       await api.apagarDownload(d.id).catch(() => {})
       recarregar()
     } catch (e) { toast.erro(e) }
@@ -238,7 +250,12 @@ export default function Baixar() {
               <option value="wav">WAV: bem maior, para editar som</option>
             </Selecao>
             {segundos > 0 && <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">Cerca de {gb(Math.max(segundos * { mp3: 24000, m4a: 17000, wav: 190000 }[tipoAudio], 1024 ** 2))}.</p>}
-            {semLista && doLink?.r?.motivo !== 'sem_info' && <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">{semLista}</p>}
+            {semLista && doLink?.r?.motivo !== 'sem_info' && (
+              <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">{semLista}{' '}
+                {(plataforma === 'youtube' || plataforma === 'instagram') && /^login/.test(doLink?.r?.motivo ?? '') && (
+                  <button type="button" className="font-medium text-primario-claro hover:underline" onClick={() => abrirContas({ site: plataforma, aoEntrar: () => setOlhar((n) => n + 1) })}>Entrar na conta</button>
+                )}</p>
+            )}
           </div> : <div>
             <label className="rotulo" htmlFor="qual">Qualidade</label>
             <Selecao id="qual" value={escolhida} onChange={(e) => setQualidade(opcoes?.find((o) => o.qualidade === e.target.value)?.nome ?? e.target.value)} className="w-[340px]">
@@ -333,8 +350,8 @@ export default function Baixar() {
                       <div className="mt-2 text-[12px] leading-[18px]">
                         <p className="flex gap-1.5 text-erro"><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />{d.erro}</p>
                         {d.pede_login ? (
-                          <Botao tam="sm" variante="primario" icone={LogIn} className="mt-2" onClick={() => abrirContas({ site: d.pede_login!, aoEntrar: () => void deNovo(d) })}>
-                            Entrar no {PLATAFORMA[d.pede_login].nome} e tentar de novo
+                          <Botao tam="sm" variante="primario" icone={LogIn} className="mt-2" onClick={() => void entrarOuTentar(d)}>
+                            {conectada(d.pede_login) ? 'Tentar de novo' : 'Entrar e tentar de novo'}
                           </Botao>
                         ) : /login|entrar|rob[oô]|cookies|privad/i.test(d.erro ?? '') && (
                           <Link to="/configuracoes?aba=sistema#downloads" className="ml-[10px] mt-0.5 inline-flex h-8 items-center rounded-lg px-2 text-primario-claro hover:bg-painel2 hover:underline">Abrir Configurações → Downloads</Link>

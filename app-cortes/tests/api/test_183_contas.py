@@ -76,14 +76,19 @@ def test_arquivo_de_cookies_so_existe_enquanto_baixa_e_guarda_o_renovado(contas)
         assert args == ["-J", "--", "conta:youtube"]
 
 
-def test_sobras_de_um_fechamento_no_meio_saem_ao_abrir(contas):
+def test_sobras_de_um_fechamento_no_meio_saem_ao_abrir(contas, monkeypatch):
     perfil, arq = config.DADOS / "entrar_contas" / "velho", config.DADOS / "contas_tmp" / "conta_x.txt"
     for p in (perfil, arq.parent):
         p.mkdir(parents=True)
     (perfil / "Cookies").write_text("x")
     arq.write_text("sessionid")
+    novo = perfil.parent / "agora"
+    novo.mkdir()
+    os.utime(perfil, (1, 1))
+    os.utime(arq, (1, 1))
+    monkeypatch.setattr(contas, "_ABRIU", time.time() - 60)
     contas.limpar_sobras()
-    assert not perfil.exists() and not arq.exists()
+    assert not perfil.exists() and not arq.exists() and novo.exists(), "o login que acabou de começar não é sobra"
 
 
 def test_os_dois_baixadores_trocam_a_conta_pelo_arquivo(contas, monkeypatch):
@@ -102,8 +107,7 @@ def test_api_nunca_devolve_o_login(contas, cliente):
     assert r.status_code == 200 and "abc" not in r.text and "cookie" not in r.text.lower()
     insta = next(s for s in r.json()["sites"] if s["id"] == "instagram")
     assert insta["conectada"] and insta["desde"] == 1.0 and not insta["recusada"]
-    contas.marcar_recusada("https://www.instagram.com/reel/x/")
-    contas.marcar_recusada("https://exemplo.com/")
+    contas.anotar_uso(["--cookies", "conta:instagram", "--", "x"], 1, "ERROR: [Instagram] login required")
     assert next(s for s in cliente.get("/api/contas").json()["sites"] if s["id"] == "instagram")["recusada"]
     assert cliente.delete("/api/contas/instagram").json()["sites"][1]["conectada"] is False
     assert cliente.post("/api/contas/facebook/entrar").status_code == 404 and cliente.delete("/api/contas/xx").status_code == 404
@@ -117,6 +121,114 @@ def test_sem_navegador_e_janela_ja_aberta(contas, monkeypatch):
     contas._entrando["site"] = "youtube"
     with pytest.raises(contas.ErroConta, match="já está aberta"):
         contas.entrar("instagram")
+
+
+def _guardado(site="youtube"):
+    return segredos.ler(contas_sites.SEGREDO)[site]
+
+
+def test_so_a_culpa_da_conta_pede_para_entrar_de_novo(contas):
+    """Crítico: vídeo privado derrubava uma conta boa, e o selo nunca saía."""
+    _guardar("youtube")
+    com = ["--cookies", "conta:youtube", "--", "https://youtu.be/x"]
+    for texto in ("ERROR: Private video. Sign in if you've been granted access", "ERROR: HTTP Error 429 rate-limit", "ERROR: Video unavailable"):
+        contas.anotar_uso(com, 1, texto)
+        assert not _guardado().get("recusada")
+    contas.anotar_uso(["--", "https://youtu.be/x"], 1, "Sign in to confirm you're not a bot")         # rodou sem a conta
+    assert not _guardado().get("recusada") and "está conectada" in contas.dica("https://youtu.be/x", {}, "not a bot")
+    contas.anotar_uso(com, 1, "ERROR: Sign in to confirm you're not a bot")
+    assert _guardado()["recusada"] and "Entre de novo" in contas.dica("https://youtu.be/x", {}, "not a bot")
+    contas.anotar_uso(com, 0, "")
+    assert not _guardado()["recusada"]
+    assert "não tem acesso" in contas.dica("https://youtu.be/x", {}, "ERROR: Private video")
+
+
+def test_nunca_guarda_o_login_de_outro_site_nem_desfaz_a_troca_de_conta(contas):
+    """Crítico: --cookies-from-browser junto despejava o navegador inteiro no arquivo; e um download antigo trazia a conta velha de volta."""
+    _guardar("youtube")
+    pedido = ["--cookies", "conta:youtube", "--", "https://youtu.be/x"]
+    with contas.com_conta(pedido) as args:
+        Path(args[1]).write_text(Path(args[1]).read_text().replace("\tA\n", "\tA2\n") + "#HttpOnly_.banco.com.br\tTRUE\t/\tTRUE\t0\tsid\tDINHEIRO\n")
+    assert "\tA2\n" in _guardado()["segredo_cookies"] and "banco" not in _guardado()["segredo_cookies"]
+    with contas.com_conta(pedido) as args:
+        contas.sair("youtube")
+        segredos.definir(contas.SEGREDO, {"youtube": {"segredo_cookies": "CONTA B", "desde": 2}})
+        Path(args[1]).write_text(Path(args[1]).read_text().replace("\tA2\n", "\tA3\n"))
+    assert _guardado()["segredo_cookies"] == "CONTA B"
+    with contas.com_conta(pedido):
+        contas.sair("youtube")
+    assert "youtube" not in segredos.ler(contas.SEGREDO, {})
+
+
+def test_referencias_nunca_junta_a_conta_com_o_login_do_navegador(contas, monkeypatch):
+    from cortes_app import referencias
+    _guardar("youtube")
+    config.salvar(dict(config.carregar(), cookies_navegador="firefox"))
+    vistos = []
+    monkeypatch.setattr(referencias.subprocess, "run", lambda a, **k: vistos.append(a) or subprocess.CompletedProcess(a, 1, b"", b"Sign in to confirm you're not a bot"))
+    referencias._yt(["-J", "--", "https://www.youtube.com/@x"])
+    assert len(vistos) == 2 and "--cookies-from-browser" in vistos[0] and "--cookies" not in vistos[0]
+    assert "--cookies" in vistos[1] and "--cookies-from-browser" not in vistos[1]
+
+
+def test_arquivo_preso_nao_estraga_o_download_pronto(contas, monkeypatch):
+    _guardar("youtube")
+    monkeypatch.setattr(contas.time, "sleep", lambda s: None)
+    monkeypatch.setattr(segredos, "_apagar_texto_puro", lambda p: (_ for _ in ()).throw(PermissionError("preso")))
+    with contas.com_conta(["--cookies", "conta:youtube", "--", "https://youtu.be/x"]):
+        pass
+
+
+def test_diagnostico_esconde_cada_cookie(contas):
+    segredos.definir(contas.SEGREDO, {"youtube": {"segredo_cookies": "# N\n.youtube.com\tTRUE\t/\tTRUE\t0\tLOGIN_INFO\tvalor-bem-comprido-123\n"}})
+    assert "valor-bem-comprido-123" in segredos.valores_para_redigir()
+
+
+class _Proc:
+    def __init__(self, saiu=0):
+        self.saiu = saiu
+
+    def poll(self):
+        return self.saiu
+
+
+def _passos(monkeypatch, contas, pids, janelas=None):
+    """`pids`/`janelas`: o que o Windows mostraria a cada olhada."""
+    from cortes_app import janela
+    pids, janelas = list(pids), list(janelas or [])
+    monkeypatch.setattr(janela, "navegadores_do_perfil", lambda p: {1} if (pids.pop(0) if len(pids) > 1 else pids[0]) else set())
+    monkeypatch.setattr(janela, "janelas_dos_processos", lambda p: [(1, "x")] if (janelas.pop(0) if len(janelas) > 1 else janelas[0]) else [])
+    if janelas:
+        monkeypatch.setattr(contas.os, "name", "nt")
+    parar = threading.Event()
+    monkeypatch.setattr(parar, "wait", lambda t: parar.is_set())
+    return parar
+
+
+def test_espera_a_janela_certa(contas, monkeypatch, tmp_path):
+    """Crítico: o msedge.exe pode devolver na hora com a janela em outro processo, ou continuar por trás depois de fechada."""
+    pronto, tmp_path = threading.Event(), tmp_path / "perfil"
+    tmp_path.mkdir()
+    olhadas = [0, 0, 1, 1, 1, 0]
+    parar = _passos(monkeypatch, contas, olhadas)
+    voltas = []
+    monkeypatch.setattr(parar, "wait", lambda t: voltas.append(1) or False)
+    assert contas._esperar_login(_Proc(), tmp_path, parar, pronto) == "fechou" and len(voltas) == 6     # abriu noutro processo e só depois fechou
+    parar = _passos(monkeypatch, contas, [1])
+    pronto.set()
+    assert contas._esperar_login(_Proc(None), tmp_path, parar, pronto) == "fechou"                      # "Já entrei"
+    pronto.clear()
+    parar.set()
+    assert contas._esperar_login(_Proc(None), tmp_path, parar, pronto) == "cancelou"
+    monkeypatch.setattr(contas, "PRAZO_S", 0.0)
+    assert contas._esperar_login(_Proc(None), tmp_path, _passos(monkeypatch, contas, [1]), pronto) == "prazo"
+    monkeypatch.setattr(contas, "ESPERA_JANELA_S", 0.0)
+    assert contas._esperar_login(_Proc(), tmp_path, _passos(monkeypatch, contas, [0]), pronto) == "nada"
+
+
+def test_edge_que_continua_por_tras(contas, monkeypatch, tmp_path):
+    parar = _passos(monkeypatch, contas, [1], [0, 0, 1, 1, 0, 0, 0, 0])
+    assert contas._esperar_login(_Proc(None), tmp_path, parar, threading.Event()) == "fechou"
 
 
 CHROMIUM = next((str(p) for p in (Path("/opt/pw-browsers/chromium"), *Path("/opt/pw-browsers").glob("chromium-*/chrome-linux*/chrome")) if p.is_file()), None)
@@ -149,7 +261,7 @@ def test_login_de_ponta_a_ponta(contas, monkeypatch, entra):
     def janela(exe, perfil, url):
         if url is None:
             return abrir(exe, perfil, None)
-        return subprocess.Popen([exe, f"--user-data-dir={perfil}", "--headless=new", "--no-sandbox", "--disable-gpu", "--no-proxy-server", "--timeout=2500",
+        return subprocess.Popen([exe, f"--user-data-dir={perfil}", "--headless=new", "--no-sandbox", "--disable-gpu", "--timeout=2500",
                                  "--dump-dom", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env={**os.environ, "no_proxy": "*"})
     monkeypatch.setattr(contas, "_abrir", janela)
     try:

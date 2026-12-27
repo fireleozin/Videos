@@ -29,12 +29,18 @@ export const apiContas = {
   entrar: (id: SiteConta): Promise<ContasSites> => {
     if (!MOCK) return pedir('POST', `/api/contas/${id}/entrar`)
     muda(id, { entrando: true, aviso: null })
-    setTimeout(() => { if (mock.find((s) => s.id === id)?.entrando) muda(id, { entrando: false, conectada: true, recusada: false, desde: Date.now() / 1000 }) }, 4000)
+    setTimeout(() => { if (mock.find((s) => s.id === id)?.entrando) muda(id, { entrando: false, conferindo: false, conectada: true, recusada: false, desde: Date.now() / 1000 }) }, 4000)
+    return espera()
+  },
+  /** "Já entrei": fecha a janela e confere */
+  pronto: (): Promise<ContasSites> => {
+    if (!MOCK) return pedir('POST', '/api/contas/pronto')
+    mock = mock.map((s) => (s.entrando ? { ...s, conferindo: true } : s))
     return espera()
   },
   cancelar: (): Promise<ContasSites> => {
     if (!MOCK) return pedir('POST', '/api/contas/cancelar')
-    mock = mock.map((s) => ({ ...s, entrando: false }))
+    mock = mock.map((s) => (s.entrando ? { ...s, entrando: false, aviso: 'Login cancelado.' } : s))
     return espera()
   },
   sair: (id: SiteConta): Promise<ContasSites> => {
