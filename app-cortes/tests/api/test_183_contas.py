@@ -76,6 +76,16 @@ def test_arquivo_de_cookies_so_existe_enquanto_baixa_e_guarda_o_renovado(contas)
         assert args == ["-J", "--", "conta:youtube"]
 
 
+def test_sobras_de_um_fechamento_no_meio_saem_ao_abrir(contas):
+    perfil, arq = config.DADOS / "entrar_contas" / "velho", config.DADOS / "contas_tmp" / "conta_x.txt"
+    for p in (perfil, arq.parent):
+        p.mkdir(parents=True)
+    (perfil / "Cookies").write_text("x")
+    arq.write_text("sessionid")
+    contas.limpar_sobras()
+    assert not perfil.exists() and not arq.exists()
+
+
 def test_os_dois_baixadores_trocam_a_conta_pelo_arquivo(contas, monkeypatch):
     _guardar("youtube")
     pegos = []

@@ -147,7 +147,9 @@ def com_conta(args: list):
         return
     site = args[i][len(MARCA):]
     texto = (_guardadas().get(site) or {}).get("segredo_cookies") or "# Netscape HTTP Cookie File\n"
-    fd, nome = tempfile.mkstemp(prefix="conta_", suffix=".txt")          # 0600; no Windows, a pasta temporária do app (D:)
+    base = config.DADOS / "contas_tmp"             # pasta própria, no D:, esvaziada ao abrir o app (ver limpar_sobras)
+    base.mkdir(parents=True, exist_ok=True)
+    fd, nome = tempfile.mkstemp(prefix="conta_", suffix=".txt", dir=str(base))
     arq = Path(nome)
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
@@ -230,6 +232,13 @@ def _limpar_perfis() -> None:
     base = config.DADOS / "entrar_contas"
     for p in base.glob("*") if base.is_dir() else []:
         shutil.rmtree(p, ignore_errors=True)
+
+
+def limpar_sobras() -> None:
+    """Ao abrir o app: o que um fechamento no meio deixou (perfil com sessão ou arquivo de cookies)."""
+    _limpar_perfis()
+    for p in (config.DADOS / "contas_tmp").glob("conta_*.txt"):
+        segredos._apagar_texto_puro(p)
 
 
 def entrar(site: str) -> dict:

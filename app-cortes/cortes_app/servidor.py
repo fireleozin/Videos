@@ -2319,6 +2319,8 @@ def preparar_inicio(atualizando: bool = False):
     try:                                    # 1.7.4: cache de placas de versões antigas (ex.: v8) e sobras sem uso
         from . import placas as _placas
         threading.Thread(target=_placas.limpar_caches_antigos, daemon=True).start()
+        from . import contas_sites as _contas
+        threading.Thread(target=_contas.limpar_sobras, daemon=True).start()       # 1.8.3: login interrompido não deixa sessão no disco
     except Exception:
         pass
     try:
