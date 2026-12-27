@@ -222,12 +222,16 @@ def _apagar(arq: Path) -> None:
 # ---------------------------------------------------------------- a janela de login
 def _navegadores() -> list:
     from . import janela
-    env = janela._env_do_windows()
     if os.name != "nt":
         return [p for p in (os.environ.get("CORTES_NAVEGADOR_TESTE"),) if p]
-    out = []
+    return _achar_navegadores(janela._env_do_windows())
+
+
+def _achar_navegadores(env: dict) -> list:
+    """Edge primeiro, depois Chrome. Numa cópia do ambiente do Windows os nomes vêm em MAIÚSCULAS ("PROGRAMFILES(X86)")."""
+    env, out = {k.upper(): v for k, v in env.items()}, []
     for rel in ("Microsoft/Edge/Application/msedge.exe", "Google/Chrome/Application/chrome.exe"):
-        for var in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"):
+        for var in ("PROGRAMFILES(X86)", "PROGRAMFILES", "LOCALAPPDATA"):
             p = Path(env.get(var) or "") / rel
             if env.get(var) and p.is_file():
                 out.append(str(p))

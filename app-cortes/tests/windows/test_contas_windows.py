@@ -47,10 +47,13 @@ def _esperar(cond, ate=60.0):
     return None
 
 
+def test_acha_o_edge_deste_windows():
+    """Todo Windows 10/11 tem Edge. Pular aqui escondeu um defeito: o login nunca acharia o navegador."""
+    assert any(p.lower().endswith("msedge.exe") for p in contas_sites._navegadores())
+
+
 @pytest.mark.parametrize("jeito", ["fechar", "ja_entrei"])
 def test_login_no_edge_de_verdade(site, jeito):
-    if not contas_sites._navegadores():
-        pytest.skip("sem Edge nem Chrome")
     contas_sites.entrar("instagram")
     base = config.DADOS / "entrar_contas"
 
@@ -73,11 +76,17 @@ def test_login_no_edge_de_verdade(site, jeito):
 
 
 def test_cancelar_fecha_a_janela(site):
-    if not contas_sites._navegadores():
-        pytest.skip("sem Edge nem Chrome")
     contas_sites.entrar("instagram")
     base = config.DADOS / "entrar_contas"
     assert _esperar(lambda: site and any(janela.navegadores_do_perfil(p) for p in base.glob("*")))
     contas_sites.cancelar()
     assert _esperar(lambda: not contas_sites.entrando(), 30)
     assert not list(base.glob("*")) and not contas_sites.estado()["sites"][1]["conectada"]
+
+
+def test_acha_o_chrome_deste_windows():
+    """1.8.1: "abrir a ElevenLabs no Chrome" nunca achava o Chrome instalado para todos (nome da variável em maiúsculas)."""
+    from pathlib import Path
+    if not any(Path(rf"C:\{p}\Google\Chrome\Application\chrome.exe").is_file() for p in ("Program Files", "Program Files (x86)")):
+        pytest.skip("esta máquina não tem Chrome")
+    assert janela._chrome(janela._env_do_windows())

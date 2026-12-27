@@ -231,7 +231,7 @@ def _passos(monkeypatch, contas, pids, janelas=None):
     from cortes_app import janela
     pids, janelas = list(pids), list(janelas or [])
     monkeypatch.setattr(janela, "navegadores_do_perfil", lambda p: {1} if (pids.pop(0) if len(pids) > 1 else pids[0]) else set())
-    monkeypatch.setattr(janela, "janelas_dos_processos", lambda p: [(1, "x")] if (janelas.pop(0) if len(janelas) > 1 else janelas[0]) else [])
+    monkeypatch.setattr(janela, "janelas_dos_processos", lambda p: [(1, "x")] if p and not janelas or janelas and (janelas.pop(0) if len(janelas) > 1 else janelas[0]) else [])
     if janelas:
         monkeypatch.setattr(contas.os, "name", "nt")
     parar = threading.Event()
@@ -258,6 +258,14 @@ def test_espera_a_janela_certa(contas, monkeypatch, tmp_path):
     assert contas._esperar_login(_Proc(None), tmp_path, _passos(monkeypatch, contas, [1]), pronto) == "prazo"
     monkeypatch.setattr(contas, "ESPERA_JANELA_S", 0.0)
     assert contas._esperar_login(_Proc(), tmp_path, _passos(monkeypatch, contas, [0]), pronto) == "nada"
+
+
+def test_acha_o_navegador_com_os_nomes_em_maiusculas_do_windows(contas, tmp_path):
+    exe = tmp_path / "Microsoft/Edge/Application/msedge.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_text("")
+    for nome in ("PROGRAMFILES(X86)", "ProgramFiles(x86)"):
+        assert contas._achar_navegadores({nome: str(tmp_path)}) == [str(exe)]
 
 
 def test_edge_que_continua_por_tras(contas, monkeypatch, tmp_path):

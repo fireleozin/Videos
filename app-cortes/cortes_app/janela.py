@@ -28,7 +28,8 @@ def _navegador_padrao() -> str:
 
 
 def _chrome(env: dict) -> Path | None:
-    for var in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+    env = {k.upper(): v for k, v in env.items()}      # numa cópia do ambiente do Windows os nomes vêm em MAIÚSCULAS
+    for var in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
         exe = Path(env.get(var) or "") / "Google/Chrome/Application/chrome.exe"
         if env.get(var) and exe.is_file():
             return exe
