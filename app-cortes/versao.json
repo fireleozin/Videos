@@ -1,11 +1,12 @@
 {
-  "versao": "1.8.2",
-  "commit": "93caee4676a567bff7f54d1c7d1112748e4351ef",
-  "data": "2026-12-23",
+  "versao": "1.8.3",
+  "commit": "d53f6b7cc84a99447c0f986b693ec66066c60671",
+  "data": "2026-12-27",
   "novidades": [
-    "Destaq respeita a duração que você escolhe: pediu cortes de 90 segundos, eles saem perto disso quando o assunto rende.",
-    "Vídeo curto rende mais: o app procura no vídeo inteiro e traz mais opções de corte.",
-    "O desfoque de placas erra muito menos com a tela do celular e o painel, e o borrão ficou do tamanho da placa.",
-    "Ao abrir um site, o app avisa onde olhar. A lista de erros do \"!\" não some ao recarregar a janela."
+    "Destaq manda o dia para o celular: escolha Hoje ou Amanhã, copie tudo num toque e siga o passo a passo para deixar agendado no Instagram.",
+    "\"Programei todos\" marca os vídeos do dia de uma vez, e o link do celular agora dura 1 hora.",
+    "O site pediu login? No erro do download, clique em \"Entrar e tentar de novo\". O app não vê a sua senha e não posta nada por você.",
+    "Lote com versão longa e curta: o celular recebe o vídeo certo de cada uma.",
+    "Sites de fora voltam a abrir no Chrome, para quem tem o Chrome e deixou o Edge como padrão."
   ]
 }
