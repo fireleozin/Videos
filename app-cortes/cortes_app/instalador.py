@@ -23,18 +23,17 @@ _ENCODING_PS = "oem" if os.name == "nt" else None
 # 1.6.2.3: ramo ESTÁVEL 8.1 (só recebe correções), não o "master" de desenvolvimento, que muda todo dia e já
 # quebrou o app duas vezes (drawbox com t na 1.6.2.1; -vsync removido e grafo de placas lento em 12/2026).
 # 1.6.3: pacote EXATO (tag datada do BtbN + SHA-256), não o "latest", que muda todo dia sem aviso. Tenta na ordem:
-#  1) o build de 20/12/2026 (n8.1.4-43, o mesmo testado no Linux para a 1.6.3). O BtbN só guarda os builds diários
-#     por ~2 semanas, então este endereço deve sair do ar no começo de 01/2027;
-#  2) o build do fim de novembro (n8.1.3-1018): o BtbN guarda o build do último dia de cada mês por tempo
-#     indeterminado (tags mensais desde 01/2025 ainda existem), então este continua valendo depois.
+#  1) o build de 31/12/2026 (n8.1.4-54), conferido em 02/01/2027: o BtbN apaga os builds diários depois de ~2 semanas, mas
+#     guarda o do último dia de cada mês por tempo indeterminado (tags mensais desde 01/2025 ainda existem);
+#  2) o build do fim de novembro (n8.1.3-1018), também mensal: reserva.
 # Ao trocar: baixar o .zip, conferir bin/ffmpeg.exe e bin/ffprobe.exe e colar aqui o SHA-256 (sha256sum).
 # 1.6.3: o repositório mudou de BtbN/FFmpeg-Builds para FFmpeg-Builds/FFmpeg-Builds (o antigo só redireciona).
 # Conferido em 20/12 (curl -sIL): os dois pacotes respondem no endereço novo com o mesmo arquivo (mesmo id de
 # anexo e tamanho), então os SHA-256 não mudam.
 _BTBN = "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/"
 FFMPEG_PACOTES = (
-    (_BTBN + "autobuild-2026-12-20-12-53/ffmpeg-n8.1.4-43-gfc652537fd-win64-gpl-8.1.zip",
-     "2508c6a64519c9727c8d27765e7fa0ca2c7644f0cf93c70726b0f7ce51bdceab"),
+    (_BTBN + "autobuild-2026-12-31-12-43/ffmpeg-n8.1.4-54-gc9f829d653-win64-gpl-8.1.zip",
+     "57b3db55624050c9979c266d78de30f70be28c71df26b1fe5b0155c0d1618b0f"),
     (_BTBN + "autobuild-2026-11-30-12-45/ffmpeg-n8.1.3-1018-g945159fc5b-win64-gpl-8.1.zip",
      "69f58130894c67902d03a475cc3faec8ed621118f803b32a954d430035762264"),
 )
